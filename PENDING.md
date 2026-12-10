@@ -1,0 +1,56 @@
+# Pending
+
+What is open, one line each, with where its detail lives.
+
+## Next
+
+- **Coverage output**: a format that the terminal and simplecode can both
+  show ("Part 2" of `plans/007-coverage.md`).
+- **Step-by-step evaluation**: show, one reduction at a time, how an
+  expression reaches its value. No plan yet.
+- **wasm, step 5**: `sgleam-builtins`, the externals of `lib/sgleam/`, and
+  `plans/001-image.md` rewritten, with the decision to write `image_to_svg`
+  in Gleam or in the host (`WASM.md` on the `wasm-gleam` branch,
+  `plans/003-wasm-sgleam.md`).
+- **wasm, steps 6 to 9**: the REPL with one instance per entry, `wasm/` on
+  top of `env`, and `rquickjs` out of the browser (`WASM.md`, "Passos", on
+  the `wasm-gleam` branch).
+- **wasm, documents**: bring the top of `plans/done/002-wasm-review.md` up to
+  date, and the decision about the native build in `WASM.md` (last item of
+  its "Pendências").
+
+## Bugs
+
+- **Stack overflow in the browser**: a recursion that is not a tail call and
+  goes past about 1,500 to 2,000 levels exhausts the V8 stack, which throws
+  `RangeError` from inside the wasm. QuickJS compiled for WASI does not check
+  the stack (`quickjs.c:2761`), so the engine's `JS_SetMaxStackSize` does not
+  hold there. simplecode recreates the instance and the student loses the
+  REPL entries. Step 9 of the wasm work takes QuickJS out of the browser.
+- **Ctrl-C while reading stdin** does not stop `sgleam run` (`TODO.md` on
+  the `wasm-gleam` branch).
+- **`sgleam server` on Windows** fails with `StageError::NoSession`:
+  sinteract opens the session only on fd 3 and fd 4, which exist on Unix and
+  WASI but not on Windows.
+
+## Waiting for a decision
+
+- **Live programming**, as in <https://nullprogram.com/blog/2014/12/23/>.
+- **Migration to `sinteract::image`**: only the plan exists, and it depends
+  on its own open questions (`plans/001-image.md`).
+
+## Upstream bugs
+
+- Reproducers that wait for a fix in Gleam or in `gleam_stdlib`, each with
+  the workaround sgleam uses (`bugs/README.md`).
+
+## Outside `main`
+
+- The `wasm-gleam` branch has work that `main` does not have.
+
+## Checks
+
+- Crate-wide `#![allow]` in `engine/src/lib.rs`, `engine/build.rs`,
+  `cli/src/main.rs` and `wasm/src/lib.rs`: move each to the items that need
+  it, with a reason.
+- `make check` does not run `deno lint` or `deno check`.
