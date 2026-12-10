@@ -1,130 +1,130 @@
-# Proposta: estouro de pilha sem o contador (2026-11-14)
+# Proposal: stack overflow without the counter (2026-11-14)
 
 Status: done, 2026-11-14, 3d31ead77
 
-Feita em 2026-11-14: fork `gleam` até `eccea31c0`, `gleam-stdlib` `665358d`,
-sgleam `ccb72e9f4` a `3d31ead77` e simplecode `5ffdd6e` a `edaddc2`. O
-`_try` recebe continuações (`run`, `ok`, `overflow`), como o `_catch`, em vez
-de devolver um `Result`. Um estouro fora de um `assert` mostra `Stack
-overflow` sob o nome do teste. No `main`, três dos cinco snapshots ficaram
-iguais aos do JS. `_fold` não tem o quadro de `f`, que chama `list.fold` em
-cauda, e `_wide` mostra a linha do início da chamada.
+Done on 2026-11-14: `gleam` fork up to `eccea31c0`, `gleam-stdlib` `665358d`,
+sgleam `ccb72e9f4` to `3d31ead77` and simplecode `5ffdd6e` to `edaddc2`.
+`_try` receives continuations (`run`, `ok`, `overflow`), like `_catch`,
+instead of returning a `Result`. An overflow outside an `assert` shows `Stack
+overflow` under the name of the test. In `main`, three of the five snapshots
+came out the same as the JS ones. `_fold` lacks the frame of `f`, which calls
+`list.fold` in tail position, and `_wide` shows the line where the call starts.
 
-Hoje o sgleam liga `stack_overflow = "fail"`, com `stack_limit = 100_000`.
-Cada função do programa soma 1 a um global na entrada e subtrai 1 na saída.
-Passando do limite, a chamada vira uma falha comum (`StackOverflow`), que
-`failure.catch` captura. Assim o `check` conta um estouro como erro de um
-`assert`, e o teste continua, como no JS.
+Today sgleam turns on `stack_overflow = "fail"`, with `stack_limit = 100_000`.
+Each function of the program adds 1 to a global on entry and subtracts 1 on
+exit. Past the limit, the call becomes an ordinary failure (`StackOverflow`),
+which `failure.catch` captures. That way `check` counts an overflow as an
+error of an `assert`, and the test goes on, as in JS.
 
-Esta proposta tira o contador. O estouro passa a ser sempre a trap do motor.
-Dentro de um teste, o host a captura numa chamada aninhada. No `main`, a
-trap chega ao host, que mostra o ciclo pelo `gleam.lines` (`plans/done/005-wasm-lines.md`),
-o que resolve a pendência B de `WASM.md`.
+This proposal removes the counter. The overflow is always the engine's trap
+from now on. Inside a test, the host captures it in a nested call. In `main`,
+the trap reaches the host, which shows the cycle through `gleam.lines`
+(`plans/done/005-wasm-lines.md`), which resolves pending item B of `WASM.md`.
 
-Dois revisores conferiram a primeira versão, um do lado do compilador e
-outro dos hosts, com experimentos. As correções deles estão incorporadas, e
-a seção "Revisão" no fim diz o que mudou.
+Two reviewers checked the first version, one on the compiler side and the
+other on the hosts side, with experiments. Their corrections are
+incorporated, and the "Review" section at the end says what changed.
 
-## Por que o contador não basta
+## Why the counter is not enough
 
-- No navegador, a pilha não pode ser configurada. No V8, uma recursão com o
-  código frio estoura entre 5.000 e 15.000 chamadas, muito antes das 100.000
-  do contador. No Firefox e no JavaScriptCore a pilha é maior (108 mil e
-  319 mil quadros de uma função pequena num worker), mas uma função com
-  quadros grandes ainda estoura antes do limite. No navegador, o estouro já
-  é uma trap, com ou sem o contador.
-- Baixar o limite não resolve. O contador conta chamadas e o motor conta
-  bytes. Um limite seguro precisa caber com o maior quadro, e o quadro de
-  uma função com muitos argumentos passa de alguns KB. O limite cairia para
-  centenas de chamadas.
-- Então o caminho da trap precisa funcionar de qualquer jeito. Com ele
-  funcionando, o contador no wasmtime só custa: `fib(35)` fica 30% mais
-  lento no wasmtime e de 65% a 130% mais lento no V8 (`plans/003-wasm-sgleam.md`,
-  "Custo medido").
+- In the browser, the stack cannot be configured. In V8, a recursion with
+  cold code overflows between 5,000 and 15,000 calls, well before the 100,000
+  of the counter. In Firefox and JavaScriptCore the stack is larger (108
+  thousand and 319 thousand frames of a small function in a worker), but a
+  function with large frames still overflows before the limit. In the
+  browser, the overflow is already a trap, with or without the counter.
+- Lowering the limit does not solve it. The counter counts calls and the
+  engine counts bytes. A safe limit has to fit with the largest frame, and the
+  frame of a function with many arguments goes past a few KB. The limit would
+  drop to hundreds of calls.
+- So the trap path has to work anyway. With it working, the counter in
+  wasmtime only costs: `fib(35)` gets 30% slower in wasmtime and 65% to 130%
+  slower in V8 (`plans/003-wasm-sgleam.md`, "Custo medido").
 
-## Experimentos
+## Experiments
 
-O módulo `m.wat` (scratchpad da sessão, `so/` e `review-stack-hosts/`) tem
-uma recursão infinita, um `try_table (catch_all)` em volta dela e um laço
-que chama o import `env.wasm_try(f: funcref, x: anyref) -> i32`. O host chama
-`f(x)`, captura o erro e devolve 1. No fim, uma chamada normal grava 42
-numa struct GC passada como `x`.
+The module `m.wat` (session scratchpad, `so/` and `review-stack-hosts/`) has
+an infinite recursion, a `try_table (catch_all)` around it and a loop that
+calls the import `env.wasm_try(f: funcref, x: anyref) -> i32`. The host calls
+`f(x)`, captures the error and returns 1. At the end, a normal call writes 42
+into a GC struct passed as `x`.
 
-| Motor | `catch_all` do wasm | Host, chamada aninhada | Quadros | Por estouro |
+| Engine | wasm `catch_all` | Host, nested call | Frames | Per overflow |
 |---|---|---|---|---|
-| V8 (node 24, deno 2.9) | não captura | sim, o wasm continua | índice e offset no módulo | 0,8 a 1,3 ms |
-| SpiderMonkey (Firefox) | não captura | sim | índice e offset no módulo, 128 quadros | 11 ms no worker |
-| JavaScriptCore (WebKitGTK 2.52) | não captura | sim | só o nome e o índice | 75 a 83 ms |
-| wasmtime 48, release | não captura | sim | índice e offset no corpo | 6,6 ms com 16 MiB |
+| V8 (node 24, deno 2.9) | does not catch | yes, the wasm goes on | index and offset in the module | 0.8 to 1.3 ms |
+| SpiderMonkey (Firefox) | does not catch | yes | index and offset in the module, 128 frames | 11 ms in the worker |
+| JavaScriptCore (WebKitGTK 2.52) | does not catch | yes | only the name and the index | 75 to 83 ms |
+| wasmtime 48, release | does not catch | yes | index and offset in the body | 6.6 ms with 16 MiB |
 
-- Nenhum motor deixa o wasm capturar uma trap. O host a captura numa chamada
-  aninhada, o wasm de fora continua, e uma chamada normal depois funciona.
-  Uma exceção wasm também atravessa o `wasm_try` nos quatro e chega ao
-  `try_table` de fora.
-- O offset de quem chamou é o da instrução `call` no V8, no Firefox e no
-  wasmtime. O V8 e o Firefox dão o offset no módulo, e o wasmtime dá o
-  offset no corpo: 0x9a − 0x8d (início do corpo) = 13. O quadro do topo é o
-  início do corpo no V8 e no Firefox, e `None` no wasmtime. O `gleam.lines`
-  serve aos três.
-- O índice da função no V8 não é confiável. O deno 2.9 (V8 15.0) dá
-  `wasm-function[0]` para todas. O engine acha a função pelo offset, lendo
-  a seção de código.
-- O formato do Firefox é `nome@url line 25 > WebAssembly.Module:wasm-function[3]:0xbe`,
-  com espaços na url. Ele ignora `Error.stackTraceLimit`. O JavaScriptCore dá
-  `nome@wasm-function[3]`, sem offset, também por `Error.captureStackTrace`.
-  O Safari não foi testado.
-- O custo no navegador vem da profundidade: o JavaScriptCore desce 319 mil
-  quadros antes de estourar.
-- O wasmtime 48 guarda todos os quadros do backtrace e só depois corta em
+- No engine lets the wasm capture a trap. The host captures it in a nested
+  call, the outer wasm goes on, and a normal call afterwards works.
+  A wasm exception also crosses `wasm_try` in all four and reaches the
+  outer `try_table`.
+- The caller's offset is that of the `call` instruction in V8, Firefox and
+  wasmtime. V8 and Firefox give the offset in the module, and wasmtime gives
+  the offset in the body: 0x9a − 0x8d (start of the body) = 13. The top frame
+  is the start of the body in V8 and Firefox, and `None` in wasmtime.
+  `gleam.lines` serves all three.
+- The function index in V8 is not reliable. deno 2.9 (V8 15.0) gives
+  `wasm-function[0]` for all of them. The engine finds the function by the
+  offset, reading the code section.
+- The Firefox format is `nome@url line 25 > WebAssembly.Module:wasm-function[3]:0xbe`,
+  with spaces in the url. It ignores `Error.stackTraceLimit`. JavaScriptCore
+  gives `nome@wasm-function[3]`, without an offset, also through
+  `Error.captureStackTrace`. Safari was not tested.
+- The cost in the browser comes from the depth: JavaScriptCore goes down 319
+  thousand frames before overflowing.
+- wasmtime 48 keeps all the frames of the backtrace and only then cuts at
   `wasm_backtrace_max_frames` (`runtime/vm/traphandlers/backtrace.rs:89`,
-  `runtime/trap.rs:331`). O custo, em ms por estouro de uma função pequena:
+  `runtime/trap.rs:331`). The cost, in ms per overflow of a small function:
 
-  | Pilha | Com backtrace | Sem backtrace |
+  | Stack | With backtrace | Without backtrace |
   |---|---|---|
-  | 1 MiB | 0,49 | 0,09 |
-  | 16 MiB | 6,6 | 1,5 |
+  | 1 MiB | 0.49 | 0.09 |
+  | 16 MiB | 6.6 | 1.5 |
   | 64 MiB | 54 | 11 |
   | 1 GiB | 890 | 320 |
 
-  O contador de hoje custa o mesmo que 16 MiB: um `throw` que atravessa 100
-  mil quadros leva 6,4 ms. Um patch no wasmtime, que pararia a caminhada em
-  `max_frames`, tiraria esse custo, mas não é necessário.
+  Today's counter costs the same as 16 MiB: a `throw` that crosses 100
+  thousand frames takes 6.4 ms. A patch to wasmtime that stopped the walk at
+  `max_frames` would remove this cost, but it is not necessary.
 
-## Proposta
+## Proposal
 
-### No compilador e na stdlib do fork (muda o compilador)
+### In the compiler and in the fork's stdlib (changes the compiler)
 
-1. O sgleam deixa de ligar `stack_overflow = "fail"`. O modo continua no
-   compilador para quem quiser.
-2. Um builtin novo, genérico, que só cuida da trap:
+1. sgleam stops turning on `stack_overflow = "fail"`. The mode stays in the
+   compiler for whoever wants it.
+2. A new, generic builtin that only handles the trap:
 
    ```gleam
    @external(webassembly, "builtins", "_try")
    fn try_(run: fn() -> a) -> Result(a, Nil)
    ```
 
-   O compilador o trata como o `_catch` (`BuiltinFunction::Catch`,
-   `panic.rs:556`), com um ramo em `validate_externals` e outro em
-   `function_external`. Ele adiciona o import cru
+   The compiler treats it like `_catch` (`BuiltinFunction::Catch`,
+   `panic.rs:556`), with one branch in `validate_externals` and another in
+   `function_external`. It adds the raw import
    `env.wasm_try(f: funcref, x: anyref) -> i32` (`host_import`,
-   `host.rs:1120`), como o `gleam:js.function` já passa um `ref.func`
-   (`host.rs:1147`). Um external de `"env"` comum não serve, pois não aceita
-   uma closure (`analyse.rs:938`). O `"env"` não conta em `imports_host()`,
-   então o programa continua no modo WASI e o `_panic` continua imprimindo.
-3. O código de `_try` marca a arena, chama o import com uma função `f` do
-   módulo e a closure. `f` faz `ref.cast` da closure, a chama e grava o
-   resultado numa célula, uma struct com um campo mutável. Se o import
-   devolve 1, `_try` volta a arena à marca e o `__stack_pointer` do Rust ao
-   valor inicial, e devolve `Error(Nil)`.
-4. O `__stack_pointer` só existe depois do `link.rs`, e só se algum builtin
-   alcançado o usa (`link.rs:288`, `509-532`). Os builtins nunca chamam o
-   código gerado, então, com código Gleam rodando, o ponteiro está sempre no
-   valor inicial (1 MiB). Basta uma função que o `link.rs` preenche com
-   `i32.const` e `global.set`, ou deixa vazia quando o global não existe.
-   Um ponteiro que não volta não corrompe dados, pois a pilha do Rust fica
-   antes dos dados. Depois de muitas traps, porém, a pilha do Rust acabaria
-   numa trap de memória.
-5. Em `gleam/wasm/failure`, em Gleam:
+   `host.rs:1120`), just as `gleam:js.function` already passes a `ref.func`
+   (`host.rs:1147`). An ordinary `"env"` external does not work, because it
+   does not accept a closure (`analyse.rs:938`). `"env"` does not count in
+   `imports_host()`, so the program stays in WASI mode and `_panic` keeps
+   printing.
+3. The code of `_try` marks the arena, calls the import with a function `f` of
+   the module and the closure. `f` does a `ref.cast` of the closure, calls it
+   and writes the result into a cell, a struct with one mutable field. If the
+   import returns 1, `_try` resets the arena to the mark and Rust's
+   `__stack_pointer` to its initial value, and returns `Error(Nil)`.
+4. `__stack_pointer` only exists after `link.rs`, and only if some reachable
+   builtin uses it (`link.rs:288`, `509-532`). The builtins never call the
+   generated code, so, while Gleam code runs, the pointer is always at its
+   initial value (1 MiB). A function that `link.rs` fills with `i32.const`
+   and `global.set`, or leaves empty when the global does not exist, is
+   enough. A pointer that does not come back does not corrupt data, because
+   Rust's stack sits before the data. After many traps, however, Rust's stack
+   would run out in a memory trap.
+5. In `gleam/wasm/failure`, in Gleam:
 
    ```gleam
    pub fn isolate(run: fn() -> a) -> Result(a, Failure) {
@@ -135,118 +135,119 @@ numa struct GC passada como `x`.
    }
    ```
 
-   Nenhuma exceção wasm atravessa o host, pois o `catch` de dentro a pega.
-   O compilador não sabe nada de falhas. `failure.catch` não muda.
-6. A reescrita do `assert` (`asserts.rs`) passa a dar a `check.run` o
-   arquivo, a função e a linha do `assert`, que são constantes da
-   compilação. A assinatura conferida muda de `fn(fn() -> Nil) -> Nil`
-   (`asserts.rs:47`) para
-   `fn(String, String, Int, fn() -> Nil) -> Nil`, e `wrap_asserts` passa a
-   receber os `LineNumbers`. É o mesmo local que o JS mostra
-   (`Error at line 19`), e funciona em qualquer host, inclusive sem offsets.
-7. O texto de `failure.gleam` que cita `stack_overflow = "fail"` muda.
+   No wasm exception crosses the host, because the inner `catch` takes it.
+   The compiler knows nothing about failures. `failure.catch` does not change.
+6. The rewriting of `assert` (`asserts.rs`) now gives `check.run` the
+   file, the function and the line of the `assert`, which are compile-time
+   constants. The checked signature changes from `fn(fn() -> Nil) -> Nil`
+   (`asserts.rs:47`) to
+   `fn(String, String, Int, fn() -> Nil) -> Nil`, and `wrap_asserts` now
+   receives the `LineNumbers`. It is the same location JS shows
+   (`Error at line 19`), and it works on any host, even without offsets.
+7. The text in `failure.gleam` that mentions `stack_overflow = "fail"` changes.
 
-### No sgleam
+### In sgleam
 
-8. `check.run` e `check.run_tests` usam `failure.isolate`. Um estouro num
-   `assert` diz `Maximum call stack size exceeded`, como o JS, no local que
-   a reescrita deu. Um estouro num teste fora de um `assert` não tem local,
-   e `run_tests` mostra o erro sob o nome do teste, sem `at`. É preciso
-   conferir o que o JS mostra nesse caso.
-9. `run.start` continua com `failure.catch`. Um estouro no `main` chega ao
-   host como trap, e o host já mostra o ciclo (C de `WASM.md`). O ramo
-   `StackOverflow` de `run.gleam` sai.
-10. Todo `assert` do pacote do usuário passa por `check.run`, e a eliminação
-    de código morto é estática. Então todo programa com um `assert`, mesmo
-    só com `main`, importa `env.wasm_try`. Ele roda no sgleam e no
-    simplecode, e não roda num wasmtime puro.
-11. O host wasmtime dá `env.wasm_try` como função do host, que chama `f(x)`
-    com `Func::call` sobre o `Caller`. Numa `Trap::StackOverflow` ela devolve
-    1. Qualquer outro erro volta como está: `proc_exit` (`Exit`), a
-    interrupção (`Trap::Interrupt`), outra trap, uma exceção wasm. O
-    orçamento de `max_wasm_stack` é o mesmo da chamada de fora. Os quadros
-    não são guardados. `check_imports` aceita `env.wasm_try`.
-12. `MAX_WASM_STACK` cai de 1 GiB para 16 MiB. Uma recursão de quadros de
-    32 bytes chega a cerca de 500 mil chamadas, contra 88 mil no sgleam
-    nativo, e um estouro custa 6,6 ms, o mesmo que o contador. O teste
-    `a_million_nested_calls_fit_in_the_stack` (`wasmtime.rs:622`) e o
-    comentário de `MAX_WASM_STACK` mudam.
-13. Um input novo em `cli/tests/inputs`, com um estouro dentro de um
-    `assert` e um `assert` depois dele. O `check_todo_panic_stackoverflow`
-    usa `check.eq`, que só existe no JS, e não roda no wasm.
+8. `check.run` and `check.run_tests` use `failure.isolate`. An overflow in an
+   `assert` says `Maximum call stack size exceeded`, as JS does, at the
+   location the rewriting gave. An overflow in a test outside an `assert` has
+   no location, and `run_tests` shows the error under the name of the test,
+   without `at`. We need to check what JS shows in that case.
+9. `run.start` keeps `failure.catch`. An overflow in `main` reaches the
+   host as a trap, and the host already shows the cycle (C of `WASM.md`). The
+   `StackOverflow` branch of `run.gleam` goes away.
+10. Every `assert` of the user's package goes through `check.run`, and dead
+    code elimination is static. So every program with an `assert`, even one
+    with only `main`, imports `env.wasm_try`. It runs in sgleam and in
+    simplecode, and does not run on a plain wasmtime.
+11. The wasmtime host provides `env.wasm_try` as a host function, which calls
+    `f(x)` with `Func::call` on the `Caller`. On a `Trap::StackOverflow` it
+    returns 1. Any other error comes back as is: `proc_exit` (`Exit`), the
+    interrupt (`Trap::Interrupt`), another trap, a wasm exception. The
+    `max_wasm_stack` budget is the same as the outer call's. The frames
+    are not kept. `check_imports` accepts `env.wasm_try`.
+12. `MAX_WASM_STACK` drops from 1 GiB to 16 MiB. A recursion of 32-byte
+    frames reaches about 500 thousand calls, against 88 thousand in native
+    sgleam, and an overflow costs 6.6 ms, the same as the counter. The test
+    `a_million_nested_calls_fit_in_the_stack` (`wasmtime.rs:622`) and the
+    comment on `MAX_WASM_STACK` change.
+13. A new input in `cli/tests/inputs`, with an overflow inside an
+    `assert` and an `assert` after it. `check_todo_panic_stackoverflow`
+    uses `check.eq`, which only exists in JS, and does not run in wasm.
 
-### No simplecode (`ENGINE.md`, `src/wasm_host.ts`, `src/worker_channel.ts`)
+### In simplecode (`ENGINE.md`, `src/wasm_host.ts`, `src/worker_channel.ts`)
 
-14. Um padrão novo, genérico: `env.wasm_try(f: funcref, x: anyref) -> i32`.
-    Chama `f(x)` e devolve 0. Num estouro de pilha devolve 1. Na ordem:
-    - se `exit !== null`, relança sem limpar `exit`. O `proc_exit` compila
-      um módulo para o `unreachable`, e perto do limite essa compilação
-      estoura com `exit` já marcado (de 1 a 46 quadros antes do limite,
-      conforme o motor). O módulo do `unreachable` passa a ser compilado
-      uma vez só;
-    - um `RangeError` ou `InternalError` de estouro devolve 1;
-    - qualquer outra coisa (o Stop, que é um `RuntimeError` de
-      `unreachable`, outra trap, uma exceção wasm) é relançada.
-15. O `flush()` de `worker_channel.ts:353` zera `outText` e soma 1 a
-    `outSent` antes do `workerPost`. Um estouro dentro do `postMessage`, que
-    o `check_interrupt` chama nas entradas de função, perde a saída e deixa
-    `outSent` à frente para sempre. Hoje o estouro encerra a chamada, e com
-    `wasm_try` o programa continua. O `flush()` passa a mudar o estado só
-    depois do `workerPost`.
-16. `wasmFrames`, que serve à trap do `main`, passa a ler o formato do
-    Firefox, com uma regex como
-    `^(.*?)@.*:wasm-function\[\d+\]:0x([0-9a-f]+)$`, e o do JavaScriptCore,
-    sem offset. O engine acha a função pelo offset, e não pelo índice.
-17. Sem offset, o engine mostra só a função. Uma linha poderia sair do mapa
-    quando uma função chama a seguinte por um único `call` direto, se o
-    `gleam.lines` guardar a função chamada. Uma closure (`call_ref`) não
-    deixa essa pista. Fica para depois.
+14. A new, generic pattern: `env.wasm_try(f: funcref, x: anyref) -> i32`.
+    It calls `f(x)` and returns 0. On a stack overflow it returns 1. In order:
+    - if `exit !== null`, rethrow without clearing `exit`. `proc_exit`
+      compiles a module for the `unreachable`, and near the limit that
+      compilation overflows with `exit` already set (from 1 to 46 frames
+      before the limit, depending on the engine). The `unreachable` module is
+      now compiled only once;
+    - a `RangeError` or `InternalError` from an overflow returns 1;
+    - anything else (the Stop, which is a `RuntimeError` from
+      `unreachable`, another trap, a wasm exception) is rethrown.
+15. The `flush()` of `worker_channel.ts:353` clears `outText` and adds 1 to
+    `outSent` before the `workerPost`. An overflow inside `postMessage`, which
+    `check_interrupt` calls on function entries, loses the output and leaves
+    `outSent` ahead forever. Today the overflow ends the call, and with
+    `wasm_try` the program goes on. `flush()` now changes the state only
+    after the `workerPost`.
+16. `wasmFrames`, which serves the trap in `main`, now reads the Firefox
+    format, with a regex like
+    `^(.*?)@.*:wasm-function\[\d+\]:0x([0-9a-f]+)$`, and the JavaScriptCore
+    one, without an offset. The engine finds the function by the offset, and
+    not by the index.
+17. Without an offset, the engine shows only the function. A line could come
+    from the map when a function calls the next one through a single direct
+    `call`, if `gleam.lines` stored the called function. A closure
+    (`call_ref`) leaves no such clue. This is left for later.
 
-## O que uma trap deixa para trás
+## What a trap leaves behind
 
-Uma trap de pilha só acontece na entrada de uma função, no Cranelift e no V8
-(400 traps num experimento com alocações GC grandes antes da chamada, todas
-no início da função). Um trecho sem chamadas termina inteiro.
+A stack trap only happens on entry to a function, in Cranelift and in V8
+(400 traps in an experiment with large GC allocations before the call, all
+at the start of the function). A stretch without calls finishes completely.
 
-- O topo da arena (`arena.rs`, `TOP`) volta à marca do `_try`, o que cobre
-  os `_catch` de dentro que a trap descartou.
-- O `__stack_pointer` do Rust volta ao valor inicial (item 4).
-- O `RNG` só é gravado depois da chamada a `random_get`, e `next_f64` não
-  chama nada. `INT32` e `FLOAT32` só mudam em `_config`.
-- As strings, os bit arrays e as constantes são criados no início. Os
-  globais das closures são imutáveis. O `Dynamic` da stdlib muda num
-  `global.set` só.
-- Um import em JS que estoura no meio deixa o próprio estado pela metade
-  (item 15). Isso vale com ou sem o contador, mas com `wasm_try` o programa
-  continua depois.
-- O alocador persistente do passo 5 de `WASM.md` (mundo, bitmaps) precisa
-  ficar consistente se uma trap cair no meio de uma chamada.
+- The top of the arena (`arena.rs`, `TOP`) goes back to the mark of `_try`,
+  which covers the inner `_catch`es that the trap discarded.
+- Rust's `__stack_pointer` goes back to its initial value (item 4).
+- The `RNG` is only written after the call to `random_get`, and `next_f64`
+  calls nothing. `INT32` and `FLOAT32` only change in `_config`.
+- The strings, the bit arrays and the constants are created at the start. The
+  globals of the closures are immutable. The stdlib's `Dynamic` changes in a
+  single `global.set`.
+- A JS import that overflows midway leaves its own state half done
+  (item 15). This holds with or without the counter, but with `wasm_try` the
+  program goes on afterwards.
+- The persistent allocator of step 5 of `WASM.md` (world, bitmaps) has to
+  stay consistent if a trap falls in the middle of a call.
 
-## Custos e perdas
+## Costs and losses
 
-- Uma ida e volta ao host por `assert` e por teste.
-- A profundidade passa a depender do tamanho dos quadros, como no QuickJS.
-- No JavaScriptCore a pilha do `main` sai sem as linhas.
-- Um programa com `assert` importa `env.wasm_try` (item 10).
-- Muda o compilador (itens 2 a 4 e 6), a stdlib do fork (itens 5 e 7) e o
-  simplecode (itens 14 a 16).
+- One round trip to the host per `assert` and per test.
+- The depth now depends on the size of the frames, as in QuickJS.
+- In JavaScriptCore the stack of `main` comes out without the lines.
+- A program with an `assert` imports `env.wasm_try` (item 10).
+- It changes the compiler (items 2 to 4 and 6), the fork's stdlib (items 5 and
+  7) and simplecode (items 14 to 16).
 
-## Revisão
+## Review
 
-O revisor do compilador mostrou que um external de `"env"` não aceita uma
-closure, e propôs o builtin `_try`, que só cuida da trap, com a falha em
-Gleam. Mostrou que todo programa com `assert` passa a importar
-`env.wasm_try`, que o ponteiro do Rust só precisa voltar ao valor inicial e
-que um ponteiro perdido não corrompe dados. Mostrou também que só a linha
-não basta para o local de um `assert`, e que o input citado não roda no
-wasm. Ele confirmou que nenhum outro estado fica pela metade e que nada
-mais depende do contador.
+The compiler reviewer showed that an `"env"` external does not accept a
+closure, and proposed the `_try` builtin, which only handles the trap, with
+the failure in Gleam. The reviewer showed that every program with an `assert` now
+imports `env.wasm_try`, that Rust's pointer only needs to go back to its
+initial value and that a lost pointer does not corrupt data. The reviewer also showed
+that the line alone is not enough for the location of an `assert`, and that
+the cited input does not run in wasm. The reviewer confirmed that no other state is
+left half done and that nothing else depends on the counter.
 
-O revisor dos hosts corrigiu os offsets da tabela, o quadro do topo, o
-índice da função no deno, o formato do Firefox e os custos do wasmtime.
-Achou o `proc_exit` que um `wasm_try` ingênuo engoliria e o `flush()` do
-simplecode que fica pela metade. Mostrou que o host genérico não tem como
-entregar quadros ao módulo, então a linha de um `assert` vem da reescrita.
-Ele confirmou no wasmtime a chamada aninhada com referências GC, o
-`proc_exit`, a interrupção, o orçamento de pilha comum e o store usável
-depois da trap.
+The hosts reviewer corrected the offsets in the table, the top frame, the
+function index in deno, the Firefox format and the wasmtime costs.
+The reviewer found the `proc_exit` that a naive `wasm_try` would swallow and the
+`flush()` of simplecode that is left half done. The reviewer showed that the generic
+host has no way to hand frames to the module, so the line of an `assert`
+comes from the rewriting. The reviewer confirmed in wasmtime the nested call with GC
+references, `proc_exit`, the interrupt, the shared stack budget and the store
+being usable after the trap.
