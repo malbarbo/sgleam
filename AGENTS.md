@@ -153,8 +153,8 @@ that regenerates each.
 Something new, such as a feature, starts with a plan in `plans/NNN-slug.md`,
 numbered in the order the plans are written. A plan is one file, and the
 options it weighed are its "Options" section. There is no `changelog/`: the
-reason for a decision lives in the plan or in the commit message. The line
-after the title is the status:
+reason for a decision lives in the plan or in the commit message. The
+first paragraph after the title is the status line:
 
 - `Status: draft`
 - `Status: reviewed`, with each reviewer (the user, or a subagent), what each
