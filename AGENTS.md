@@ -1,41 +1,269 @@
-# sgleam
+# AGENTS.md
 
-A version of Gleam for students: a REPL, a runner for single files, and
-libraries for images and interactive programs. `engine/` compiles Gleam and
-runs the JavaScript on QuickJS. `cli/` is the binary. `wasm/` exports the
-engine for the browser, and `wasm/tests/` runs it under Deno. `lib/sgleam/`
-holds the Gleam libraries and their JavaScript FFI. `docs/` is the user guide.
+## This file
+
+This file holds what an agent needs to work on the project today: no
+history, no counts that a run changes, no log of a session. Those live in a
+plan, in `PENDING.md`, or in git. Reference material, such as a schema or a
+protocol, lives in `docs/`, and "Project" points to it. Keep "Project" under
+about 150 lines.
+
+## Dependencies
+
+A dependency has a comment next to its entry that says why the project
+needs it. Turn off the default features you do not use.
+
+## Types
+
+Make invalid states unrepresentable. If a value the type allows makes no
+sense, change the type.
+
+- An enum with data, not flags or `Option` fields of which only some
+  combinations make sense.
+- A newtype for a value with a rule of its own, such as an id, a non-empty
+  list, or a checked path. Its constructor checks the rule once, and the rest
+  of the code trusts the type.
+- Parse, don't validate. Turn raw input into a typed value at the edge, and
+  pass the typed value inward.
+- No strings for what has a fixed set of values.
+
+`unsafe` is used only in the areas listed under "Exceptions", such as an
+FFI module, each with its reason.
+
+## Functions
+
+Prefer pure functions: a function takes what it needs as arguments and
+returns the result. I/O, the clock, the environment, and global state stay
+at the edges of the program, out of the logic in the middle. A pure
+function is tested without setup.
+
+Before you write logic the code already has, call the function that has it,
+and move it to a shared place if you need to.
+
+## Errors
+
+A failure says what failed and stops. No error is swallowed, and no fallback
+hides it. Input the program does not support is refused with a message,
+never ignored. Code that is not done yet fails with a message that names
+what is missing, such as `todo!("...")`. Do not write code for a case
+nothing uses yet: no speculative parameter, field, or shim.
+
+## Comments
+
+A comment says why, not what the code already says. Never tell history in a
+comment.
 
 ## Build and test
 
+Before you call a change done, run the checks of its language. If the
+project has a target that wraps them, such as `make check`, use it. Extra
+commands, such as for wasm or Windows, are listed under "Project".
+
+Rust:
+
 ```sh
-make check        # clippy, cargo fmt, deno fmt
-make test-rs      # cargo test
-make test         # cargo test and the deno tests (needs the wasm32-wasip1 target)
-make wasm         # the WASM binary
+cargo fmt
+cargo clippy --all-targets -- -D warnings
+cargo test
+```
+
+New code that runs in a browser or under Deno is TypeScript, not
+JavaScript. A file that a tool requires in JavaScript, such as a Gleam FFI
+`.mjs`, stays JavaScript and is listed under "Exceptions".
+
+```sh
+deno fmt
+deno lint
+deno check
+```
+
+Python code has type annotations, and `ty` checks them:
+
+```sh
+ruff format
+ruff check
+ty check
+```
+
+A warning is an error, and so is code that a formatter would change, even
+when it was there before your change. Fix such old problems in a commit of
+their own, before the change. If the fix is large or changes behavior, add
+it to `PENDING.md` and tell the user instead; then you may commit with only
+those old warnings failing, and the commit message says so.
+
+The project's lints live in `[lints]` of `Cargo.toml`. To silence a lint for
+some code, put the `#[allow]` or `#[expect]` on the item, with a comment
+that says why; the same holds for `# type: ignore`, `noqa` and
+`deno-lint-ignore`. Never on a whole module or crate. An old `#![allow]` on
+a module or crate goes to `PENDING.md`; it is not removed as part of another
+change.
+
+A unit test lives in a `#[cfg(test)]` module in the file it tests, and may
+use private items. An integration test lives in `tests/` and uses only the
+public API of the crate or its binary.
+
+The default test command, the one you run after each change, finishes in
+under a minute. Slow tests, such as integration tests, a corpus or image
+snapshots, stay out of it, behind `--ignored`, a feature or a target of
+their own. "Project" says how to run them, how long they take, and when,
+such as at the end of a plan. If the default command takes more than a
+minute, say so, and add an item to `PENDING.md` to move the slow tests out.
+
+New behavior gets its tests in the same commit. A bug fix starts with a
+failing test, when one can be written. Write the test first and see it fail,
+then write the fix; the test and the fix go in the same commit.
+
+A new test or assertion must be seen failing before you trust it: run it
+against the code without the fix, or break the code on purpose. After you
+add tests, check that the count of tests that ran went up.
+
+Never make a failing test pass by weakening its assertion, deleting it, or
+ignoring it. Fix the code, or list the test as a known failure with the
+reason. A listed test that starts to pass fails the run.
+
+A test that needs a missing tool or file fails, or prints that it skipped.
+It never passes in silence.
+
+A test that fails only some of the time is a bug. Never hide it with a
+sleep, a retry, or a longer timeout. Run it alone once to tell a flaky test
+from a broken one, and put a flaky one in `PENDING.md` with the output of
+the failure.
+
+When a test fails, find the cause and look for its other effects before you
+patch the one case that failed.
+
+When a reference program exists, such as the original of a port, CPython or
+the JVM, the expected result of a test comes from running it, not from
+writing it by hand.
+
+A change made for speed is measured before and after, with the same build
+and flags, and the numbers go in the commit message.
+
+## Generated and vendored files
+
+Never edit a generated file or a snapshot by hand. Change its source,
+regenerate it with the project's command in the same commit, and read the
+diff of what was regenerated. Do not edit a vendored copy of another project
+either: updating it is a commit of its own, and formatters and lints stay
+off it. "Project" lists the generated and vendored paths and the command
+that regenerates each.
+
+## Plans
+
+Something new, such as a feature, starts with a plan in `plans/NNN-slug.md`,
+numbered in the order the plans are written. A plan is one file, and the
+options it weighed are its "Options" section. There is no `changelog/`: the
+reason for a decision lives in the plan or in the commit message. The line
+after the title is the status:
+
+- `Status: draft`
+- `Status: reviewed`, with each reviewer (the user, or a subagent), what each
+  one checked, and what changed because of it
+- `Status: in progress, from <commit>`, the commit the work starts from
+- `Status: done`, with the date and the last commit of the work
+- `Status: dropped`, with the reason
+
+When the work is done, close the plan. It gets a last section, "What
+landed", and what was left out goes to `PENDING.md`. The same commit sets
+the status to done and moves the plan to `plans/done/` with `git mv`.
+
+## Commits
+
+An agent commits on its own once a change is done and its checks pass,
+inside a plan or outside one. One change per commit. Write the subject
+before you start; if it does not fit in one concrete line, split the
+change. A refactor and the fix it prepares are two commits. A change that
+makes `AGENTS.md`, the README, or a doc untrue updates it in the same
+commit.
+
+The subject says what the change does to the code:
+
+- A prefix for the part of the tree, then a lowercase sentence:
+  `cli: say that a directory is not a module`. The prefixes are listed
+  under "Project"; a small project with no parts may drop the prefix.
+- Imperative mood, active voice.
+- Name the concrete thing that changed and what happened to it, such as a
+  function, a command, a flag or a message, so the reader knows what to
+  look for in the diff.
+- No rhetorical contrast, no metaphor, no joke.
+- Under about 65 characters, no period at the end.
+
+The body is optional. Write one when the subject leaves something out,
+which is usually why. Say what was wrong, then what the change does, in two
+to four sentences, one paragraph, wrapped at 72 columns. No bullet lists, no
+list of files, no narration of the process (`also`, `while at it`,
+`cleaned up`).
+
+No trailers in a commit message or in the description of a pull request:
+no `Co-Authored-By`, no `Signed-off-by`, no `Generated with`, no session
+link. This rule overrides the default attribution of any tool.
+
+Never commit a credential, a personal address, the name of a machine, or an
+absolute path from your machine. Never rewrite a commit that was pushed.
+
+## Pending and bugs
+
+`PENDING.md` is the index of what is open: a bug, a problem found on the
+way, something a session could not finish, and something the user put off.
+One line per item, with where its detail lives: a plan, `bugs/`, or the line
+itself. The line goes in the commit that puts the work off, or in a commit
+of its own, and the commit that closes the item deletes the line.
+
+A bug found in another project, such as an upstream or a dependency, gets a
+directory of its own in `bugs/`, listed in `bugs/README.md`. The directory
+holds a `README.md` with the kind, the component, the version, whether it
+was reported, and how to reproduce it, and the files the reproduction needs.
+If the bug affects this project, it also gets a line in `PENDING.md`.
+
+## Language
+
+Everything in the repository is in English, whatever the language of the
+conversation: names in the code, comments, messages of the program, commit
+messages, docs, and the files of the agent (`AGENTS.md`, `PENDING.md`,
+`plans/`, `bugs/`). Documentation for the users of the program may be in
+their language, as "Project" says.
+
+## Project
+
+sgleam is a version of Gleam for students: a REPL, a runner for single
+files, and libraries for images and interactive programs. It compiles Gleam
+with a fork of the Gleam compiler and runs the JavaScript on QuickJS, in a
+native binary and in the browser.
+
+### Layout
+
+- `engine/`: compiles Gleam and runs the JavaScript on QuickJS.
+  `engine/tests/` is for what needs a REPL in the test's own process.
+- `cli/`: the `sgleam` binary. `cli/tests/integration.rs` has one test per
+  file under `cli/tests/inputs` and `cli/tests/images`; `cli/build.rs`
+  writes the list, so adding a file is enough. The expected output lives in
+  `cli/tests/snapshots/`, written by `insta`.
+- `wasm/`: exports the engine for the browser; `wasm/tests/` runs it under
+  Deno.
+- `lib/sgleam/`: the Gleam libraries and their JavaScript FFI.
+- `docs/`: the user guide, in `docs/en/` and `docs/pt-br/`. `make docs`
+  builds it into `dist/docs`.
+- `plans/`, `PENDING.md`, and `bugs/` as the rules above say.
+
+Generated: the snapshots in `cli/tests/snapshots/` (review them with
+`cargo insta review`, never edit them by hand) and `docs/images.svg` (written
+by `make docs`, not tracked).
+
+### Commands
+
+```sh
+make check        # clippy (native and wasm), cargo fmt, gleam format, deno fmt
+make test-rs      # cargo test, the default test command
+make test         # cargo test, the deno tests and the wasm CLI tests
+make wasm         # the WASM binary (needs the wasm32-wasip1 target)
 cargo test -p sgleam --test integration   # snapshots of what the binary prints
 cargo test -- --ignored                   # image snapshots, slow
 ```
 
-`cli/tests/integration.rs` has one test per file under `cli/tests/inputs`
-and `cli/tests/images`. `cli/build.rs` writes the list, so adding a file is
-enough. `engine/tests/` is for what needs a repl in the test's own process.
+`make test-rs` takes about 50 s once the tests are built. Run `make test`
+and the ignored tests at the end of a plan or a wave.
 
-Run `make check` and `make test-rs` before you call a change done. Do not
-leave test files in the root of the repository.
-
-A plan goes in waves of commits. After the last commit of each wave, run
-`/code-review` and then `/simplify` on the commits of the wave, and fix
-what they find in commits of their own.
-
-## Scope
-
-Change what was asked and nothing else. A problem you see on the way is
-something to report, not to fix in the same change. Before you start, write
-the subject of the commit. If it does not fit in one concrete line, the
-change is more than one, and it becomes more than one commit.
-
-## Conventions in the code
+### Conventions in the code
 
 - The REPL imports nothing on start. The user imports every module, as in a
   source file.
@@ -51,126 +279,38 @@ change is more than one, and it becomes more than one commit.
   under `malbarbo/`. Under `--cfg no_dlopen`, they link X11 and Wayland into
   the static musl binary, which has no dlopen.
 
-# Writing
+### Commits
 
-These rules cover every piece of English in the repository: comments, doc
-comments, commit messages, and the docs.
+Prefixes: `engine:`, `cli:`, `repl:`, `wasm:`, `format:`, `docs:`, `ci:`,
+`plans:`, and `all:` when a change crosses them.
 
-## Comments
+The notes of a GitHub release open with the first sentence of the README,
+then the link to the web version, then the list of changes. Each change is
+the subject of a commit, or the subjects of a few commits joined, and not a
+rewrite of them.
 
-Delete first. Most comments should not exist. The name, the type, and the line
-below already say it. Ask what the comment adds before you ask how it reads.
+### Language
 
-- Say why, not what. The reason for an assert, the case a branch guards, the
-  invariant a caller has to keep.
-- If the reader can see it in the line below, drop the comment.
-- Never comment history. What the code used to do, a bug that was fixed, a
-  function that is gone, none of that belongs in a comment about the code as
-  it stands.
-- Put the comment on the thing it describes. `// from the gleam project`
-  belongs on the function that came from there, not at the top of the file.
-- Check that the comment is true in every case the code covers. "only
-  Windows reaches this" read well and was false.
-- Keep it short. One or two lines is the norm. A paragraph needs a reason.
-- A function that answers yes or no says so first: `Returns \`true\` if ...,
-  \`false\` otherwise.` The details come after.
+`docs/pt-br/` is in Portuguese.
 
-## How a sentence reads
+### Exceptions
 
-Plain, active English. Subject, verb, object. The reader takes it in one word
-at a time, left to right, without going back.
+- `bugs/` is in `.gitignore`, so the reproducers stay out of git.
+- `unsafe` is allowed in these places, for the reason given:
+  - `wasm/src/lib.rs`: the functions the browser's JavaScript calls, which
+    pass pointers and lengths.
+  - `engine/src/quickjs.rs`: direct calls to the C API of QuickJS.
+  - `engine/src/host/wasm.rs`: the functions the host imports into the wasm
+    (`check_interrupt`, `draw_svg`).
+  - `engine/src/scene.rs`: the `unsafe impl JsLifetime` that `rquickjs`
+    requires for a type stored in JavaScript.
+  - `cli/src/main.rs`: `libc::signal` to restore `SIGPIPE`.
+- `lib/sgleam/sgleam_ffi.mjs` stays JavaScript, because Gleam's JavaScript
+  FFI requires it.
 
-Avoid the constructions that make the reader do the grammar:
+### Reference
 
-- **Passive voice.** It hides who acts.
-  - No: `Nothing else is filtered.`
-  - Yes: `Everything else stays.`
-- **A preposition left at the end of a relative clause.** The object of the
-  preposition sits at the head of the clause, so the reader only finds out at
-  the end what to fill the gap with. Portuguese has no such construction,
-  which makes it doubly hard to read.
-  - No: `The path the compiled JavaScript names a source file by`
-  - Yes: `The path the compiled JavaScript uses for a source file`
-- **An elided verb.** Write the verb out.
-  - No: `so only a relative path of plain names does`
-  - Yes: `so the path has to be relative and made of plain names`
-- **A pronoun for a noun that is far away.** Name the noun again.
-  - No: `the head of the ones with a body`
-  - Yes: `the head of a definition that has a body`
-- **A verb and preposition that do not go together.** Use the ordinary one.
-  - No: `What the definition takes of the input`
-  - Yes: `How much of the input the definition covers`
-- **A clause that ends in its verb.** The reader holds the noun until the
-  verb arrives, which is the same trouble as a stranded preposition.
-  - No: `A JavaScript context, and the runtime it runs in`
-  - Yes: `A JavaScript context together with its runtime`
-  - No: `the origin an svg text element takes`
-  - Yes: `the origin of an svg text element`
-- **A colon in the middle of a sentence.** It joins two halves and asks the
-  reader to hold the first one. Write two sentences. A colon before a list
-  or after a label is fine.
-  - No: `One flag for the whole process: whatever runs stops at the next check.`
-  - Yes: `One flag serves the whole process. Whatever runs stops at the next
-    check.`
-- **A dash in the middle of a sentence.** Same trouble as the colon. Write
-  two sentences, or use a comma.
-- **A metaphor for something the code states plainly.**
-  - No: `a name that climbs out`, `however far the chain goes`
-  - Yes: `a name with ..`, `directly or not`
-- **A word that sounds clever.** `owe`, `pay for`, `travel`, `land`, `reach
-  out`. Say `cost`, `go`, `is`, `call`.
-
-## Commit messages
-
-One change per commit. A refactor and the fix it prepares are two commits.
-`engine: say each thing once`, which touched a macro, a cursor, the import
-names, and the file list of a compile, should have been five.
-
-The subject says what the change does to the code, in one line:
-
-- A prefix for the part of the tree, then a lowercase sentence: `engine:`,
-  `cli:`, `repl:`, `wasm:`, `format:`, `docs:`, `ci:`, and `all:` when it
-  crosses them.
-- Imperative or present, active voice. `cli: say that a directory is not a
-  module`.
-- Name the concrete thing that changed and what happened to it. A function,
-  a command, a flag, a message. The reader should know what to look for in
-  the diff.
-  - No: `all: ask the shell about the cursor, not just the text`
-  - Yes: `all: change repl_ready to receive the cursor position`
-  - No: `engine: tell the interrupt by the mark quickjs puts on it`
-  - Yes: `engine: use JS_IsUncatchableError to detect an interrupt`
-- No rhetorical contrast, no metaphor, no joke. `not just`, `instead of`, and
-  `rather than` in a subject usually mean the subject is describing the old
-  code instead of the new one.
-- Under about 65 characters. No period at the end.
-
-The body is optional. Write one when the subject leaves something out, which
-is usually why:
-
-- What was wrong, then what the change does. Two to four sentences, one
-  paragraph, wrapped at 72 columns.
-- No bullet lists, no list of files, no narration of the process (`also`,
-  `while at it`, `cleaned up`). What is not worth a sentence is in the diff.
-- No trailers. The message ends at the last line of the body. No
-  `Co-Authored-By`, no `Signed-off-by`.
-
-A good one:
-
-```
-ci: publish the release from one job
-
-Every job of the matrix ran the release step, so each one created a draft
-for the tag, and the archives ended up split among the drafts. The matrix
-hands each archive to a single job now, and that job publishes them
-together. A target that fails no longer cancels the others either.
-```
-
-## Docs, the README, and release notes
-
-Prose, not lists of features. Show a thing where it is used, once. No counts
-of modules or colors. No bold label followed by a dash.
-
-Release notes open with the first sentence of the README, then the link to
-the web version, then the list of changes. Each change is the subject of a
-commit, or the subjects of a few commits joined, and not a rewrite of them.
+- `docs/runtime-protocol.md`: the contract between the Sarcade server and
+  the sgleam runtime.
+- `docs/repl-redefinition.md`: what happens when a REPL input redefines a
+  name.
