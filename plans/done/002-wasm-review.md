@@ -105,7 +105,7 @@ pub fn main() { let f = F(fn(self: F, n: Int) -> Int { case n { 0 -> 0 _ -> 1 + 
 
 ### 5. [compiler] medium: `compiler-core/src/webassembly/stdlib.rs:25`
 
-With int_overflow = "fail", float.truncate and float.round still use the saturating conversion `float_to_int_sat`. A Float outside the Int range silently becomes max_int or min_int. The plan (plans/003-wasm-sgleam.md, C9) says these conversions fail outside the range under "fail", and the checked-operations list there includes "as conversões de Float" (the Float conversions).
+With int_overflow = "fail", float.truncate and float.round still use the saturating conversion `float_to_int_sat`. A Float outside the Int range silently becomes max_int or min_int. The plan (plans/003-wasm-sgleam.md, C9) says these conversions fail outside the range under "fail", and the checked-operations list there includes "the conversions from `Float`".
 
 **Scenario.** `echo float.truncate(1.0e30)` and `echo float.round(1.0e30)` print 9223372036854775807 on wasm, and `float.truncate(-1.0e19)` prints -9223372036854775808. Nothing fails. JS prints 1000000000000000019884624838656.
 
@@ -178,7 +178,7 @@ The doc comment of divisor_is_safe ("Whether `divisor` is a literal for which th
 
 ### 12. [compiler] low: `compiler-core/src/webassembly/overflow.rs:1`
 
-With int_overflow = "fail", Int overflow in bit array code is not checked. A 64-bit unsigned segment read into an Int wraps to a negative value. A segment size times its unit wraps to 0. The plan lists "os tamanhos de segmentos de bit array" (bit array segment sizes) among the operations that must fail.
+With int_overflow = "fail", Int overflow in bit array code is not checked. A 64-bit unsigned segment read into an Int wraps to a negative value. A segment size times its unit wraps to 0. The plan lists "the sizes of bit array segments" among the operations that must fail.
 
 **Scenario.** `let assert <<x:64-unsigned>> = <<255,255,255,255,255,255,255,255>>  echo x` prints -1 on wasm, while JS prints 18446744073709551616. `let n = 4611686018427387904  echo <<1:size(n)-unit(4)>>` prints <<>> on wasm, while JS raises RangeError.
 
@@ -292,7 +292,7 @@ On wasm, an `smain` that calls a JavaScript-only function (for example `check.eq
 ## Refuted
 
 - `builtins-wasm/src/num.rs`: gleam/wasm/math (float_sin, float_atan2) goes through the libm crate, which gives results 1 ulp away from the JavaScript target and glibc for ordinary inputs. sgleam/math therefore prints different floats on wasm and on JS. The plan does not list this as an accepted difference.
-  - Reason: The plan accepts this. plans/003-wasm-sgleam.md section C5, under 'Ressalva' (caveat), says the libm crate (fdlibm) and glibc differ in the last bit in some cases. The 1-ulp differences reproduce, but they are a known and documented trade-off.
+  - Reason: The plan accepts this. plans/003-wasm-sgleam.md section C5, under 'Caveat', says the libm crate (fdlibm) and glibc differ in the last bit in some cases. The 1-ulp differences reproduce, but they are a known and documented trade-off.
 
 - `engine/src/run.rs`: build_webassembly_tests never checks that the generated launcher's main supports the WebAssembly target. When any `_examples` function calls a JS-only function (for example check.eq, the usual student API), the compiler emits a module with no `_start`. wasmtime runs nothing and exits 0, so `sgleam wasm-test` reports success with no output.
   - Reason: Duplicate of [4]: same defect, tests_launcher lists `_examples` functions without checking WebAssembly support, so the launcher has no main/_start and wasm-test exits 0 silently. Confirmed under [4].

@@ -39,7 +39,7 @@ incorporated, and the "Review" section at the end says what changed.
   drop to hundreds of calls.
 - So the trap path has to work anyway. With it working, the counter in
   wasmtime only costs: `fib(35)` gets 30% slower in wasmtime and 65% to 130%
-  slower in V8 (`plans/003-wasm-sgleam.md`, "Custo medido").
+  slower in V8 (`plans/003-wasm-sgleam.md`, "Cost measured").
 
 ## Experiments
 
