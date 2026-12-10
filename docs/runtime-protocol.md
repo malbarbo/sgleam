@@ -1,305 +1,311 @@
-# Protocolo Sarcade ↔ runtime
+# The Sarcade ↔ runtime protocol
 
-Este contrato liga o servidor do Sarcade ao runtime do sgleam (e do
-spython). O formato das mensagens é o do crate `sinteract`, módulo `wire`,
-e o schema em `sinteract/schema/*.capnp` é a fonte da verdade. As regras da
-sala ficam em `sinteract::server::ServerCore`. Este documento diz como o
-servidor usa os dois.
+This contract connects the Sarcade server to the sgleam runtime (and to
+spython). The message format comes from the `sinteract` crate, module
+`wire`, and the schema in `sinteract/schema/*.capnp` is the source of truth.
+The room rules live in `sinteract::server::ServerCore`. This document says
+how the server uses the two.
 
-O servidor não precisa conhecer Cap'n Proto. Ele depende só do `sinteract`,
-sem as features de tela, e chama o `ServerCore` para cada coisa que
-acontece. O `ServerCore` não faz E/S e não tem relógio. A E/S e o timer
-ficam com o Tokio.
+The server does not need to know Cap'n Proto. It depends only on
+`sinteract`, without the screen features, and calls `ServerCore` for each
+thing that happens. `ServerCore` does no I/O and has no clock. Tokio takes
+care of the I/O and the timer.
 
 ```toml
 sinteract = { git = "...", default-features = false }
 ```
 
-## Os três lados
+## The three sides
 
-- A **engine** é o processo do jogo (`sgleam server jogo.gleam`). Ela roda o
-  programa, lê a sessão no fd 3 e escreve os frames no fd 4. Do lado dela,
-  o `sinteract` oferece o `Session`, que transforma os bytes do fd 3 nos
-  eventos do jogo e escreve os frames com as imagens deles.
-- A **view** é o navegador. Ela desenha os frames e manda a entrada pelo
-  WebSocket.
-- O **servidor** é o Sarcade. Ele é dono da sessão, faz o lobby, diz à
-  engine quem joga e repassa a entrada de cada view com o número do
-  jogador.
+- The **engine** is the game process (`sgleam server jogo.gleam`). It runs
+  the program, reads the session on fd 3 and writes the frames on fd 4. On
+  its side, `sinteract` offers `Session`, which turns the bytes of fd 3
+  into game events and writes the frames with their images.
+- The **view** is the browser. It draws the frames and sends the input over
+  the WebSocket.
+- The **server** is Sarcade. It owns the session, runs the lobby, tells the
+  engine who plays and forwards the input of each view with the player
+  number.
 
-Cada lado escreve a sua própria mensagem raiz do schema `protocol.capnp`:
+Each side writes its own root message of the `protocol.capnp` schema:
 
-| quem escreve | raiz            | mágica | braços                                          |
+| who writes   | root            | magic  | arms                                            |
 |--------------|-----------------|--------|-------------------------------------------------|
 | engine       | `EngineMessage` | `SIE1` | `hello`, `asset`, `frame`, `tickTaken`          |
-| servidor     | `ServerMessage` | `SIS1` | `start`, `event`, `tick`, `lost`                |
-| view         | `ViewMessage`   | —      | só o campo `event`                              |
+| server       | `ServerMessage` | `SIS1` | `start`, `event`, `tick`, `lost`                |
+| view         | `ViewMessage`   | —      | only the `event` field                          |
 
-O `EngineMessage` tem ainda o braço `forget`, que só o servidor escreve,
-para a view. A view só fala pelo WebSocket, então não tem mágica.
+`EngineMessage` also has the `forget` arm, which only the server writes,
+for the view. The view only talks over the WebSocket, so it has no magic.
 
-Nenhuma mensagem encerra a sessão. O fim do fluxo encerra, o fim de um
-pipe ou o close de um WebSocket, o que cobre também um lado que cai.
+No message ends the session. The end of the stream ends it, the end of a
+pipe or the close of a WebSocket, which also covers a side that drops.
 
-## Processo e ciclo de vida
+## Process and life cycle
 
-Cada partida tem um processo de engine. O servidor cria dois pipes e os
-entrega à engine como fd 3 e fd 4, com `SINTERACT_SESSION=1` no ambiente.
-A engine lê as mensagens do servidor (`SIS1`) no fd 3 e escreve as suas
-(`SIE1`) no fd 4. Os números são fixos, porque as permissões do Deno já
-nomeiam `/dev/fd/3` e `/dev/fd/4`. O crate `command-fds` põe os pipes no
-lugar. O `Command` guarda as pontas da engine, então o servidor o descarta
-logo depois do `spawn`. Senão, o servidor guarda a ponta de escrita do fd 4
-e nunca vê o fim dele.
+Each match has one engine process. The server creates two pipes and hands
+them to the engine as fd 3 and fd 4, with `SINTERACT_SESSION=1` in the
+environment. The engine reads the server messages (`SIS1`) on fd 3 and
+writes its own (`SIE1`) on fd 4. The numbers are fixed, because the Deno
+permissions already name `/dev/fd/3` and `/dev/fd/4`. The `command-fds`
+crate puts the pipes in place. The `Command` holds the engine ends, so the
+server drops it right after the `spawn`. Otherwise, the server holds the
+write end of fd 4 and never sees its end.
 
-O `stdin`, o `stdout` e o `stderr` ficam livres para o programa. Um `print`
-do aluno não passa pelos pipes da sessão e não estraga a partida. O
-servidor pode guardar o `stdout` e o `stderr` como log.
+`stdin`, `stdout` and `stderr` stay free for the program. A `print` from
+the student does not go through the session pipes and does not break the
+match. The server can keep `stdout` and `stderr` as a log.
 
-A engine não tem relógio. Cada passo do jogo começa com uma leitura
-bloqueante do fd 3, e sem `tick` o jogo espera.
+The engine has no clock. Each step of the game starts with a blocking read
+of fd 3, and without a `tick` the game waits.
 
-A sala passa por cinco fases:
+The room goes through five phases:
 
-1. Ela espera o `hello` da engine, a primeira mensagem do fd 4, que diz
-   quantos jogadores o jogo aceita. Uma primeira mensagem que não é um
-   `hello` encerra a sala (`EngineError::NoHello`).
-2. Com o `hello`, ela espera o início. O lobby é do servidor, e o
-   `ServerCore::players()` diz a faixa de jogadores que ele aceita.
-3. O `start` começa o jogo com os jogadores do lobby. Os jogadores são os
-   mesmos até o fim.
-4. O `close` do servidor para de escrever no fd 3. O servidor fecha o
-   fd 3, e o fim dele diz à engine que acabe. A engine ainda pode mandar os
-   últimos frames.
-5. A sala acaba (`is_over`) quando o fd 4 chega ao fim, ou quebra com um
-   cabeçalho inválido ou com o fim no meio de uma mensagem.
+1. It waits for the engine `hello`, the first message on fd 4, which says
+   how many players the game accepts. A first message that is not a
+   `hello` ends the room (`EngineError::NoHello`).
+2. With the `hello`, it waits for the start. The lobby belongs to the
+   server, and `ServerCore::players()` gives the range of players it
+   accepts.
+3. The `start` begins the game with the players from the lobby. The
+   players stay the same until the end.
+4. The server `close` stops writing to fd 3. The server closes fd 3, and
+   its end tells the engine to finish. The engine can still send the last
+   frames.
+5. The room is over (`is_over`) when fd 4 reaches its end, or breaks with
+   an invalid header or with the end in the middle of a message.
 
-A engine também pode sair sozinha, e o fim do fd 4 acaba a sala do mesmo
-jeito. Quando a sala acaba, cada view recebe o último frame e depois
-`Gone`, e o servidor fecha o WebSocket. O servidor espera um pouco e mata o
-processo se ele não sair. Depois de um fluxo quebrado, a engine pode seguir
-viva e bloqueada numa escrita, então o servidor fecha o fd 3 ou mata o
-processo.
+The engine can also exit on its own, and the end of fd 4 ends the room the
+same way. When the room is over, each view gets the last frame and then
+`Gone`, and the server closes the WebSocket. The server waits a little and
+kills the process if it does not exit. After a broken stream, the engine
+can stay alive and blocked on a write, so the server closes fd 3 or kills
+the process.
 
 ## Framing
 
-Nos pipes, cada mensagem tem um cabeçalho de 8 bytes na frente do payload
-Cap'n Proto:
+On the pipes, each message has an 8-byte header in front of the Cap'n
+Proto payload:
 
 ```text
 +-----------------+------------------+----------------+
-| mágica: 4 bytes | tamanho: u32 LE  | payload        |
-| SIE1 ou SIS1    | múltiplo de 8    | tamanho bytes  |
+| magic: 4 bytes  | size: u32 LE     | payload        |
+| SIE1 or SIS1    | multiple of 8    | size bytes     |
 +-----------------+------------------+----------------+
 ```
 
-O limite do tamanho é 64 MiB e é verificado antes da alocação. O
-`ServerCore` faz o framing dos dois pipes. Ele escreve os cabeçalhos do
-fd 3 e separa as mensagens do fd 4, então o servidor passa os bytes como
-chegaram, em pedaços de qualquer tamanho.
+The size limit is 64 MiB and is checked before the allocation.
+`ServerCore` does the framing of both pipes. It writes the fd 3 headers and
+splits the fd 4 messages, so the server passes the bytes as they arrived,
+in chunks of any size.
 
-No WebSocket não há cabeçalho. Cada mensagem binária do WebSocket é um
-payload inteiro, e a versão vai no subprotocolo, `sinteract.v1`. O
-payload da engine vai ao navegador como chegou, e o payload da view vai
-ao `ServerCore` como chegou.
+On the WebSocket there is no header. Each binary WebSocket message is a
+whole payload, and the version goes in the subprotocol, `sinteract.v1`. The
+engine payload goes to the browser as it arrived, and the view payload goes
+to `ServerCore` as it arrived.
 
-O `player` é o número do jogador na partida, a partir de 1, a posição dele
-nos membros do `start`. Ele vai no primeiro campo do payload das mensagens
-que falam de um jogador:
+`player` is the player number in the match, starting at 1, its position in
+the members of the `start`. It goes in the first field of the payload of
+the messages that are about a player:
 
-- o `event` do servidor leva o jogador;
-- o `frame` da engine leva o jogador que o recebe, ou 0 para todos.
+- the server `event` carries the player;
+- the engine `frame` carries the player who receives it, or 0 for all.
 
-A view não diz quem é, porque o servidor sabe pela conexão.
+The view does not say who it is, because the server knows from the
+connection.
 
-## O `ServerCore`
+## `ServerCore`
 
 ```rust
 use sinteract::server::{Conn, EngineError, Next, ServerCore};
 
 let mut core = ServerCore::new();
-let errors: Vec<EngineError> = core.from_engine(&bytes); // bytes do fd 4
-core.players();                           // a faixa do hello, para o lobby
-core.start(&nicknames)?;                  // o fim do lobby
-let conn: Conn = core.connect(player)?;   // uma view com o token do jogador
-core.from_view(conn, &payload)?;          // uma mensagem do WebSocket
-core.tick();                              // pelo timer
-core.take_engine_output(&mut buf);        // bytes para o fd 3, ou false
-match core.next_for(conn) {               // o que mandar à view
-    Next::Send(payload) => { /* uma mensagem binária */ }
-    Next::Idle => { /* esperar */ }
-    Next::Gone => { /* fechar o WebSocket */ }
+let errors: Vec<EngineError> = core.from_engine(&bytes); // bytes from fd 4
+core.players();                           // the hello range, for the lobby
+core.start(&nicknames)?;                  // the end of the lobby
+let conn: Conn = core.connect(player)?;   // a view with the player token
+core.from_view(conn, &payload)?;          // a WebSocket message
+core.tick();                              // from the timer
+core.take_engine_output(&mut buf);        // bytes for fd 3, or false
+match core.next_for(conn) {               // what to send to the view
+    Next::Send(payload) => { /* one binary message */ }
+    Next::Idle => { /* wait */ }
+    Next::Gone => { /* close the WebSocket */ }
 }
-core.leave(conn);                         // a conexão caiu
-core.close();                             // o servidor encerra
-core.engine_ended();                      // o fd 4 acabou
-core.is_over();                           // a engine acabou
+core.leave(conn);                         // the connection dropped
+core.close();                             // the server shuts down
+core.engine_ended();                      // fd 4 ended
+core.is_over();                           // the engine is over
 ```
 
-O core escreve as mensagens para a engine num buffer, na ordem das
-chamadas. O `take_engine_output(&mut buf)` move tudo para o fim de `buf`,
-e o servidor escreve `buf` no fd 3. Se uma task só leva a saída, a ordem no
-fd 3 é a ordem do lock. Depois do `close`, ou no fim da sala, ele devolve
-`false`, e a task fecha o fd 3.
+The core writes the messages for the engine into a buffer, in the order of
+the calls. `take_engine_output(&mut buf)` moves everything to the end of
+`buf`, and the server writes `buf` to fd 3. If a single task takes the
+output, the order on fd 3 is the order of the lock. After `close`, or at
+the end of the room, it returns `false`, and the task closes fd 3.
 
-### O lobby e os jogadores
+### The lobby and the players
 
-- O core não tem lobby. Depois do `hello`, o `players()` devolve a faixa
-  de jogadores do jogo, de 1 a 1024, e o lobby do servidor junta os
-  apelidos.
-- O `start(&nicknames)` numera os jogadores a partir de 1, na ordem da
-  lista, e manda o `start` à engine. Ele recusa um número de jogadores
-  fora da faixa, um `start` antes do `hello` e um segundo `start`
+- The core has no lobby. After the `hello`, `players()` returns the range
+  of players of the game, from 1 to 1024, and the server lobby gathers the
+  nicknames.
+- `start(&nicknames)` numbers the players from 1, in the order of the
+  list, and sends the `start` to the engine. It refuses a number of players
+  outside the range, a `start` before the `hello` and a second `start`
   (`StartError`).
-- O `start` tira os caracteres de controle do apelido e o corta em 64
-  bytes. O apelido vem do login ou do lobby, nunca da engine.
-- Depois do `start`, o servidor dá a cada jogador um token, como 16 bytes
-  aleatórios no link do jogador, e a página guarda o token no
-  `sessionStorage`. O servidor confere o token e chama
-  `connect(player)`, na primeira vez e depois de uma queda.
-- O `connect` devolve um `Conn` novo. A conexão anterior do mesmo lugar
-  recebe `Gone` e não muda mais nada, mesmo que para o servidor ela ainda
-  pareça viva. O `connect` devolve `None` antes do `start`, para um
-  jogador que não existe e no fim da sala.
-- O `leave(conn)` diz que o WebSocket fechou. O lugar fica, e a engine
-  continua vendo o jogador. Um segundo `leave`, ou o `leave` de uma
-  conexão antiga, não faz nada.
+- `start` strips the control characters from the nickname and cuts it at
+  64 bytes. The nickname comes from the login or from the lobby, never from
+  the engine.
+- After the `start`, the server gives each player a token, as 16 random
+  bytes in the player link, and the page keeps the token in
+  `sessionStorage`. The server checks the token and calls
+  `connect(player)`, the first time and after a drop.
+- `connect` returns a new `Conn`. The previous connection for the same seat
+  gets `Gone` and changes nothing else, even if it still looks alive to the
+  server. `connect` returns `None` before the `start`, for a player that
+  does not exist and at the end of the room.
+- `leave(conn)` says that the WebSocket closed. The seat stays, and the
+  engine keeps seeing the player. A second `leave`, or the `leave` of an
+  old connection, does nothing.
 
-### O ritmo e o fim
+### The pace and the end
 
-- O `tick` manda à engine a hora de desenhar os próximos frames, só no
-  jogo. Um timer do servidor chama o `tick`, e o ritmo não sofre com o
-  atraso do WebSocket de nenhum jogador.
-- A engine responde a cada `tick` com um `tickTaken`, e o core só manda o
-  próximo `tick` depois dele. Uma engine mais lenta que o timer não
-  acumula `tick`. O `Session` escreve o `tickTaken` sozinho.
-- O `close` para de escrever no fd 3 e descarta o que o servidor ainda não
-  levou. O core segue lendo o fd 4, e os últimos frames ainda chegam às
+- `tick` tells the engine it is time to draw the next frames, only during
+  the game. A server timer calls `tick`, and the pace does not suffer from
+  the WebSocket delay of any player.
+- The engine answers each `tick` with a `tickTaken`, and the core only
+  sends the next `tick` after it. An engine slower than the timer does not
+  pile up `tick`s. `Session` writes the `tickTaken` on its own.
+- `close` stops writing to fd 3 and drops what the server has not taken
+  yet. The core keeps reading fd 4, and the last frames still reach the
   views.
-- O `is_over` diz que a engine acabou. O timer e a task do fd 4 param aí.
+- `is_over` says that the engine is over. The timer and the fd 4 task stop
+  there.
 
-### A view
+### The view
 
-- O `from_view` recusa um payload acima de 64 KiB (`MAX_VIEW_BYTES`), e
-  devolve um `ViewError` para um payload que não decodifica. Um braço de
-  um schema mais novo é descartado.
-- Um `event` vai à engine com o número do jogador da conexão, e a view
-  nunca escolhe em nome de quem joga. Antes do `start` e depois do
-  `close`, a entrada é descartada, assim como a de uma conexão antiga.
-- O core guarda as teclas e os botões que a view segura. Quando a view
-  sai, ou quando outra conexão toma o lugar, a engine recebe um `Up` de
-  cada um, e nenhuma tecla fica presa. Um `Down` de uma tecla nova com 32
-  teclas seguras é descartado.
+- `from_view` refuses a payload above 64 KiB (`MAX_VIEW_BYTES`), and
+  returns a `ViewError` for a payload that does not decode. An arm from a
+  newer schema is dropped.
+- An `event` goes to the engine with the player number of the connection,
+  and the view never chooses on whose behalf it plays. Before the `start`
+  and after the `close`, the input is dropped, as is the input of an old
+  connection.
+- The core keeps track of the keys and buttons the view holds down. When
+  the view leaves, or when another connection takes the seat, the engine
+  gets an `Up` for each one, and no key stays stuck. A `Down` of a new key
+  while 32 keys are held is dropped.
 
-As raízes `ViewMessage` e `ServerMessage` são diferentes, então o core
-decodifica e codifica de novo cada entrada. Isso custa pouco, e é o ponto
-onde o número do jogador entra. Um evento de um braço que o `sinteract` do
-servidor não conhece só passa depois que o servidor atualiza o
+The `ViewMessage` and `ServerMessage` roots are different, so the core
+decodes and encodes again each input. This costs little, and it is the
+point where the player number goes in. An event of an arm that the server's
+`sinteract` does not know only goes through after the server updates
 `sinteract`.
 
-### A engine
+### The engine
 
-O core olha o braço de cada mensagem do fd 4, o jogador de um frame e os
-ids das imagens dele, sem decodificar o resto da cena:
+The core looks at the arm of each fd 4 message, the player of a frame and
+the ids of its images, without decoding the rest of the scene:
 
-- O **`hello`** vem primeiro e uma vez. Um segundo `hello` é descartado
+- The **`hello`** comes first and once. A second `hello` is dropped
   (`EngineError::SecondHello`).
-- Um **`asset`** é uma imagem, PNG, JPEG, GIF ou WebP, que os frames
-  seguintes desenham pelo `id`. Uma imagem de outro formato ou acima de
-  2048×2048 pixels é recusada (`EngineError::Asset`), assim como um `id`
-  que já nomeia um asset vivo (`EngineError::LiveId`).
-- Um **`frame`** é uma cena inteira, para um jogador ou para todos. Vale só
-  o mais novo. Enquanto o WebSocket de um jogador está ocupado, um frame
-  novo substitui o que esperava, e uma conexão lenta pula frames sem
-  atrasar as outras. O core guarda o último frame de cada jogador, e uma
-  view que conecta começa por ele.
-- Um frame para todos antes do `start` não chega a tela nenhuma e é
-  descartado. Um frame para um jogador que não existe é um erro
+- An **`asset`** is an image, PNG, JPEG, GIF or WebP, that the following
+  frames draw by `id`. An image in another format or above 2048×2048
+  pixels is refused (`EngineError::Asset`), as is an `id` that already
+  names a live asset (`EngineError::LiveId`).
+- A **`frame`** is a whole scene, for one player or for all. Only the
+  newest one counts. While the WebSocket of a player is busy, a new frame
+  replaces the one that was waiting, and a slow connection skips frames
+  without delaying the others. The core keeps the last frame of each
+  player, and a view that connects starts with it.
+- A frame for all before the `start` reaches no screen and is dropped. A
+  frame for a player that does not exist is an error
   (`EngineError::NoSeat`).
-- Um **`tickTaken`** libera o próximo `tick`.
-- Um `forget` da engine é um erro (`EngineError::Forget`).
-- Um payload que não decodifica volta como `EngineError::Payload`, e o
-  fluxo segue. Um fluxo quebrado volta como `EngineError::Broken`, e a sala
-  acaba.
+- A **`tickTaken`** releases the next `tick`.
+- A `forget` from the engine is an error (`EngineError::Forget`).
+- A payload that does not decode comes back as `EngineError::Payload`, and
+  the stream goes on. A broken stream comes back as `EngineError::Broken`,
+  and the room is over.
 
-### Os limites das imagens
+### The image limits
 
-Cada view decodifica um asset a 4 bytes por pixel, e o servidor guarda os
-bytes de cada asset e os manda a cada view. Os assets vivos de uma sala
-ficam abaixo de dois limites, 8 imagens de 2048×2048 pixels
-(`MAX_LIVE_PIXELS`) e 48 MiB (`MAX_LIVE_BYTES`).
+Each view decodes an asset at 4 bytes per pixel, and the server keeps the
+bytes of each asset and sends them to each view. The live assets of a room
+stay below two limits, 8 images of 2048×2048 pixels (`MAX_LIVE_PIXELS`)
+and 48 MiB (`MAX_LIVE_BYTES`).
 
-A cada frame, o core marca os assets que o frame desenha e, se a sala
-passa dos limites, descarta os que os frames usaram há mais tempo, e os do
-frame atual por último. Uma engine que cabe nos limites a cada frame nunca
-perde uma imagem que desenha. O core não separa os jogadores, porque as
-views de uma sala quase sempre desenham as mesmas imagens. A engine recebe
-um `lost` para cada asset descartado. Um asset que não cabe ao lado dos que chegaram depois do último
-frame é perdido na hora. Antes do `start`, os `lost` esperam o `start`.
+On each frame, the core marks the assets that the frame draws and, if the
+room goes over the limits, drops the ones the frames used longest ago, and
+the ones of the current frame last. An engine that fits in the limits on
+every frame never loses an image it draws. The core does not separate the
+players, because the views of a room almost always draw the same images.
+The engine gets a `lost` for each dropped asset. An asset that does not fit next to the ones that arrived after the last
+frame is lost right away. Before the `start`, the `lost`s wait for the `start`.
 
-A engine não cuida disso. O `Session::write_frame` manda cada imagem uma
-vez, antes do primeiro frame que a desenha, e manda de novo, com outro `id`,
-uma imagem que o servidor perdeu. Um frame cujas imagens juntas passam dos
-limites não sai (`FrameError::Full`), porque o servidor perderia uma
-delas a cada frame. O front end chama `asset::fit_image` quando carrega uma
-imagem, e uma imagem acima de 2048×2048 pixels é reduzida.
+The engine does not deal with this. `Session::write_frame` sends each image
+once, before the first frame that draws it, and sends again, with another
+`id`, an image that the server lost. A frame whose images together go over
+the limits does not go out (`FrameError::Full`), because the server would
+lose one of them on every frame. The front end calls `asset::fit_image`
+when it loads an image, and an image above 2048×2048 pixels is scaled down.
 
-### O que vai para cada view
+### What goes to each view
 
-O `next_for(conn)` devolve, em ordem:
+`next_for(conn)` returns, in order:
 
-1. um `forget` para cada asset que a view tem e que nem o frame na tela
-   dela nem o próximo frame desenham;
-2. os assets do próximo frame que a view ainda não tem;
-3. o frame mais novo que a view ainda não recebeu;
-4. no fim da sala, depois do último frame, e para uma conexão antiga,
-   `Gone`, e `Idle` nos outros casos.
+1. a `forget` for each asset that the view has and that neither the frame
+   on its screen nor the next frame draws;
+2. the assets of the next frame that the view does not have yet;
+3. the newest frame that the view has not received yet;
+4. at the end of the room, after the last frame, and for an old
+   connection, `Gone`, and `Idle` in the other cases.
 
-Os assets vêm antes do frame, então um asset chega antes do frame que o
-usa. O frame guarda os assets que desenha como eram na chegada, então uma
-view atrasada recebe os assets mesmo depois que o core os descartou. O
-`forget` mantém a memória da view no limite, como o `lost` faz com a
-engine. O `Next::Send` leva um `Arc<[u8]>`, e o frame para todos é um `Arc`
-só. O `Bytes::from_owner` o põe numa mensagem do axum sem cópia.
+The assets come before the frame, so an asset arrives before the frame
+that uses it. The frame keeps the assets it draws as they were on arrival,
+so a late view gets the assets even after the core dropped them. `forget`
+keeps the memory of the view within the limit, as `lost` does for the
+engine. `Next::Send` carries an `Arc<[u8]>`, and the frame for all is a
+single `Arc`. `Bytes::from_owner` puts it in an axum message without a
+copy.
 
-### Como acordar as tasks
+### How to wake the tasks
 
-O core fica atrás de um `std::sync::Mutex`, e nenhuma chamada espera.
+The core sits behind a `std::sync::Mutex`, and no call waits.
 
-- A task do fd 3 acorda com um `Notify::notify_one` depois de toda
-  chamada que deixa saída. O `notify_waiters` perde o aviso quando a task
-  ainda não está esperando.
-- As tasks das views acordam com um `watch` da sala toda, depois de
-  `from_engine`, `engine_ended`, `leave` e `connect`. Cada task assina o
-  `watch` antes do primeiro `next_for`.
+- The fd 3 task wakes up with a `Notify::notify_one` after every call that
+  leaves output. `notify_waiters` loses the signal when the task is not
+  waiting yet.
+- The view tasks wake up with a `watch` for the whole room, after
+  `from_engine`, `engine_ended`, `leave` and `connect`. Each task
+  subscribes to the `watch` before the first `next_for`.
 
-O esboço abaixo acorda as duas depois de toda chamada, o que é simples e
-correto.
+The sketch below wakes both after every call, which is simple and correct.
 
-## Conexão e queda
+## Connection and drop
 
-- A view manda um `resize` como primeiro evento de cada conexão, para que
-  a engine saiba o tamanho dela.
-- O servidor usa o ping e o pong do WebSocket. O navegador responde ao
-  ping sozinho, até numa aba em segundo plano, então não há mensagem de
-  keep-alive.
-- Quando a conexão cai, o servidor chama `leave`. O jogador continua na
-  partida, e a engine recebe o `Up` das teclas que ele segurava. Quem volta
-  traz o mesmo token, o servidor chama `connect`, e a view recebe de novo
-  os assets e o frame mais novo do jogador. A view também manda o `up` das
-  teclas apertadas quando perde o foco.
-- O que o servidor diz à view fora do jogo, como o motivo do fim, vai no
-  código e no motivo do close do WebSocket, ou em mensagens de texto. As
-  mensagens binárias são só da engine.
+- The view sends a `resize` as the first event of each connection, so that
+  the engine knows its size.
+- The server uses the WebSocket ping and pong. The browser answers the
+  ping on its own, even in a background tab, so there is no keep-alive
+  message.
+- When the connection drops, the server calls `leave`. The player stays in
+  the match, and the engine gets the `Up` of the keys the player was
+  holding. A player who comes back brings the same token, the server calls
+  `connect`, and the view gets the assets and the newest frame of the
+  player again. The view also sends the `up` of the pressed keys when it
+  loses focus.
+- What the server tells the view outside the game, such as the reason for
+  the end, goes in the code and the reason of the WebSocket close, or in
+  text messages. The binary messages belong only to the engine.
 
-## Exemplo completo do servidor
+## A complete server example
 
-Um esboço com axum que compila com `sinteract` sem features, `tokio`,
-`axum` (feature `ws`), `bytes`, `futures`, `rand` e `command-fds` (feature
-`tokio`). Ele tem uma task no fd 3, uma no fd 4, uma no timer do `tick` e
-uma por WebSocket. O `POST /join?nick=` põe um apelido no lobby, o
-`POST /start` começa a partida e devolve o link de cada jogador, e o
-`GET /play?token=` abre o WebSocket.
+An axum sketch that compiles with `sinteract` without features, `tokio`,
+`axum` (feature `ws`), `bytes`, `futures`, `rand` and `command-fds`
+(feature `tokio`). It has one task on fd 3, one on fd 4, one on the `tick`
+timer and one per WebSocket. `POST /join?nick=` puts a nickname in the
+lobby, `POST /start` starts the match and returns the link of each player,
+and `GET /play?token=` opens the WebSocket.
 
 ```rust
 use std::collections::HashMap;
@@ -326,22 +332,22 @@ use tokio::process::{Child, Command};
 use tokio::sync::{Notify, watch};
 use tokio::time::MissedTickBehavior;
 
-/// A sala: o core atrás de um Mutex, os dois jeitos de acordar as tasks, o
-/// lobby e o token de cada jogador.
+/// The room: the core behind a Mutex, the two ways to wake the tasks, the
+/// lobby and the token of each player.
 struct Room {
     core: Mutex<ServerCore>,
-    /// Acorda a task que escreve no fd 3.
+    /// Wakes the task that writes to fd 3.
     to_engine: Notify,
-    /// Acorda as tasks das views.
+    /// Wakes the view tasks.
     views: watch::Sender<()>,
-    /// Os apelidos de quem espera o início, na ordem de chegada.
+    /// The nicknames of those waiting for the start, in order of arrival.
     lobby: Mutex<Vec<String>>,
-    /// O jogador de cada token, depois do início.
+    /// The player of each token, after the start.
     tokens: Mutex<HashMap<String, NonZeroU32>>,
 }
 
 impl Room {
-    /// Chama o core e acorda quem pode ter algo novo.
+    /// Calls the core and wakes whoever may have something new.
     fn with<T>(&self, f: impl FnOnce(&mut ServerCore) -> T) -> T {
         let out = f(&mut self.core.lock().unwrap());
         self.to_engine.notify_one();
@@ -355,8 +361,8 @@ async fn main() -> io::Result<()> {
     let (engine_reads, fd3) = io::pipe()?;
     let (fd4, engine_writes) = io::pipe()?;
     let child = {
-        // O Command guarda as pontas da engine. Ele sai do escopo aqui, senão
-        // o servidor nunca veria o fim do fd 4.
+        // The Command holds the engine ends. It goes out of scope here,
+        // otherwise the server would never see the end of fd 4.
         let mut command = Command::new("sgleam");
         command
             .args(["server", "jogo.gleam"])
@@ -392,18 +398,18 @@ async fn main() -> io::Result<()> {
         r = axum::serve(listener, app) => r?,
         _ = tokio::signal::ctrl_c() => {
             room.with(ServerCore::close);
-            let _ = reader.await; // a engine ainda manda a tela final
+            let _ = reader.await; // the engine still sends the final screen
         }
     }
     Ok(())
 }
 
-/// Leva ao fd 3 o que o core escreveu para a engine, na ordem do lock.
+/// Takes to fd 3 what the core wrote for the engine, in the order of the lock.
 async fn write_engine(room: Arc<Room>, mut fd3: pipe::Sender) {
     let mut buf = Vec::new();
     loop {
         if !room.core.lock().unwrap().take_engine_output(&mut buf) {
-            return; // fecha o fd 3, e a engine lê o fim da sessão
+            return; // closes fd 3, and the engine reads the end of the session
         }
         if buf.is_empty() {
             room.to_engine.notified().await;
@@ -415,7 +421,7 @@ async fn write_engine(room: Arc<Room>, mut fd3: pipe::Sender) {
     }
 }
 
-/// Passa os bytes do fd 4 ao core até a sala acabar, e espera a engine sair.
+/// Passes the bytes of fd 4 to the core until the room is over, and waits for the engine to exit.
 async fn read_engine(room: Arc<Room>, mut fd4: pipe::Receiver, mut child: Child) {
     let mut buf = vec![0; 64 * 1024];
     while !room.with(|core| core.is_over()) {
@@ -432,7 +438,7 @@ async fn read_engine(room: Arc<Room>, mut fd4: pipe::Receiver, mut child: Child)
     }
 }
 
-/// O tick a 30 Hz. Um tick atrasado não vira rajada.
+/// The tick at 30 Hz. A late tick does not turn into a burst.
 async fn tick(room: Arc<Room>) {
     let mut every = tokio::time::interval(Duration::from_millis(33));
     every.set_missed_tick_behavior(MissedTickBehavior::Skip);
@@ -442,13 +448,13 @@ async fn tick(room: Arc<Room>) {
     }
 }
 
-/// Põe um apelido no lobby.
+/// Puts a nickname in the lobby.
 async fn join(Query(q): Query<HashMap<String, String>>, State(room): State<Arc<Room>>) {
     let nickname = q.get("nick").cloned().unwrap_or_default();
     room.lobby.lock().unwrap().push(nickname);
 }
 
-/// Começa a partida com quem está no lobby, e devolve o link de cada um.
+/// Starts the match with those in the lobby, and returns the link of each one.
 async fn start(State(room): State<Arc<Room>>) -> Response {
     let lobby = std::mem::take(&mut *room.lobby.lock().unwrap());
     if let Err(e) = room.with(|core| core.start(&lobby)) {
@@ -479,11 +485,11 @@ async fn upgrade(
         .on_upgrade(move |socket| play(socket, room, player))
 }
 
-/// Uma view: manda o que o core tem para ela e passa a entrada ao core.
+/// A view: sends what the core has for it and passes the input to the core.
 async fn play(socket: WebSocket, room: Arc<Room>, player: NonZeroU32) {
-    let mut wake = room.views.subscribe(); // antes do primeiro next_for
+    let mut wake = room.views.subscribe(); // before the first next_for
     let Some(conn) = room.with(|core| core.connect(player)) else {
-        return; // a sala acabou
+        return; // the room is over
     };
     let (mut sink, mut stream) = socket.split();
     let outgoing = async {
@@ -523,56 +529,57 @@ async fn play(socket: WebSocket, room: Arc<Room>, player: NonZeroU32) {
 }
 ```
 
-O esboço deixa de fora:
-- o ping do WebSocket;
-- o `stdout` e o `stderr` da engine como log;
-- quem pode chamar o `start`, e a faixa de `players()` no lobby.
+The sketch leaves out:
+- the WebSocket ping;
+- the engine `stdout` and `stderr` as a log;
+- who may call `start`, and the `players()` range in the lobby.
 
-## O lado da engine
+## The engine side
 
-A engine manda o `hello`, lê o fd 3 com o `Session` e escreve no fd 4 com
-o `Session::write_frame`:
+The engine sends the `hello`, reads fd 3 with `Session` and writes to fd 4
+with `Session::write_frame`:
 
 ```rust
 use sinteract::session::{Session, SessionEvent};
 use sinteract::wire::to_view::{self, PlayerRange};
 
-// SAFETY: SINTERACT_SESSION diz que o pai abriu o fd 3 e o fd 4.
+// SAFETY: SINTERACT_SESSION says that the parent opened fd 3 and fd 4.
 let (mut from_server, to_view) = unsafe { (File::from_raw_fd(3), File::from_raw_fd(4)) };
 let mut to_view = BufWriter::new(to_view);
 to_view::write_hello(&mut to_view, PlayerRange::new(1, 4).unwrap())?;
 let mut session = Session::new();
 loop {
     match session.wait(&mut from_server, &mut to_view)? {
-        SessionEvent::Start(nicknames) => mundo.start(nicknames), // o jogador 1 é o primeiro
+        SessionEvent::Start(nicknames) => mundo.start(nicknames), // player 1 is the first
         SessionEvent::Tick => {
             for p in mundo.jogadores() {
                 session.write_frame(&mut to_view, Some(p), &mundo.cena_de(p))?;
             }
         }
         SessionEvent::Input { player, event } => mundo.on_input(player, event),
-        SessionEvent::Error(e) => eprintln!("{e}"), // mensagem estragada, a sessão segue
-        SessionEvent::End(_) => break,              // o fd 3 acabou
+        SessionEvent::Error(e) => eprintln!("{e}"), // broken message, the session goes on
+        SessionEvent::End(_) => break,              // fd 3 ended
     }
 }
 ```
 
-O `Start` vem antes de qualquer outro evento, e uma vez. O `Tick` vem só
-do `tick` do servidor, e o `Session::wait` escreve o `tickTaken` no fd 4
-antes de entregar o `Tick`. Um movimento do mouse ou um `resize` que ainda
-não foi lido é substituído pelo mais novo do mesmo jogador, sem passar por
-cima da entrada de outro jogador. O `Session` guarda os `lost` do servidor
-e manda de novo a imagem perdida no próximo `write_frame` que a desenha. O
-`examples/engine.rs` do `sinteract` é uma engine completa.
+`Start` comes before any other event, and once. `Tick` comes only from the
+server `tick`, and `Session::wait` writes the `tickTaken` to fd 4 before
+it delivers the `Tick`. A mouse move or a `resize` that has not been read
+yet is replaced by the newest one from the same player, without jumping
+over the input of another player. `Session` keeps the server `lost`s and
+sends the lost image again in the next `write_frame` that draws it. The
+`examples/engine.rs` of `sinteract` is a complete engine.
 
-## O que o navegador mostra
+## What the browser shows
 
-Os frames são cenas do `sinteract`, e não SVG. Há dois caminhos:
+The frames are `sinteract` scenes, not SVG. There are two paths:
 
-- o servidor converte a cena em SVG com o renderer `svg` do `sinteract` e
-  manda o SVG ao navegador, que é o que o Sarcade já mostra hoje;
-- o navegador decodifica a cena e desenha num canvas, com um decodificador
-  JS ou com o `sinteract` em wasm, cujo `to_view::Reader` guarda as imagens
-  dos assets e devolve cada frame como uma `Scene` com as imagens.
+- the server converts the scene to SVG with the `svg` renderer of
+  `sinteract` and sends the SVG to the browser, which is what Sarcade
+  already shows today;
+- the browser decodes the scene and draws it on a canvas, with a JS
+  decoder or with `sinteract` in wasm, whose `to_view::Reader` keeps the
+  asset images and returns each frame as a `Scene` with the images.
 
-Essa decisão está em aberto.
+This decision is still open.
