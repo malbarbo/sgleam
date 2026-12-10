@@ -1,14 +1,14 @@
-# Proposta: cobertura de código (2026-11-24)
+# Proposal: code coverage (2026-11-24)
 
 Status: reviewed; part 1 done in 6f38d4c1c..6dab64f27, part 2 open
 
-A geração dos dados está pronta, do `6f38d4c1c` ao `6dab64f27`, e o
-`run_test_coverage` de `engine/src/run.rs` a expõe. A saída é a segunda
-parte deste arquivo, "Parte 2: a saída", e ainda é só proposta. Três revisores leram a primeira versão e testaram as afirmações
-dela, e a seção "Revisão" no fim diz o que mudou.
-O aluno escreve os exemplos de uma função e quer saber se eles passam por
-todo o código. Com a cobertura ligada, o sgleam roda os exemplos e anota
-quais trechos do programa rodaram:
+The data generation is done, from `6f38d4c1c` to `6dab64f27`, and
+`run_test_coverage` in `engine/src/run.rs` exposes it. The output is the second
+part of this file, "Part 2: the output", and is still only a proposal. Three reviewers read the first version and tested its
+claims, and the "Review" section at the end says what changed.
+The student writes the examples for a function and wants to know whether they
+go through all of the code. With coverage on, sgleam runs the examples and
+records which parts of the program ran:
 
 ```gleam
 import sgleam/check
@@ -25,394 +25,397 @@ pub fn sinal_examples() {
 }
 ```
 
-Aqui o braço `False -> "positivo"` nunca rodou. O terminal e o simplecode
-vão mostrar isso, cada um do seu jeito.
+Here the clause `False -> "positivo"` never ran. The terminal and simplecode
+will show this, each in its own way.
 
-Esta proposta cobre só a geração dos dados: quais regiões existem e quais
-rodaram. O formato da saída, que o simplecode precisa saber mostrar, fica
-para uma proposta própria.
+This proposal covers only the data generation: which regions exist and which
+ran. The output format, which simplecode needs to know how to show, is left
+for a proposal of its own.
 
-## Como outras ferramentas fazem
+## How other tools do it
 
-Há três níveis de detalhe:
+There are three levels of detail:
 
-- **Por linha ou por bloco.** É o caso do coverage.py, do `go cover`, do
-  JaCoCo e do gcov. Um `a && b` numa linha só conta como uma coisa, e a
-  ferramenta não diz se `b` rodou.
-- **Por região.** É o caso do Istanbul, do V8, do LLVM e do DrRacket. O lado
-  direito de um `&&` é uma região com contador próprio, e o relatório
-  destaca a região que nunca rodou. O DrRacket, feito para alunos, pinta no
-  editor cada expressão que nunca foi avaliada, sem contagens.
-- **Por condição.** O LLVM e o GCC 14 dizem, para cada condição, se ela já
-  foi verdadeira e se já foi falsa (MC/DC). Esse nível serve a normas de
-  software crítico e é demais para um aluno.
+- **Per line or per block.** This is the case of coverage.py, `go cover`,
+  JaCoCo and gcov. An `a && b` on a single line counts as one thing, and the
+  tool does not say whether `b` ran.
+- **Per region.** This is the case of Istanbul, V8, LLVM and DrRacket. The
+  right side of a `&&` is a region with its own counter, and the report
+  highlights the region that never ran. DrRacket, made for students, paints in
+  the editor each expression that was never evaluated, without counts.
+- **Per condition.** LLVM and GCC 14 say, for each condition, whether it has
+  ever been true and whether it has ever been false (MC/DC). This level serves
+  standards for critical software and is too much for a student.
 
-Esta proposta usa o segundo nível, como o DrRacket.
+This proposal uses the second level, like DrRacket.
 
-## O QuickJS não mede cobertura
+## QuickJS does not measure coverage
 
-O nativo roda o JavaScript no QuickJS do `rquickjs-sys` 0.14, que não tem
-gancho de cobertura nem de depurador. O interrupt handler roda de tempos em
-tempos, não a cada linha. Por isso a contagem tem de estar no próprio
-programa.
+The native build runs the JavaScript in the QuickJS of `rquickjs-sys` 0.14,
+which has no coverage hook and no debugger hook. The interrupt handler runs
+from time to time, not on every line. So the counting has to be in the program
+itself.
 
-## A reescrita
+## The rewrite
 
-O `engine` reescreve o texto Gleam de cada arquivo do aluno antes de
-compilar. A reescrita põe uma chamada a `sgleam/coverage` no começo de cada
-região, e cada número corresponde a um trecho do arquivo. O compilador e o
-fork não mudam, e a mesma reescrita serve depois ao backend wasm.
+The `engine` rewrites the Gleam text of each of the student's files before
+compiling. The rewrite puts a call to `sgleam/coverage` at the start of each
+region, and each number corresponds to a span of the file. The compiler and
+the fork do not change, and the same rewrite later serves the wasm backend.
 
-### As regiões
+### The regions
 
-O `engine` já usa o `parse_module` do `gleam-core`, que dá a posição de cada
-nó. O Gleam não tem parênteses de agrupamento, e os comentários não entram
-na árvore, então nenhum trecho deixa um `(` ou um comentário de fora. A
-reescrita marca três tipos de região.
+The `engine` already uses `parse_module` from `gleam-core`, which gives the
+position of each node. Gleam has no grouping parentheses, and comments do not
+go into the tree, so no span leaves out a `(` or a comment. The rewrite marks
+three kinds of region.
 
-1. **O corpo de uma função, nomeada ou anônima.** A reescrita põe a chamada
-   antes da primeira instrução:
+1. **The body of a function, named or anonymous.** The rewrite puts the call
+   before the first statement:
    ```gleam
    fn dobro(x) { x * 2 }
    fn dobro(x) { sgleam_coverage.hit(1) x * 2 }
    ```
-   A posição vem do início da primeira instrução, e não de uma busca pelo
-   `{` no texto, que um comentário poderia enganar. Uma captura como
-   `soma(_, 1)` também é um `UntypedExpr::Fn` no parser, mas não tem corpo,
-   e a reescrita a deixa como está.
-2. **A expressão de um braço de `case`.** A reescrita põe a expressão num
-   bloco:
+   The position comes from the start of the first statement, and not from a
+   search for the `{` in the text, which a comment could fool. A capture such
+   as `soma(_, 1)` is also an `UntypedExpr::Fn` in the parser, but it has no
+   body, and the rewrite leaves it as it is.
+2. **The expression of a `case` clause.** The rewrite puts the expression in a
+   block:
    ```gleam
    False -> "positivo"
    False -> { sgleam_coverage.hit(2) "positivo" }
    ```
-3. **O lado direito de `&&` e de `||`.** A reescrita passa o operando a
-   uma função que o devolve:
+3. **The right side of `&&` and `||`.** The rewrite passes the operand to a
+   function that returns it:
    ```gleam
    a && b
    a && sgleam_coverage.hit_bool(3, b)
    ```
-   Um bloco também funcionaria, mas o JavaScript gerado faz do bloco uma
-   função anônima. Em `x && { hit(3) all(r) }`, cada nível da recursão
-   ganha um quadro a mais na pilha, a recursão estoura com 30.000 níveis em
-   vez de 45.000, e a pilha do estouro mostra um `<anonymous>` que o aluno
-   não escreveu. O `hit_bool` não acrescenta quadro, pois só é chamado
-   depois que o operando termina. Pelo mesmo motivo, um operando que dá
-   `panic` ou estoura a pilha nunca fica marcado, e a Parte 2 troca o
-   `hit_bool` por uma marca antes do operando.
+   A block would also work, but the generated JavaScript turns the block into
+   an anonymous function. In `x && { hit(3) all(r) }`, each level of the
+   recursion gets one more frame on the stack, the recursion overflows at
+   30,000 levels instead of 45,000, and the stack of the overflow shows an
+   `<anonymous>` that the student did not write. `hit_bool` adds no frame,
+   since it is only called after the operand finishes. For the same reason, an
+   operand that hits a `panic` or overflows the stack is never marked, and
+   Part 2 replaces `hit_bool` with a mark before the operand.
 
-Alguns casos pedem um cuidado na reescrita:
+Some cases need care in the rewrite:
 
-- **Uma expressão que começa com `-`.** O parser junta `hit(1) -x` numa
-  subtração, e a compilação falha. Quando a primeira instrução ou a
-  expressão do braço começa com `-`, a reescrita põe o valor negado num
-  bloco próprio: `hit(1) { -x } * 2`. O Gleam não tem `-.` unário, e um
-  literal como `-1` também vai para o bloco, o que não muda nada.
-- **Um corpo vazio.** Para `fn g() {}`, o parser cria um `todo` implícito.
-  Uma chamada antes dele viraria o corpo inteiro, e a função passaria a
-  devolver `Nil`. A reescrita não marca um corpo vazio, e o `todo` já avisa
-  o aluno.
-- **O fim do arquivo.** A reescrita põe uma quebra de linha antes do
-  `import`, porque um arquivo que termina num comentário sem quebra de linha
-  engoliria o `import`. Essa linha vem depois de todo o código do aluno e
-  não muda a linha de nada.
-- **O nome do módulo.** Um módulo local `sgleam_coverage.gleam`, ou um
-  import com esse apelido, dá `Duplicate import`. A reescrita lê os imports
-  do arquivo e escolhe um apelido livre, como `sgleam_coverage_1`.
+- **An expression that starts with `-`.** The parser joins `hit(1) -x` into a
+  subtraction, and the compilation fails. When the first statement or the
+  expression of the clause starts with `-`, the rewrite puts the negated value
+  in a block of its own: `hit(1) { -x } * 2`. Gleam has no unary `-.`, and a
+  literal such as `-1` also goes into the block, which changes nothing.
+- **An empty body.** For `fn g() {}`, the parser creates an implicit `todo`.
+  A call before it would become the whole body, and the function would start
+  to return `Nil`. The rewrite does not mark an empty body, and the `todo`
+  already warns the student.
+- **The end of the file.** The rewrite puts a line break before the
+  `import`, because a file that ends in a comment without a line break would
+  swallow the `import`. This line comes after all of the student's code and
+  does not change the line of anything.
+- **The module name.** A local module `sgleam_coverage.gleam`, or an import
+  with that alias, gives `Duplicate import`. The rewrite reads the imports of
+  the file and picks a free alias, such as `sgleam_coverage_1`.
 
-O `import` vai no fim do arquivo, depois da última definição:
+The `import` goes at the end of the file, after the last definition:
 
 ```gleam
 import sgleam/coverage as sgleam_coverage
 ```
 
-O Gleam aceita um `import` depois das definições, também num arquivo que só
-tem imports. Um `@external` no lugar do import não serve, porque o caminho
-do `.mjs` é relativo ao módulo e muda com a pasta do arquivo do aluno.
+Gleam accepts an `import` after the definitions, also in a file that only has
+imports. An `@external` in place of the import does not work, because the path
+of the `.mjs` is relative to the module and changes with the folder of the
+student's file.
 
-### As linhas não mudam
+### The lines do not change
 
-A reescrita só insere texto sem quebra de linha, exceto no fim do arquivo.
-Por isso cada trecho continua na mesma linha. O `echo`, os erros em tempo de
-execução e a pilha de um estouro passam pelo source map e mostram só a
-linha, nunca a coluna, então o aluno vê as linhas do arquivo original. As
-posições do parser são offsets de bytes nas fronteiras dos tokens, então a
-inserção nunca cai no meio de um caractere com acento.
+The rewrite only inserts text without line breaks, except at the end of the
+file. So each span stays on the same line. `echo`, runtime errors and the
+stack of an overflow go through the source map and show only the line, never
+the column, so the student sees the lines of the original file. The parser's
+positions are byte offsets at token boundaries, so the insertion never falls
+in the middle of an accented character.
 
-## As duas compilações
+## The two compilations
 
-1. O sgleam compila os arquivos como hoje e mostra os erros e os warnings.
-   Se houver um erro, o sgleam para aqui.
-2. O sgleam reescreve os arquivos do aluno, grava a versão reescrita no
-   mesmo caminho do sistema de arquivos em memória e compila de novo. Esta
-   compilação descarta os warnings. Um erro nela é um bug do sgleam, e a
-   mensagem diz isso, sem mostrar o texto reescrito nem um caminho dentro
-   de `/src`.
+1. sgleam compiles the files as it does today and shows the errors and the
+   warnings. If there is an error, sgleam stops here.
+2. sgleam rewrites the student's files, writes the rewritten version to the
+   same path in the in-memory file system and compiles again. This
+   compilation discards the warnings. An error in it is a bug in sgleam, and
+   the message says so, without showing the rewritten text or a path inside
+   `/src`.
 
-Antes da segunda compilação, o sgleam apaga de `/build` o `.gleam` e o
-`.cache_meta` de cada módulo reescrito. O `PackageCompiler` faz um hardlink
-de cada `.gleam` em `/build`. Na segunda compilação, ele encontra o link e
-chama `InMemoryFileSystem::is_same_file`, que é um `unreachable!()`
-(`gleam-core` `bcafa94`, `build/package_compiler.rs:511` e
-`io/memory.rs:328`). Um revisor reproduziu esse panic. Apagar o
-`.cache_meta` também garante a recompilação quando o relógio tem pouca
-resolução, como no shim de WASI dos testes do Deno.
+Before the second compilation, sgleam deletes from `/build` the `.gleam` and
+the `.cache_meta` of each rewritten module. `PackageCompiler` makes a hardlink
+of each `.gleam` in `/build`. In the second compilation, it finds the link and
+calls `InMemoryFileSystem::is_same_file`, which is an `unreachable!()`
+(`gleam-core` `bcafa94`, `build/package_compiler.rs:511` and
+`io/memory.rs:328`). A reviewer reproduced this panic. Deleting the
+`.cache_meta` also ensures the recompilation when the clock has low
+resolution, as in the WASI shim of the Deno tests.
 
-Um revisor mediu, no build de release, 198 ms na primeira compilação, com 37
-módulos. A segunda levou 45 ms e recompilou só os módulos do aluno, porque a
-stdlib tem o mtime fixo da extração e vem do cache.
+A reviewer measured, in the release build, 198 ms for the first compilation,
+with 37 modules. The second took 45 ms and recompiled only the student's
+modules, because the stdlib has the fixed mtime of the extraction and comes
+from the cache.
 
-Os arquivos do aluno são todos os caminhos que `find_imports` devolve, que
-já deixa de fora `gleam/*` e `sgleam/*`. O `user_files` do `run_test` não
-serve, porque o `cli/src/main.rs:268` o monta só com o arquivo que o aluno
-passou.
+The student's files are all the paths that `find_imports` returns, which
+already leaves out `gleam/*` and `sgleam/*`. The `user_files` of `run_test`
+does not work, because `cli/src/main.rs:268` builds it with only the file the
+student passed.
 
-## A coleta
+## The collection
 
-`lib/sgleam/coverage.gleam` declara `hit(n: Float) -> Nil` e
-`hit_bool(n: Float, b: Bool) -> Bool` como externals de `sgleam_ffi.mjs`.
-Os dois marcam a posição `n` de um array que o FFI também guarda em
-`globalThis`, onde o `ctx.globals()` do Rust consegue ler. A marca é um
-`Float`, e a reescrita escreve `hit(3.0)`. No modo padrão do sgleam, um
-`Int` chega ao FFI como `BigInt`, e a conversão com `Number(n)` custava
-mais que a própria chamada (ver "Custo").
+`lib/sgleam/coverage.gleam` declares `hit(n: Float) -> Nil` and
+`hit_bool(n: Float, b: Bool) -> Bool` as externals from `sgleam_ffi.mjs`.
+Both mark position `n` of an array that the FFI also keeps in `globalThis`,
+where the Rust `ctx.globals()` can read it. The mark is a `Float`, and the
+rewrite writes `hit(3.0)`. In sgleam's default mode, an `Int` reaches the FFI
+as a `BigInt`, and the conversion with `Number(n)` cost more than the call
+itself (see "Cost").
 
-Hoje o `run_test` cria o engine e roda os testes na mesma instrução
-(`engine/src/run.rs:89`), e o `?` devolve o erro na hora. O engine passa
-para uma variável local. O sgleam roda os testes, lê o conjunto e só depois
-devolve o resultado. A leitura vale também quando um teste falha
-(`TestsFailed`) ou um `panic` encerra a execução (`UserProgramFailed`),
-pois o contexto continua vivo. Depois de um Ctrl-C (`Interrupted`), a
-execução não devolve dados.
+Today `run_test` creates the engine and runs the tests in the same statement
+(`engine/src/run.rs:89`), and the `?` returns the error right away. The engine
+moves to a local variable. sgleam runs the tests, reads the set and only then
+returns the result. The reading also happens when a test fails
+(`TestsFailed`) or a `panic` ends the execution (`UserProgramFailed`), since
+the context is still alive. After a Ctrl-C (`Interrupted`), the execution
+returns no data.
 
-A leitura é um método de `QuickJsEngine`, e não do trait `Engine`. O
-`run.rs` já usa o `QuickJsEngine` diretamente, e um método novo no trait
-quebraria o `Recorder` de `engine/tests/repl_files.rs:24`.
+The reading is a method of `QuickJsEngine`, and not of the `Engine` trait.
+`run.rs` already uses `QuickJsEngine` directly, and a new method in the trait
+would break the `Recorder` in `engine/tests/repl_files.rs:24`.
 
-## Os dados
+## The data
 
-O resultado de uma execução é uma lista de regiões, uma para cada marca que
-a reescrita pôs. Cada região tem:
+The result of a run is a list of regions, one for each mark that the rewrite
+put in. Each region has:
 
-- o arquivo, com o caminho que o aluno deu;
-- o tipo: corpo de função, braço de `case` ou operando de `&&` e `||`;
-- o trecho, como offsets de bytes do texto original (`SrcSpan`);
-- o nome da função onde a região está;
-- se rodou ou não.
+- the file, with the path the student gave;
+- the kind: function body, `case` clause, or operand of `&&` and `||`;
+- the span, as byte offsets into the original text (`SrcSpan`);
+- the name of the function the region is in;
+- whether it ran or not.
 
-A lista tem todas as regiões, as que rodaram e as que não rodaram. O que
-mostrar fica com a saída. Por exemplo, a saída pode deixar de fora uma
-região dentro de outra que também não rodou, as funções `*_examples` e o
-`main` e o `smain`, que nenhum exemplo chama. Os dados guardam o suficiente
-para isso, pois cada região tem o trecho e o nome da função.
+The list has all the regions, the ones that ran and the ones that did not.
+What to show is up to the output. For example, the output can leave out a
+region inside another one that also did not run, the `*_examples` functions,
+and `main` and `smain`, which no example calls. The data keeps enough for
+this, since each region has the span and the name of the function.
 
-Um arquivo sem exemplos não roda nada e não tem dados.
+A file without examples runs nothing and has no data.
 
-O `engine` guarda o texto original de cada arquivo junto da lista. A saída
-vai precisar dele para converter os offsets de bytes. O editor do simplecode
-roda em JavaScript, onde uma posição conta unidades de UTF-16, e não bytes.
-Essa conversão é parte da saída.
+The `engine` keeps the original text of each file along with the list. The
+output will need it to convert the byte offsets. The simplecode editor runs in
+JavaScript, where a position counts UTF-16 units, and not bytes. This
+conversion is part of the output.
 
-Para testar a geração, os testes de `engine/tests/` chamam o `engine` e
-conferem a lista. Eles rodam no próprio processo e não precisam de um
-formato de saída.
+To test the generation, the tests in `engine/tests/` call the `engine` and
+check the list. They run in the same process and do not need an output
+format.
 
-## O que fica para depois
+## What is left for later
 
-- A cobertura do `sgleam run`. Sem os exemplos, nenhuma função
-  `*_examples` roda, e um world termina quando o aluno fecha a janela ou
-  aperta Ctrl-C. A cobertura só faz sentido junto dos exemplos.
-- O corpo depois de um `use`. Um aluno de introdução quase não usa `use`, e
-  um `use` sem nada depois dele tem um `todo` implícito que só o type
-  checker cria.
-- O REPL e o navegador. O `sgleam repl FILE` e o `repl_new` do `wasm/`
-  guardam o `Project` da sessão, e a reescrita deixaria o texto reescrito
-  nele. O simplecode carrega o arquivo por esse caminho, então os dados
-  só chegam ao navegador quando o carregamento de um arquivo também os
-  gerar.
-- O backend wasm, que precisa de um external wasm em `sgleam/coverage`.
+- Coverage for `sgleam run`. Without the examples, no `*_examples` function
+  runs, and a world ends when the student closes the window or presses
+  Ctrl-C. Coverage only makes sense together with the examples.
+- The body after a `use`. An introductory student hardly uses `use`, and a
+  `use` with nothing after it has an implicit `todo` that only the type
+  checker creates.
+- The REPL and the browser. `sgleam repl FILE` and `repl_new` in `wasm/`
+  keep the session's `Project`, and the rewrite would leave the rewritten text
+  in it. simplecode loads the file through this path, so the data only
+  reaches the browser when loading a file also generates it.
+- The wasm backend, which needs a wasm external in `sgleam/coverage`.
 
-## Testes feitos
+## Tests done
 
-Com o `target/debug/sgleam` de `68cd2c4f7`, num diretório à parte:
+With the `target/debug/sgleam` of `68cd2c4f7`, in a separate directory:
 
-- `{ hit(N) expr }` compila e mantém o tipo e a linha, inclusive com uma
-  lista, um bit array, uma tupla, `!b`, `todo as`, `panic as` e `let assert`
-  na expressão.
-- Um `import` depois da última definição compila, também depois de um
-  comentário com quebra de linha.
-- A recursão de cauda continua de cauda. `conta(10_000_000, 0)` com as
-  marcas no corpo e nos braços termina sem estourar a pilha.
-- Um `case` fora da posição de cauda estoura na mesma profundidade com e
-  sem o bloco do braço.
-- No pior caso, um laço apertado, o tempo foi de 5,0 s para 9,2 s no build
-  de debug, com uma função Gleam vazia no lugar do external. Falta medir
-  com o external e no build de release.
+- `{ hit(N) expr }` compiles and keeps the type and the line, including with a
+  list, a bit array, a tuple, `!b`, `todo as`, `panic as` and `let assert`
+  in the expression.
+- An `import` after the last definition compiles, also after a comment with a
+  line break.
+- Tail recursion stays tail recursion. `conta(10_000_000, 0)` with the marks
+  in the body and in the clauses finishes without overflowing the stack.
+- A `case` outside tail position overflows at the same depth with and without
+  the clause block.
+- In the worst case, a tight loop, the time went from 5.0 s to 9.2 s in the
+  debug build, with an empty Gleam function in place of the external. It
+  still needs to be measured with the external and in the release build.
 
-## Limites
+## Limits
 
-- A marca conta a região assim que a região começa. Se um `panic` encerra o
-  corpo de uma função no meio, o resto do corpo aparece como executado.
-- Uma função auxiliar que só outras funções chamam aparece como executada,
-  mesmo sem exemplos próprios. O DrRacket faz o mesmo. A documentação deve
-  dizer que uma cobertura completa não significa que toda função tem
-  exemplos.
-- Um guard de `case` não aceita chamadas de função, então o lado direito de
-  um `&&` num guard fica sem marca. O braço do guard tem a marca própria.
-- Um braço com vários padrões, como `1 | 2 -> x`, é uma região só.
-- Um passo de um pipeline (`|>`) não é uma região.
-- As constantes não têm marcas, pois não podem chamar funções.
+- The mark counts the region as soon as the region starts. If a `panic` ends
+  the body of a function in the middle, the rest of the body shows as run.
+- A helper function that only other functions call shows as run, even without
+  examples of its own. DrRacket does the same. The documentation should say
+  that full coverage does not mean that every function has examples.
+- A `case` guard does not accept function calls, so the right side of a `&&`
+  in a guard has no mark. The clause of the guard has its own mark.
+- A clause with several patterns, such as `1 | 2 -> x`, is a single region.
+- A step of a pipeline (`|>`) is not a region.
+- Constants have no marks, since they cannot call functions.
 
-## Passos
+## Steps
 
-1. `engine: add the coverage rewrite of a Gleam source`. Uma função de
-   texto para texto que também devolve a tabela das regiões, com testes de
-   unidade para cada caso da reescrita.
-2. `lib: add sgleam/coverage`, com os externals e o FFI.
+1. `engine: add the coverage rewrite of a Gleam source`. A text-to-text
+   function that also returns the table of regions, with unit tests for each
+   case of the rewrite.
+2. `lib: add sgleam/coverage`, with the externals and the FFI.
 3. `engine: add QuickJsEngine::coverage to read the hit set`.
-4. `engine: compile the rewritten sources a second time`, com a remoção dos
-   arquivos de `/build`.
-5. `engine: return the coverage regions of a test run`, com testes em
+4. `engine: compile the rewritten sources a second time`, with the removal of
+   the files from `/build`.
+5. `engine: return the coverage regions of a test run`, with tests in
    `engine/tests/`.
 
-Os cinco passos têm um commit cada.
+The five steps have one commit each.
 
-## Custo
+## Cost
 
-Medido no build de release em 2026-11-24, com `sgleam test`:
+Measured in the release build on 2026-11-24, with `sgleam test`:
 
-- Um laço de cauda com 20 milhões de iterações e duas marcas por iteração
-  levou 2,2 s sem marcas. Com a marca `Int` e um `Set` em `globalThis`,
-  levou 15,8 s. Com a marca `Float` e um array local ao módulo, levou
-  6,6 s. Um programa de aluno faz muito menos iterações, e a diferença
-  some.
-- No `qjs`, 40 milhões de chamadas a um external vazio custam 1,1 s além do
-  laço. O `Number()` sobre um `BigInt` custa mais 2,3 s, o `Set` custa 3,5
-  s e a busca em `globalThis` a cada chamada custa outros 3,5 s. O array com
-  um número comum custa 0,8 s.
-- A recursão `n > 0 && all(n - 1)` estoura com cerca de 88.800 níveis sem
-  marcas e 85.900 com elas. O `hit_bool` só é chamado depois que a
-  chamada recursiva volta, então não fica na pilha durante ela.
+- A tail loop with 20 million iterations and two marks per iteration took
+  2.2 s without marks. With the `Int` mark and a `Set` in `globalThis`, it
+  took 15.8 s. With the `Float` mark and an array local to the module, it took
+  6.6 s. A student's program does far fewer iterations, and the difference
+  disappears.
+- In `qjs`, 40 million calls to an empty external cost 1.1 s beyond the
+  loop. `Number()` on a `BigInt` costs another 2.3 s, the `Set` costs 3.5
+  s and the lookup in `globalThis` on each call costs another 3.5 s. The array
+  with a plain number costs 0.8 s.
+- The recursion `n > 0 && all(n - 1)` overflows at about 88,800 levels
+  without marks and 85,900 with them. `hit_bool` is only called after the
+  recursive call returns, so it is not on the stack during it.
 
-Depois, numa proposta própria: o formato da saída, para o terminal e para o
-simplecode, e a opção `--coverage` do `sgleam test`.
+Later, in a proposal of its own: the output format, for the terminal and for
+simplecode, and the `--coverage` option of `sgleam test`.
 
-## Revisão
+## Review
 
-Três revisores leram a primeira versão em 2026-11-24. Um testou a reescrita
-contra o parser, outro conferiu a integração com o `engine`, e o terceiro
-avaliou o que o aluno vê. O que mudou:
+Three reviewers read the first version on 2026-11-24. One tested the rewrite
+against the parser, another checked the integration with the `engine`, and the
+third evaluated what the student sees. What changed:
 
-- A segunda compilação, como a primeira versão a descrevia, dava um panic
-  no `is_same_file`. Agora o sgleam apaga os arquivos de `/build` antes.
-- O lado direito de `&&` e de `||` passa a uma função em vez de ficar num
-  bloco, por causa do quadro a mais na pilha.
-- A reescrita trata o `-` no começo de uma expressão, o corpo vazio, o fim
-  do arquivo sem quebra de linha e o apelido ocupado.
-- Os arquivos do aluno vêm de `find_imports`, e não de `user_files`.
-- A leitura do conjunto é um método de `QuickJsEngine` e acontece antes de
-  devolver o erro de um teste.
-- A cobertura do `sgleam run` e o corpo depois de um `use` ficam para
-  depois.
+- The second compilation, as the first version described it, caused a panic
+  in `is_same_file`. Now sgleam deletes the files from `/build` first.
+- The right side of `&&` and `||` is passed to a function instead of staying
+  in a block, because of the extra frame on the stack.
+- The rewrite handles the `-` at the start of an expression, the empty body,
+  the end of the file without a line break and the alias already in use.
+- The student's files come from `find_imports`, and not from `user_files`.
+- Reading the set is a method of `QuickJsEngine` and happens before returning
+  the error of a test.
+- Coverage for `sgleam run` and the body after a `use` are left for later.
 
-Depois da revisão, a proposta passou a cobrir só a geração dos dados. Os
-revisores sugeriram para a saída: deixar de fora `main`, `smain` e os
-`*_examples`, sublinhar o braço inteiro e só a cabeça de uma função que
-nunca rodou, e não mostrar contagens nem porcentagens. Essas sugestões
-ficam para a proposta da saída, que também precisa servir ao simplecode.
-- O motivo antigo para o external, o warning de valor não usado, não valia,
-  pois a segunda compilação descarta os warnings. O motivo que fica é o
-  conjunto que o FFI guarda e que o engine lê.
+After the review, the proposal came to cover only the data generation. The
+reviewers suggested for the output: leave out `main`, `smain` and the
+`*_examples`, underline the whole clause and only the head of a function that
+never ran, and show neither counts nor percentages. These suggestions are left
+for the output proposal, which also needs to serve simplecode.
+- The old reason for the external, the unused value warning, did not hold,
+  since the second compilation discards the warnings. The reason that remains
+  is the set that the FFI keeps and that the engine reads.
 
 
-# Parte 2: a saída (proposta, 2026-11-24)
+# Part 2: the output (proposal, 2026-11-24)
 
-A primeira parte gera uma lista de regiões, cada uma com o trecho, o tipo,
-a função e se rodou. Esta parte decide o que o aluno vê, no terminal e no
-simplecode, e como os dados chegam ao simplecode. Três revisores leram a
-primeira versão, e a seção "Revisão da Parte 2" no fim diz o que mudou.
+The first part generates a list of regions, each with the span, the kind, the
+function and whether it ran. This part decides what the student sees, in the
+terminal and in simplecode, and how the data reaches simplecode. Three
+reviewers read the first version, and the "Review of Part 2" section at the
+end says what changed.
 
-## Antes da saída, uma correção na marca de `&&` e `||`
+## Before the output, a fix to the mark of `&&` and `||`
 
-O `hit_bool(n, b)` recebe `b` já avaliado, porque o JavaScript avalia os
-argumentos antes da chamada. Um operando que dá `panic`, chega a um `todo`
-ou estoura a pilha nunca fica marcado. O aluno veria o erro dentro do
-operando e, junto, o operando sublinhado como "nenhum exemplo rodou".
+`hit_bool(n, b)` receives `b` already evaluated, because JavaScript evaluates
+the arguments before the call. An operand that hits a `panic`, reaches a
+`todo` or overflows the stack is never marked. The student would see the error
+inside the operand and, along with it, the operand underlined as "no example
+ran".
 
-A marca passa a vir antes do operando, como mais um operando:
+The mark now comes before the operand, as one more operand:
 
 ```gleam
 a && b      a && sgleam_coverage.hit_true(3.0) && b
 a || b      a || sgleam_coverage.hit_false(3.0) || b
 ```
 
-`hit_true` marca e devolve `True`, e `hit_false` marca e devolve `False`. A
-reescrita só insere texto antes do operando, sem fechar parênteses. A
-precedência continua certa, pois `&&` e `||` associam à esquerda e `&&` liga
-mais forte: `a || b && c` vira `a || hit_false(1.0) || b && hit_true(2.0) &&
-c`. A chamada termina antes do operando começar e não fica na pilha. O
-`hit_bool` sai do `sgleam/coverage` e do FFI.
+`hit_true` marks and returns `True`, and `hit_false` marks and returns
+`False`. The rewrite only inserts text before the operand, without closing
+parentheses. The precedence stays right, since `&&` and `||` associate to the
+left and `&&` binds tighter: `a || b && c` becomes `a || hit_false(1.0) || b
+&& hit_true(2.0) && c`. The call finishes before the operand starts and does
+not stay on the stack. `hit_bool` leaves `sgleam/coverage` and the FFI.
 
-## Um formato nosso, e não um padrão
+## A format of our own, and not a standard
 
-- **LCOV** tem registros de linha, de função (`FN`, `FNDA`) e de branch
-  (`BRDA`), mas nenhum tem coluna. Ele não consegue apontar o lado direito
-  de um `&&`, nem uma função anônima numa linha que rodou.
-- **O JSON do Istanbul** e o **export do llvm-cov** têm colunas, mas trazem
-  contagens, mapas de comandos e regiões de lacuna que o simplecode montaria
-  e desmontaria sem ganho.
-- **Os `Diagnostic` do LSP** seriam o mais próximo, mas contam linha e
-  unidades de UTF-16, e o `ENGINE.md` já fala em offsets de bytes no
-  `repl_complete` e no `repl_ready`.
-- **SARIF**, **Cobertura XML** e **V8 coverage** são para CI e para
+- **LCOV** has line records, function records (`FN`, `FNDA`) and branch
+  records (`BRDA`), but none of them has a column. It cannot point at the
+  right side of a `&&`, nor at an anonymous function on a line that ran.
+- **The Istanbul JSON** and **the llvm-cov export** have columns, but they
+  carry counts, statement maps and gap regions that simplecode would build and
+  take apart for no gain.
+- **The LSP `Diagnostic`s** would be the closest, but they count lines and
+  UTF-16 units, and `ENGINE.md` already speaks of byte offsets in
+  `repl_complete` and `repl_ready`.
+- **SARIF**, **Cobertura XML** and **V8 coverage** are for CI and for
   JavaScript.
 
-Nenhum leitor pronto desses formatos roda no simplecode. Um formato pequeno
-no `ENGINE.md` serve também aos outros engines (`spython`, `sc`, `expr`).
-Uma exportação para LCOV, se um professor quiser CI, sai dos mesmos dados e
-fica para depois.
+No ready-made reader of these formats runs in simplecode. A small format in
+`ENGINE.md` also serves the other engines (`spython`, `sc`, `expr`). An export
+to LCOV, if a teacher wants CI, comes from the same data and is left for
+later.
 
-## O que mostrar
+## What to show
 
-O `engine` escolhe os trechos, e o terminal e o simplecode mostram os
-mesmos. Cada `Region` ganha um campo `shown: SrcSpan`, o trecho a mostrar:
+The `engine` picks the spans, and the terminal and simplecode show the same
+ones. Each `Region` gets a `shown: SrcSpan` field, the span to show:
 
-- a cabeça, para uma função nomeada, que é o `location` do `Function`, de
-  `pub` até a anotação de retorno;
-- a cabeça, para uma função anônima, que é o `head` de
+- the head, for a named function, which is the `location` of the `Function`,
+  from `pub` to the return annotation;
+- the head, for an anonymous function, which is the `head` of
   `FunctionLiteralKind::Anonymous`;
-- o mesmo `span`, para um braço de `case` e para um operando.
+- the same `span`, for a `case` clause and for an operand.
 
-A reescrita não cria regiões para `main`, `smain` e as funções que terminam
-em `_examples`, pois nenhum exemplo as chama. Uma função com o nome errado,
-como `sign_example`, aparece, o que ajuda o aluno a achar o erro. O
-`run_test_coverage` reescreve só os arquivos do `user_files`. O `sgleam test
-a.gleam` roda só os exemplos de `a.gleam`, e um `b.gleam` importado, com
-exemplos próprios, apareceria inteiro como não executado.
+The rewrite creates no regions for `main`, `smain` and the functions whose
+names end in `_examples`, since no example calls them. A function with the
+wrong name, such as `sign_example`, does show, which helps the student find
+the mistake. `run_test_coverage` rewrites only the files in `user_files`.
+`sgleam test a.gleam` runs only the examples of `a.gleam`, and an imported
+`b.gleam`, with examples of its own, would show entirely as not run.
 
-Uma função nova, `coverage::not_run(&[File]) -> Vec<(&File, Vec<SrcSpan>)>`,
-parte das regiões que não rodaram e deixa de fora uma região dentro de outra
-que também não rodou. Uma função que nunca rodou aparece uma vez, e não uma
-vez para cada braço dela. A função ordena as regiões por início e, no empate,
-pelo fim maior, e então uma passada linear basta.
+A new function, `coverage::not_run(&[File]) -> Vec<(&File, Vec<SrcSpan>)>`,
+starts from the regions that did not run and leaves out a region inside
+another one that also did not run. A function that never ran shows once, and
+not once for each of its clauses. The function sorts the regions by start and,
+on a tie, by the larger end, and then one linear pass is enough.
 
-Uma região só roda se a região em volta rodou, pois a marca do corpo fica na
-primeira instrução, a do braço no início da expressão e a do operando antes
-dele. Depois do `not_run`, cada trecho que sobra está dentro de uma região que
-rodou, ou no topo do arquivo. Os trechos saem em ordem e não se sobrepõem.
+A region only runs if the region around it ran, since the mark of the body is
+on the first statement, the mark of the clause at the start of the expression,
+and the mark of the operand before it. After `not_run`, each span that remains
+is inside a region that ran, or at the top level of the file. The spans come
+out in order and do not overlap.
 
-Não há contagens nem porcentagens. Um aluno que vê "87%" quer chegar a
-100% e não sabe onde olhar. Uma lista do que não rodou diz onde olhar.
+There are no counts or percentages. A student who sees "87%" wants to get to
+100% and does not know where to look. A list of what did not run says where to
+look.
 
-## No terminal
+## In the terminal
 
-A cobertura vem ligada no `sgleam test FILE`, e `--no-coverage` a desliga.
-Se a compilação com as marcas falhar, o que seria um bug do sgleam, os
-exemplos rodam sem elas e o sgleam mostra o erro, sem mudar o código de
-saída. Depois do resumo dos testes, o
-sgleam mostra o que não rodou, arquivo por arquivo, com a linha e o trecho
-sublinhado. Com `engine/tests/coverage/sign.gleam`, rodado de `engine/`,
-o relatório mostra só o `sign.gleam`:
+Coverage is on by default in `sgleam test FILE`, and `--no-coverage` turns it
+off. If the compilation with the marks fails, which would be a bug in sgleam,
+the examples run without them and sgleam shows the error, without changing the
+exit code. After the test summary,
+sgleam shows what did not run, file by file, with the line and the span
+underlined. With `engine/tests/coverage/sign.gleam`, run from `engine/`,
+the report shows only `sign.gleam`:
 
 ```
 Running tests...
@@ -426,80 +429,78 @@ Code that no example ran:
     ^^^^^^^^^^^^^^^^^^^ no example reaches this clause
 ```
 
-Cada trecho tem uma entrada, com a função que o contém e o motivo. Uma
-função de topo não repete o próprio nome. Os motivos são:
+Each span has one entry, with the function that contains it and the reason. A
+top-level function does not repeat its own name. The reasons are:
 
-- `no example calls this function`, para uma função, nomeada ou anônima;
-- `no example reaches this clause`, para um braço de `case`;
-- `no example reaches this code`, para o código depois de um `use` cujo
-  callback nenhum exemplo chamou;
-- `n > 0 was never true`, para o lado direito de um `&&`, com o texto do
-  lado esquerdo, ou `the left side` quando ele ocupa várias linhas;
-- `n > 0 was never false`, para o lado direito de um `||`.
+- `no example calls this function`, for a function, named or anonymous;
+- `no example reaches this clause`, for a `case` clause;
+- `no example reaches this code`, for the code after a `use` whose
+  callback no example called;
+- `n > 0 was never true`, for the right side of a `&&`, with the text of the
+  left side, or `the left side` when it spans several lines;
+- `n > 0 was never false`, for the right side of a `||`.
 
-- O título diz que falta um exemplo, e não que o código está errado.
-  Quando tudo rodou, a seção é uma linha só: `Every part of the code ran
-  in some example.` Ela não diz "All the code ran", que um aluno lê como
-  "tudo funcionou", logo abaixo de um resumo com erros.
-- A linha aparece sem a indentação, e o `^` fica embaixo do trecho. Um
-  trecho que continua na linha seguinte é sublinhado até o fim da primeira
-  linha. Uma cabeça que o `gleam format` quebrou em várias linhas mostra só
-  `pub fn f(`, que já tem o nome.
-- Dois trechos na mesma linha são duas entradas, cada uma com o seu motivo.
-- O sublinhado usa a largura de exibição do `unicode-width`, como os
-  diagnósticos do compilador. Um tab antes do trecho vira um tab na linha
-  do `^`. A linha sai de `str::lines()`, sem o `\r` de um arquivo do
-  Windows. O número da linha vem do `LineNumbers`, como em
+- The title says that an example is missing, and not that the code is wrong.
+  When everything ran, the section is a single line: `Every part of the code ran
+  in some example.` It does not say "All the code ran", which a student reads
+  as "everything worked", right below a summary with errors.
+- The line shows without its indentation, and the `^` sits under the span. A
+  span that continues on the next line is underlined to the end of the first
+  line. A head that `gleam format` broke over several lines shows only
+  `pub fn f(`, which already has the name.
+- Two spans on the same line are two entries, each with its own reason.
+- The underline uses the display width from `unicode-width`, like the
+  compiler's diagnostics. A tab before the span becomes a tab in the `^`
+  line. The line comes from `str::lines()`, without the `\r` of a Windows
+  file. The line number comes from `LineNumbers`, as in
   `engine/src/source.rs:127`.
-- O caminho é o mesmo das outras mensagens do `sgleam test`.
-- O `^` sai na cor dos warnings quando `color_stdout` deixa, e não em
-  vermelho. Código sem exemplo não é um erro.
-- A saída vai para o stdout, como o resto do `sgleam test`. O código de
-  saída não muda.
-- Sem seção quando a compilação falha ou o aluno aperta Ctrl-C, pois não há
-  dados.
+- The path is the same as in the other messages of `sgleam test`.
+- The `^` comes out in the warning color when `color_stdout` allows it, and not
+  in red. Code without an example is not an error.
+- The output goes to stdout, like the rest of `sgleam test`. The exit code
+  does not change.
+- No section when the compilation fails or the student presses Ctrl-C, since
+  there is no data.
 
-O texto da seção sai de uma função do `engine`, e não do `cli`, para que o
-REPL possa usá-la depois.
+The text of the section comes from a function in `engine`, and not in `cli`, so
+that the REPL can use it later.
 
-## No `wasm/`
+## In `wasm/`
 
-O `repl_new` compila o código, roda os exemplos num `QuickJsEngine` próprio
-(`wasm/src/lib.rs:135`) e cria o `Repl` com o mesmo `Project`. Com a chave
-`coverage=true` e um programa com exemplos, ele:
+`repl_new` compiles the code, runs the examples in a `QuickJsEngine` of its
+own (`wasm/src/lib.rs:135`) and creates the `Repl` with the same `Project`.
+With the key `coverage=true` and a program with examples, it:
 
-1. compila como hoje, e para num erro;
-2. reescreve, compila de novo e roda os exemplos com as marcas. Essa
-   execução substitui a de hoje, para que os exemplos não rodem nem
-   imprimam duas vezes;
-3. lê as marcas e guarda os trechos na sessão;
-4. grava de volta o código original com `Project::rewrite_source` antes do
+1. compiles as it does today, and stops on an error;
+2. rewrites, compiles again and runs the examples with the marks. This run
+   replaces today's, so that the examples do not run or print twice;
+3. reads the marks and keeps the spans in the session;
+4. writes the original code back with `Project::rewrite_source` before
    `Repl::new`.
 
-O `Repl::new` já compila o projeto (`engine/src/repl.rs:178`), e essa
-compilação refaz o módulo do aluno com o código original. Não há terceira
-compilação. Sem o passo 4, o REPL rodaria o JavaScript com as marcas, e o
-código e o source map em `/build` não seriam os que o aluno vê. Um revisor
-fez os quatro passos num teste à parte: depois do `Repl::new`,
-`/build/user.mjs` não tem marcas, e o warning de uma variável não usada
-aparece uma vez só.
+`Repl::new` already compiles the project (`engine/src/repl.rs:178`), and this
+compilation rebuilds the student's module with the original code. There is no
+third compilation. Without step 4, the REPL would run the JavaScript with the
+marks, and the code and the source map in `/build` would not be the ones the
+student sees. A reviewer did the four steps in a separate test: after
+`Repl::new`, `/build/user.mjs` has no marks, and the warning for an unused
+variable shows only once.
 
-Sem a chave, ou sem exemplos, o `repl_new` faz o que faz hoje.
+Without the key, or without examples, `repl_new` does what it does today.
 
-O `coverage::compile` pede um `Built`, que o `repl_new` não tem. Ele passa a
-receber pares de caminho e `Module`. O `run.rs` monta os pares a partir do
-`Built`, e o `wasm/` passa `[(USER_FILE, module)]`. O `module.code` é
-exatamente o texto que o `repl_new` recebeu, então os offsets valem para
-ele.
+`coverage::compile` asks for a `Built`, which `repl_new` does not have. It now
+receives pairs of path and `Module`. `run.rs` builds the pairs from the
+`Built`, and `wasm/` passes `[(USER_FILE, module)]`. `module.code` is exactly
+the text that `repl_new` received, so the offsets are valid for it.
 
-## O contrato no `ENGINE.md`
+## The contract in `ENGINE.md`
 
-O texto do `ENGINE.md` é em inglês, no estilo do `AGENTS.md`.
+The text of `ENGINE.md` is in English, in the style of `AGENTS.md`.
 
-- **A chave `coverage=true`** pede a cobertura ao `repl_new`. Todo engine
-  ignora uma chave que não conhece (`wasm/src/lib.rs:87`, o `spython`, o
-  `sc` e o `expr` conferidos), então o simplecode pode mandá-la a todos.
-- **Uma exportação opcional nova:**
+- **The key `coverage=true`** asks `repl_new` for coverage. Every engine
+  ignores a key it does not know (`wasm/src/lib.rs:87`, `spython`, `sc` and
+  `expr` checked), so simplecode can send it to all of them.
+- **A new optional export:**
 
   > ### `repl_coverage(repl: i32) -> i32`
   >
@@ -513,156 +514,158 @@ O texto do `ENGINE.md` é em inglês, no estilo do `AGENTS.md`.
   > `coverage=true`, an empty program, a program with no examples, or a
   > Stop.
 
-  As exportações que devolvem texto usam linhas, como o `repl_complete` e
-  o `wasm_frames`, e não JSON. Um engine em C não precisa escrever JSON. O
-  0 e o texto vazio são diferentes: um programa sem exemplos nunca fica
-  pintado.
-- A lista de textos que o `cstr_deallocate` libera, o "Memory protocol" e o
-  `WasmExports` de `src/langs/config.ts` ganham a exportação nova.
+  The exports that return text use lines, like `repl_complete` and
+  `wasm_frames`, and not JSON. An engine in C does not need to write JSON. The
+  0 and the empty text are different: a program without examples is never
+  painted.
+- The list of texts that `cstr_deallocate` frees, the "Memory protocol" and
+  the `WasmExports` of `src/langs/config.ts` get the new export.
 
-## No simplecode
+## In simplecode
 
-- **A chave.** O `buildConfig` (`src/model.ts:238`) põe `coverage=true`
-  quando a cobertura está ligada. Quem monta a configuração é a página, e
-  não o worker.
-- **A leitura.** O worker chama o `repl_coverage` na mesma tarefa do
-  `engine-load` (`src/worker.ts:302`), depois do `repl_new` que ficou, e não
-  do que falhou e foi trocado por um vazio. Uma falha ali é uma queda como
-  qualquer outra.
-- **A conversão.** O worker converte os bytes em posições do CodeMirror no
-  `load`, que ainda tem o código, no sentido inverso do que o `complete`
-  faz (`src/worker.ts:233`). A página, o modelo e as gravações só veem
-  posições do CodeMirror.
-- **O caminho.** Os trechos vão na mensagem `loaded`, no Cmd `ready` e na
-  mensagem `ready` da UI (`src/ui_channel.ts:74`). Não há mensagem nova nem
-  linha nova na tabela `DISPATCH`.
-- **O texto mudou.** O editor continua editável durante o Run, e o aluno
-  pode digitar enquanto os exemplos rodam (`src/model.ts:90`). Se o texto do
-  editor no `ready` não for o texto que o Run carregou, o que o modelo
-  `dirty` já sabe (`src/dirty.ts:15`), a página descarta os trechos.
-- **A decoração.** Um `StateEffect` põe ou tira as marcas, e um `StateField`
-  as guarda, com `EditorView.decorations.from(field)` e uma classe no tema.
-  Fica na lista de extensões de `src/editor.ts:96`, pelo `getCM()`, como os
-  outros campos. Cada marca tem um `title`, traduzido, que sai do `kind`,
-  com os mesmos motivos do terminal: "Nenhum exemplo chama esta função",
+- **The key.** `buildConfig` (`src/model.ts:238`) adds `coverage=true`
+  when coverage is on. The page builds the configuration, and not the
+  worker.
+- **The reading.** The worker calls `repl_coverage` in the same task as
+  `engine-load` (`src/worker.ts:302`), after the `repl_new` that stayed, and
+  not the one that failed and was replaced by an empty one. A failure there is
+  a crash like any other.
+- **The conversion.** The worker converts the bytes into CodeMirror positions
+  in `load`, which still has the code, in the opposite direction of what
+  `complete` does (`src/worker.ts:233`). The page, the model and the
+  recordings only see CodeMirror positions.
+- **The path.** The spans go in the `loaded` message, in the `ready` Cmd and
+  in the UI's `ready` message (`src/ui_channel.ts:74`). There is no new message
+  and no new row in the `DISPATCH` table.
+- **The text changed.** The editor stays editable during Run, and the student
+  can type while the examples run (`src/model.ts:90`). If the editor text at
+  `ready` is not the text that Run loaded, which the `dirty` model already
+  knows (`src/dirty.ts:15`), the page discards the spans.
+- **The decoration.** A `StateEffect` adds or removes the marks, and a
+  `StateField` keeps them, with `EditorView.decorations.from(field)` and a
+  class in the theme. It goes in the extension list of `src/editor.ts:96`,
+  through `getCM()`, like the other fields. Each mark has a translated
+  `title`, which comes from the `kind`, with the same reasons as the terminal:
+  "Nenhum exemplo chama esta função",
   "Nenhum exemplo chega a este braço", "Nenhum exemplo chega a este
-  código" para o que vem depois de um `use`, e para `and` e `or` "O lado esquerdo
-  nunca foi verdadeiro" ou "nunca foi falso".
-- **Quando as marcas somem:**
-  - na primeira edição do aluno, como no DrRacket, pois um braço reescrito
-    ou um exemplo novo tornam a marca falsa;
-  - no `formatted` de um novo Run, onde a transcrição recomeça
-    (`src/model.ts:1036`), para que um Run que falha não deixe as marcas
-    antigas;
-  - num `ready` com `lost`, depois de uma queda;
-  - num Stop, e ao abrir outro arquivo (`openCode`, `src/editor.ts:325`).
+  código" for what comes after a `use`, and for `and` and `or` "O lado esquerdo
+  nunca foi verdadeiro" or "nunca foi falso".
+- **When the marks disappear:**
+  - on the student's first edit, as in DrRacket, since a rewritten clause or
+    a new example makes the mark false;
+  - at the `formatted` of a new Run, where the transcript starts over
+    (`src/model.ts:1036`), so that a Run that fails does not leave the old
+    marks;
+  - at a `ready` with `lost`, after a crash;
+  - at a Stop, and when opening another file (`openCode`, `src/editor.ts:325`).
 
-  O `ready` que vem de um `reloading`, depois de um `quit()`, não traz
-  trechos e não apaga as marcas, pois o texto não mudou.
-- **Gravações.** A gravação guarda o `ready` sem alguns campos
-  (`src/recording.ts:102`). Os trechos entram nela sem mudar a versão, e
-  uma gravação antiga continua tocando. O replay ignora os trechos por
-  enquanto.
+  The `ready` that comes from a `reloading`, after a `quit()`, carries no
+  spans and does not clear the marks, since the text did not change.
+- **Recordings.** The recording keeps the `ready` without some fields
+  (`src/recording.ts:102`). The spans go into it without changing the version,
+  and an old recording still plays. The replay ignores the spans for
+  now.
 
-Recomendo ligar a cobertura por padrão, como o DrRacket faz nas linguagens
-de ensino, com um jeito de desligar. Um programa sem exemplos não fica
-pintado, e o `main` e o `smain` ficam de fora. Antes de decidir, falta medir
-o `repl_new` com e sem a chave num programa com muitas imagens. A
-compilação a mais levou 386 ms no build de debug do revisor.
+I recommend turning coverage on by default, as DrRacket does in the teaching
+languages, with a way to turn it off. A program without examples is not
+painted, and `main` and `smain` are left out. Before deciding, `repl_new`
+still needs to be measured with and without the key on a program with many
+images. The extra compilation took 386 ms in the reviewer's debug build.
 
-## A mensagem de erro não muda
+## The error message does not change
 
-A reescrita mantém as linhas e muda as colunas, e o sgleam só mostra linhas
-(ver "As linhas não mudam"). Um revisor rodou os 10 arquivos `check*` de
-`cli/tests/inputs` com e sem a cobertura. O stdout foi o mesmo a menos das
-linhas novas no fim, o stderr foi idêntico, e o código de saída também. O
-`check_todo_panic_stackoverflow.gleam` mostra a mesma linha, pois o `sgleam
-test` não imprime a pilha, e o bloco de um braço marcado vira instruções
-comuns no JavaScript, sem função anônima.
+The rewrite keeps the lines and changes the columns, and sgleam only shows
+lines (see "The lines do not change"). A reviewer ran the 10 `check*` files of
+`cli/tests/inputs` with and without coverage. The stdout was the same except
+for the new lines at the end, the stderr was identical, and so was the exit
+code. `check_todo_panic_stackoverflow.gleam` shows the same line, since
+`sgleam test` does not print the stack, and the block of a marked clause
+becomes ordinary statements in the JavaScript, without an anonymous function.
 
-Para manter isso, o `cli/build.rs` gera um teste para cada arquivo `check*`,
-pelo mesmo `tests()` que já põe o `#[cfg(target_os = "linux")]` nos de
-estouro de pilha. O teste roda `sgleam test --no-coverage` e `sgleam test`
-e confere que:
+To keep it that way, `cli/build.rs` generates a test for each `check*` file,
+through the same `tests()` that already adds `#[cfg(target_os = "linux")]` to
+the stack overflow ones. The test runs `sgleam test --no-coverage` and
+`sgleam test` and checks that:
 
-- o stdout do segundo começa com o stdout inteiro do primeiro;
-- o stderr é o mesmo;
-- o código de saída é o mesmo.
+- the stdout of the second starts with the whole stdout of the first;
+- the stderr is the same;
+- the exit code is the same.
 
-O snapshot `run_tests@arquivo` guarda a saída inteira do `sgleam test`,
-com a seção de cobertura.
+The `run_tests@arquivo` snapshot keeps the whole output of `sgleam test`,
+with the coverage section.
 
-## A documentação
+## The documentation
 
-O `docs/en/cli.md` e o `docs/pt-br/cli.md` descrevem a cobertura e o `--no-coverage`, e o
-`web.md` das duas línguas descreve as marcas no editor. Os dois dizem:
+`docs/en/cli.md` and `docs/pt-br/cli.md` describe coverage and `--no-coverage`, and
+the `web.md` of both languages describes the marks in the editor. Both say:
 
-- que uma cobertura completa não significa que toda função tem exemplos
-  próprios, pois uma função auxiliar roda pelos exemplos de quem a chama;
-- que uma cobertura completa não significa que o código está certo, pois
-  um braço que só um exemplo que falha alcança conta como executado;
-- o que um operando sublinhado quer dizer: o lado esquerdo de um `&&` nunca
-  foi verdadeiro, ou o de um `||` nunca foi falso.
+- that full coverage does not mean that every function has examples of its
+  own, since a helper function runs through the examples of its callers;
+- that full coverage does not mean that the code is right, since a clause
+  that only a failing example reaches counts as run;
+- what an underlined operand means: the left side of a `&&` was never
+  true, or the left side of a `||` was never false.
 
-## Passos
+## Steps
 
-No sgleam, um commit cada:
+In sgleam, one commit each:
 
-1. `engine: mark && and || operands before they run`, com `hit_true` e
-   `hit_false` no lugar do `hit_bool`.
+1. `engine: mark && and || operands before they run`, with `hit_true` and
+   `hit_false` in place of `hit_bool`.
 2. `engine: add the shown span to coverage::Region`.
-3. `engine: add coverage::not_run`, com testes de unidade para as três
-   regras.
-4. `engine: add the text of the coverage report`, com testes de unidade
-   para o sublinhado, a largura, o tab, o `\r` e dois trechos na mesma
-   linha.
+3. `engine: add coverage::not_run`, with unit tests for the three
+   rules.
+4. `engine: add the text of the coverage report`, with unit tests
+   for the underline, the width, the tab, the `\r` and two spans on the same
+   line.
 5. `cli: add --coverage to sgleam test`.
-6. `cli: compare the output of test with and without --coverage`, os testes
-   gerados pelo `cli/build.rs`.
+6. `cli: compare the output of test with and without --coverage`, the tests
+   generated by `cli/build.rs`.
 7. `engine: change coverage::compile to receive the modules`.
-8. `wasm: add repl_coverage and the coverage key of repl_new`, com um teste
-   em `wasm/tests/`.
+8. `wasm: add repl_coverage and the coverage key of repl_new`, with a test
+   in `wasm/tests/`.
 9. `docs: describe the coverage of sgleam test`.
 
-No simplecode, depois do passo 8:
+In simplecode, after step 8:
 
-10. O `ENGINE.md` e o `WasmExports`, com a chave e a exportação.
-11. O worker, a mensagem `ready` e a configuração.
-12. A decoração no editor e o texto do `web.md`.
+10. `ENGINE.md` and `WasmExports`, with the key and the export.
+11. The worker, the `ready` message and the configuration.
+12. The decoration in the editor and the text of `web.md`.
 
-## Fora desta parte
+## Outside this part
 
-- A cobertura no REPL do terminal (`sgleam repl FILE`), que poderia ser um
-  comando `:coverage`.
-- A exportação para LCOV.
-- Contagens de execução, que a coleta não guarda.
-- As marcas no replay de uma gravação.
-- Um `sgleam test` num arquivo sem exemplos não imprime nada, com ou sem
-  `--coverage`. Uma linha como `No examples to run.` ajudaria, mas é outra
-  mudança.
+- Coverage in the terminal REPL (`sgleam repl FILE`), which could be a
+  `:coverage` command.
+- The export to LCOV.
+- Execution counts, which the collection does not keep.
+- The marks in the replay of a recording.
+- A `sgleam test` on a file without examples prints nothing, with or without
+  `--coverage`. A line such as `No examples to run.` would help, but it is a
+  different change.
 
-## Revisão da Parte 2
+## Review of Part 2
 
-Três revisores leram a primeira versão em 2026-11-24. Um testou o lado do
-sgleam numa cópia da árvore, outro conferiu o simplecode e o `ENGINE.md`, e
-o terceiro avaliou o que o aluno vê. O que mudou:
+Three reviewers read the first version on 2026-11-24. One tested the sgleam
+side in a copy of the tree, another checked simplecode and `ENGINE.md`, and
+the third evaluated what the student sees. What changed:
 
-- O `hit_bool` marcava o operando só depois dele terminar. A marca passa a
-  vir antes, com `hit_true` e `hit_false`.
-- O relatório mostrava os módulos importados, cujos exemplos o `sgleam
-  test` não roda. Agora mostra só o arquivo testado.
-- O `repl_coverage` devolve linhas, e não JSON, como as outras exportações.
-- A chave sai do `buildConfig` da página, e não do worker. O worker
-  converte os offsets, e os trechos seguem no `ready`.
-- O texto do editor pode não ser o que o Run carregou. A página descarta os
-  trechos nesse caso, e as marcas somem na primeira edição, em vez de
-  acompanhar o texto.
-- O `repl_new` não compila uma terceira vez. Ele grava o original antes do
-  `Repl::new`, que já compila.
-- O título da seção diz que falta um exemplo, e o `^` usa a cor de warning.
-- O sublinhado trata largura, tab e `\r`, e o exemplo usa os caminhos
-  reais.
-- O teste de saída confere também o código de saída, e o snapshot guarda só
-  a seção nova.
-- O argumento contra o LCOV estava errado. Ele tem registros de função e de
-  branch, e o que falta nele é a coluna.
+- `hit_bool` marked the operand only after it finished. The mark now comes
+  before, with `hit_true` and `hit_false`.
+- The report showed the imported modules, whose examples `sgleam
+  test` does not run. Now it shows only the tested file.
+- `repl_coverage` returns lines, and not JSON, like the other exports.
+- The key comes from the page's `buildConfig`, and not from the worker. The
+  worker converts the offsets, and the spans go along in `ready`.
+- The editor text may not be the one that Run loaded. The page discards the
+  spans in that case, and the marks disappear on the first edit, instead of
+  following the text.
+- `repl_new` does not compile a third time. It writes the original back before
+  `Repl::new`, which already compiles.
+- The section title says that an example is missing, and the `^` uses the
+  warning color.
+- The underline handles width, tab and `\r`, and the example uses the real
+  paths.
+- The output test also checks the exit code, and the snapshot keeps only
+  the new section.
+- The argument against LCOV was wrong. It has function and branch records,
+  and what it lacks is the column.
