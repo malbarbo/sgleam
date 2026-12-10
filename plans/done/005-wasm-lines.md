@@ -1,16 +1,17 @@
-# Proposta: mapa de linhas das chamadas no wasm (2026-11-14)
+# Proposal: line map of the calls in wasm (2026-11-14)
 
 Status: done, 2026-11-14, fork commit 1dc6620a5
 
-Feita em 2026-11-14 (fork `1dc6620a5`), com duas mudanças sobre o texto
-abaixo. Com `opt_level`, o compilador deixa a section de fora em vez de
-recusar a opção. A section guarda o arquivo, como o `_panic`, e não o
-módulo, pois o host já tira o `src/` do caminho, como o `sgleam/run`. A
-section custa uns 7 KB num programa de 242 KB com a stdlib (3%).
+Done on 2026-11-14 (fork `1dc6620a5`), with two changes from the text
+below. With `opt_level`, the compiler leaves the section out instead of
+rejecting the option. The section stores the file, as `_panic` does, and not
+the module, because the host already strips `src/` from the path, as
+`sgleam/run` does. The section costs about 7 KB in a 242 KB program with the
+stdlib (3%).
 
-Pendências B e C de `WASM.md`. O objetivo é que a pilha de um "Stack
-overflow" no wasm mostre o que o JS mostra: a função e a linha da chamada
-de cada quadro.
+Items B and C pending in `WASM.md`. The goal is for the stack of a "Stack
+overflow" in wasm to show what JS shows: the function and the line of the
+call of each frame.
 
 ```
 Stack overflow
@@ -19,143 +20,145 @@ Stack overflow
   ...
 ```
 
-Esta proposta cobre o mapa e o seu uso numa trap de pilha (C). O B usa o
-mesmo mapa, mas depende de como o host captura a pilha de uma falha do
-contador, o que fica para depois.
+This proposal covers the map and its use in a stack trap (C). B uses the
+same map, but it depends on how the host captures the stack of a counter
+failure, which is left for later.
 
-Dois revisores conferiram a primeira versão contra o código, um do lado do
-compilador e outro do wasmtime, com experimentos. As correções deles estão
-incorporadas abaixo, e a seção "Revisão" no fim diz o que mudou.
+Two reviewers checked the first version against the code, one on the
+compiler side and the other on the wasmtime side, with experiments. Their
+corrections are incorporated below, and the "Review" section at the end says
+what changed.
 
-## O que existe hoje
+## What exists today
 
-- Numa trap, o erro do wasmtime traz um `WasmBacktrace`
-  (`err.downcast_ref::<WasmBacktrace>()`), com a `config()` do sgleam como
-  está. Cada quadro tem `func_index()`, que conta as funções importadas,
-  `func_name()`, um nome mutilado do name section, e `func_offset()`, que
-  conta do início do corpo depois do tamanho em LEB, incluindo as
-  declarações dos locais. Não há arquivo nem linha, pois o compilador não
-  gera DWARF.
-- O offset de um quadro que chamou é o do início da instrução `call`. O
-  quadro do topo de uma trap de pilha está no prólogo da função e não tem
-  offset (`None`). Em outras traps o offset do topo é impreciso.
-- O wasmtime guarda só os 20 quadros mais novos (`Config::
-  wasm_backtrace_max_frames`, que se pode mudar). A pilha toda é percorrida
-  de qualquer jeito, então mais quadros custam pouco.
-- Uma função que entrou por `return_call` não tem quadro. O inlining do
-  wasmtime está desligado por padrão, então nenhum quadro some. Se algum
-  dia o sgleam ligar o inlining, o mapa deixa de valer.
-- O compilador monta o módulo com o walrus. Cada instrução é um par
-  `(Instr, InstrLocId)`. Com `ModuleConfig::preserve_code_transform(true)`,
-  o walrus guarda o offset de cada instrução com `InstrLocId` não padrão
-  (`CodeTransform::instruction_map`) e o intervalo de cada função
-  (`function_ranges`), e chama `apply_code_transform` de cada custom
-  section antes de `data`.
-- `link::emit` emite o módulo do walrus e o reescreve com o `wasm_encoder`,
-  trocando os stubs de builtins-wasm pelos corpos delas. Os outros corpos
-  são copiados byte a byte, o índice de cada função não muda e as outras
-  custom sections são copiadas. O offset dentro do corpo sobrevive.
-- O JS mostra uma volta do ciclo que se repete até o fim da pilha, na menor
-  rotação, e depois `...` (`first_cycle` e `smallest_rotation` em
-  `lib/sgleam/sgleam_ffi.mjs`). São 1, 2 ou 3 quadros nos snapshots, e não
-  um número fixo. O `sgleam/run` do wasm hoje mostra um quadro só.
+- On a trap, the wasmtime error carries a `WasmBacktrace`
+  (`err.downcast_ref::<WasmBacktrace>()`), with sgleam's `config()` as it
+  is. Each frame has `func_index()`, which counts the imported functions,
+  `func_name()`, a mangled name from the name section, and `func_offset()`,
+  which counts from the start of the body after the LEB size, including the
+  local declarations. There is no file or line, because the compiler does not
+  generate DWARF.
+- The offset of a calling frame is that of the start of the `call`
+  instruction. The top frame of a stack trap is in the function prologue and
+  has no offset (`None`). In other traps the offset of the top is imprecise.
+- wasmtime keeps only the 20 newest frames (`Config::
+  wasm_backtrace_max_frames`, which can be changed). The whole stack is walked
+  anyway, so more frames cost little.
+- A function entered through `return_call` has no frame. wasmtime inlining
+  is off by default, so no frame disappears. If sgleam ever turns inlining
+  on, the map stops being valid.
+- The compiler builds the module with walrus. Each instruction is a pair
+  `(Instr, InstrLocId)`. With `ModuleConfig::preserve_code_transform(true)`,
+  walrus keeps the offset of each instruction with a non-default `InstrLocId`
+  (`CodeTransform::instruction_map`) and the range of each function
+  (`function_ranges`), and calls `apply_code_transform` of each custom
+  section before `data`.
+- `link::emit` emits the walrus module and rewrites it with `wasm_encoder`,
+  replacing the builtins-wasm stubs with their bodies. The other bodies
+  are copied byte by byte, the index of each function does not change and the
+  other custom sections are copied. The offset inside the body survives.
+- JS shows one turn of the cycle that repeats until the end of the stack, in
+  the smallest rotation, and then `...` (`first_cycle` and `smallest_rotation`
+  in `lib/sgleam/sgleam_ffi.mjs`). That is 1, 2 or 3 frames in the snapshots,
+  and not a fixed number. The wasm `sgleam/run` today shows a single frame.
 
-## Proposta
+## Proposal
 
-### No compilador
+### In the compiler
 
-1. Uma opção nova em `[webassembly]`, `call_lines = true`, desligada por
-   padrão. O sgleam a liga. Sem ela nada muda. Com `opt_level` ligado, o
-   compilador recusa a opção, pois o `wasm-opt` renumera as funções e move
-   o código.
-2. O walrus é criado com `Module::with_config`, com
-   `preserve_code_transform` ligado quando a opção está ligada.
-3. Dentro de uma função do programa ou da stdlib (não do runtime, conferido
-   por `current_module_name` contra `self.runtime`), todo `call`,
-   `call_ref` e `call_indirect` recebe um `InstrLocId` com um número
-   sequencial único no `Generator`. Isso inclui as chamadas a funções do
-   runtime, como hash, igualdade e `<>`, pois a pilha pode acabar dentro
-   delas, e o quadro de quem chamou precisa da linha. Um `return_call` não
-   recebe número, pois não deixa quadro.
-4. O número aponta para uma entrada de uma tabela de chamadas: a linha da
-   expressão que gerou a chamada. Para isso, `expression_call` e
-   `function_literal_call` recebem a posição da `TypedExpr::Call`, e a
-   linha sai de `source_location`. Uma chamada que não vem de uma
-   `TypedExpr::Call` (um operador, por exemplo) usa a posição da expressão
-   que o compilador está gerando.
-5. `Instructions` ganha `call_at` e `call_ref_at`, que empurram a
-   instrução e depois trocam o `InstrLocId` dela
+1. A new option in `[webassembly]`, `call_lines = true`, off by default.
+   sgleam turns it on. Without it nothing changes. With `opt_level` on, the
+   compiler rejects the option, because `wasm-opt` renumbers the functions and
+   moves the code.
+2. The walrus module is created with `Module::with_config`, with
+   `preserve_code_transform` on when the option is on.
+3. Inside a function of the program or of the stdlib (not of the runtime,
+   checked by `current_module_name` against `self.runtime`), every `call`,
+   `call_ref` and `call_indirect` gets an `InstrLocId` with a unique
+   sequential number in the `Generator`. This includes the calls to runtime
+   functions, such as hash, equality and `<>`, because the stack can run out
+   inside them, and the caller's frame needs the line. A `return_call` does
+   not get a number, because it leaves no frame.
+4. The number points to an entry of a call table: the line of the
+   expression that generated the call. For that, `expression_call` and
+   `function_literal_call` receive the position of the `TypedExpr::Call`, and
+   the line comes from `source_location`. A call that does not come from a
+   `TypedExpr::Call` (an operator, for example) uses the position of the
+   expression the compiler is generating.
+5. `Instructions` gets `call_at` and `call_ref_at`, which push the
+   instruction and then replace its `InstrLocId`
    (`instrs_mut().last_mut()`).
-6. Uma tabela de funções, por `FunctionId`, guarda o nome que o usuário vê
-   (o nome Gleam, ou `<anonymous>` para uma função anônima, como no JS) e o
-   módulo. Ela é preenchida onde cada cópia é gerada, pois uma
-   especialização, uma cópia `@direct` e uma instância genérica são
-   funções diferentes no wasm.
-7. Uma custom section `gleam.lines`, registrada como a `IndexesSection` de
-   `link.rs`. No `apply_code_transform` ela guarda o `instruction_map` e
-   os `function_ranges`. No `data` ela percorre o que o walrus emitiu, e
-   não as tabelas do `Generator`, pois o `gc` do linker remove funções, e
-   `get_func_index` de uma função removida dá panic. Para cada chamada:
-   - acha a função pelo intervalo (os `function_ranges` estão em ordem de
-     `FunctionId`, não de offset);
-   - calcula o início do corpo como `range.start + leb_len`, pois o
-     intervalo começa no tamanho em LEB; `leb_len` é o `n` em que
+6. A function table, by `FunctionId`, stores the name the user sees
+   (the Gleam name, or `<anonymous>` for an anonymous function, as in JS) and
+   the module. It is filled where each copy is generated, because a
+   specialization, a `@direct` copy and a generic instance are different
+   functions in wasm.
+7. A custom section `gleam.lines`, registered like the `IndexesSection` of
+   `link.rs`. In `apply_code_transform` it stores the `instruction_map` and
+   the `function_ranges`. In `data` it walks what walrus emitted, and
+   not the `Generator` tables, because the linker's `gc` removes functions,
+   and `get_func_index` of a removed function panics. For each call:
+   - find the function by its range (the `function_ranges` are in
+     `FunctionId` order, not offset order);
+   - compute the start of the body as `range.start + leb_len`, because the
+     range starts at the LEB size; `leb_len` is the `n` for which
      `uleb_size(range.end - range.start - n) == n`;
-   - escreve `(índice da função, offset no corpo, linha)`.
-   E para cada função com entrada: `(índice, nome, módulo)`. Strings numa
-   tabela, números em LEB128.
+   - write `(function index, offset in the body, line)`.
+   And for each function with an entry: `(index, name, module)`. Strings in a
+   table, numbers in LEB128.
 
-### No sgleam
+### In sgleam
 
-8. `failure` em `engine/src/wasmtime.rs` recebe também o `program`. Só numa
-   `Trap::StackOverflow` ele procura `gleam.lines`, com o `wasmparser`, que
-   já está no grafo de dependências e entra no `engine/Cargo.toml` sem
-   crate nova. Uma execução normal não paga nada.
-9. A `config()` sobe `wasm_backtrace_max_frames` para 100, pois achar um
-   ciclo de período p pede 2p quadros.
-10. Para cada quadro: um quadro sem offset é pulado, pois o topo de uma
-    trap de pilha não tem offset e o de outras traps é impreciso. Um quadro
-    de uma função sem entrada (runtime, adaptadores de closures) é pulado.
-    Os outros viram `at nome (arquivo:linha)`, com o arquivo que o usuário
-    deu, como o `echo` faz, a partir do módulo.
-11. `first_cycle` e `smallest_rotation` são portadas para Rust, e o host
-    escreve a volta do ciclo e depois `...`, como o JS.
-12. Um snapshot novo com a recursão de muitos argumentos, que chega à trap
-    antes do contador, e que deve ficar igual ao do JS.
+8. `failure` in `engine/src/wasmtime.rs` also receives the `program`. Only on a
+   `Trap::StackOverflow` does it look for `gleam.lines`, with `wasmparser`,
+   which is already in the dependency graph and goes into `engine/Cargo.toml`
+   without a new crate. A normal run pays nothing.
+9. `config()` raises `wasm_backtrace_max_frames` to 100, because finding a
+   cycle of period p needs 2p frames.
+10. For each frame: a frame without an offset is skipped, because the top of
+    a stack trap has no offset and the top of other traps is imprecise. A
+    frame of a function without an entry (runtime, closure adapters) is
+    skipped. The others become `at name (file:line)`, with the file the user
+    gave, as `echo` does, derived from the module.
+11. `first_cycle` and `smallest_rotation` are ported to Rust, and the host
+    writes the turn of the cycle and then `...`, as JS does.
+12. A new snapshot with the many-argument recursion, which reaches the trap
+    before the counter, and which should come out the same as the JS one.
 
-### Depois (B)
+### Later (B)
 
-O mesmo mapa serve à pilha de uma falha do contador, se o host capturar o
-`WasmBacktrace` no `_panic`, por um import chamado antes de lançar a
-exceção. Então os snapshots `run_wasm` de stackoverflow passam a ser iguais
-aos do JS. Essa decisão fica fora desta proposta. No navegador, o host JS
-leria `new Error().stack`, que dá offsets no módulo, e somaria o início do
-corpo de cada função, que ele acha lendo a code section.
+The same map serves the stack of a counter failure, if the host captures the
+`WasmBacktrace` in `_panic`, through an import called before throwing the
+exception. Then the stackoverflow `run_wasm` snapshots become the same as
+the JS ones. That decision is outside this proposal. In the browser, the JS
+host would read `new Error().stack`, which gives offsets in the module, and
+add the start of the body of each function, which it finds by reading the
+code section.
 
-## Custos
+## Costs
 
-- Nenhuma instrução a mais quando o programa roda.
-- O módulo fica maior pela section, uns 4 a 6 bytes por chamada. É preciso
-  medir num programa com a stdlib.
-- A compilação faz o walrus montar o `instruction_map`, com uma entrada por
-  chamada marcada.
+- No extra instruction when the program runs.
+- The module grows by the section, about 4 to 6 bytes per call. This needs
+  to be measured on a program with the stdlib.
+- Compilation makes walrus build the `instruction_map`, with one entry per
+  marked call.
 
-## Revisão
+## Review
 
-O revisor do compilador confirmou que o walrus chama
-`apply_code_transform` antes de `data`, que os passes depois da geração
-(`liveness.rs`, o `gc` do linker) mantêm o `InstrLocId` de cada `call`, e
-que `link.rs` preserva o offset no corpo e o índice das funções. Ele
-corrigiu o cálculo do início do corpo, o `data` que daria panic depois do
-`gc`, a chamada que faltava em `function_literal_call`, a tabela de funções
-por cópia e o conflito com o `wasm-opt`. Pediu também que a section guarde o
-módulo, e não o arquivo.
+The compiler reviewer confirmed that walrus calls
+`apply_code_transform` before `data`, that the passes after generation
+(`liveness.rs`, the linker's `gc`) keep the `InstrLocId` of each `call`, and
+that `link.rs` preserves the offset in the body and the function indices. The
+reviewer corrected the computation of the start of the body, the `data` that would
+panic after `gc`, the missing call in `function_literal_call`, the function
+table per copy and the conflict with `wasm-opt`. The reviewer also asked that the
+section store the module, and not the file.
 
-O revisor do wasmtime confirmou com um experimento que `func_offset()` e o
-offset do walrus contam do mesmo ponto, que `func_index()` conta as
-importadas e que o offset de quem chamou é o da instrução `call`. Ele
-corrigiu o formato da saída, que é o ciclo do JS e não dois quadros fixos,
-o tratamento do quadro do topo, o limite de 20 quadros, a leitura da
-section só na trap, e a regra que deixava sem número as chamadas ao
-runtime. O sgleam usa o wasmtime 48.0.8, e o código do backtrace é igual ao
-do 49.
+The wasmtime reviewer confirmed with an experiment that `func_offset()` and
+the walrus offset count from the same point, that `func_index()` counts the
+imported functions and that the caller's offset is that of the `call`
+instruction. The reviewer corrected the output format, which is the JS cycle and not
+two fixed frames, the handling of the top frame, the limit of 20 frames, the
+reading of the section only on a trap, and the rule that left the calls to
+the runtime without a number. sgleam uses wasmtime 48.0.8, and the backtrace
+code is the same as in 49.
