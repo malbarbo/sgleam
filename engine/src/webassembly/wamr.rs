@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicPtr, Ordering};
 use wasmparser::{CompositeInnerType, Parser, Payload, RefType, SubType, TypeRef, ValType};
 
 use super::wasi::{self, EFAULT, SGLEAM, WASI, Wasi, errno, memory_functions};
-use super::{MAX_FRAMES, Stop, Ticker, WASM_TRY, stack_overflow, stopped, unknown_import};
+use super::{Ending, MAX_FRAMES, Ticker, WASM_TRY, stack_overflow, unknown_import};
 use crate::error::SgleamError;
 use crate::host::check_interrupt;
 use calls::Calls;
@@ -171,8 +171,8 @@ fn with_state<T>(f: impl FnOnce(&mut State) -> T) -> T {
     STATE.with_borrow_mut(|state| f(state.as_mut().expect("a program that runs")))
 }
 
-/// Runs `program`, and returns the code that it exits with.
-pub(super) fn run(program: &[u8], wasi: Wasi) -> Result<i32, SgleamError> {
+/// Runs `program`, and returns how it ended, with `wasi` back.
+pub(super) fn run(program: &[u8], wasi: Wasi) -> Result<(Ending, Wasi), SgleamError> {
     init()?;
     check_imports(program)?;
     let bytes = program.to_vec();
@@ -183,21 +183,21 @@ pub(super) fn run(program: &[u8], wasi: Wasi) -> Result<i32, SgleamError> {
         calls: LazyCell::new(Box::new(move || Calls::of(&bytes))),
     }));
     let result = call_start(program);
-    let mut state = STATE.take().expect("the state of this call");
+    let state = STATE.take().expect("the state of this call");
     // An exception of the program can take the place of the one of an exit or
     // of an interrupt, and a call that an interrupt ended can return as if it
     // had not failed. So the result counts only without the two.
-    let stop = if let Some(code) = state.exit {
-        Stop::Exit(code)
+    let ending = if let Some(code) = state.exit {
+        Ending::Exit(code)
     } else if check_interrupt() {
-        Stop::Interrupted
+        Ending::Interrupted
     } else {
         match result? {
-            None => return Ok(0),
-            Some(exception) => stop(&exception, || state.frames()),
+            None => Ending::Exit(0),
+            Some(exception) => ending(&exception, || state.frames()),
         }
     };
-    stopped(stop, &mut state.wasi)
+    Ok((ending, state.wasi))
 }
 
 /// A function that a program can import.
@@ -508,20 +508,20 @@ fn is_stack_overflow(exception: &str) -> bool {
     exception.ends_with("stack overflow")
 }
 
-/// What `exception` says of the program, which had the calls of `frames` on
-/// the stack. WAMR has only the text of an exception.
-fn stop(exception: &str, frames: impl FnOnce() -> Vec<String>) -> Stop {
+/// How the program that `exception` stopped ended, with the calls of `frames`
+/// on the stack. WAMR has only the text of an exception.
+fn ending(exception: &str, frames: impl FnOnce() -> Vec<String>) -> Ending {
     if is_stack_overflow(exception) {
-        return Stop::StackOverflow(frames());
+        return Ending::StackOverflow(frames());
     }
     // Such as "create struct object failed".
     if exception.starts_with("create ") && exception.ends_with(" failed") {
-        return Stop::OutOfMemory;
+        return Ending::OutOfMemory;
     }
     match exception {
-        "out of memory" | "allocate memory failed" => Stop::OutOfMemory,
-        "uncaught wasm exception" => Stop::Exception,
-        trap => Stop::Trap(trap.into()),
+        "out of memory" | "allocate memory failed" => Ending::OutOfMemory,
+        "uncaught wasm exception" => Ending::UncaughtException,
+        trap => Ending::Trap(trap.into()),
     }
 }
 
@@ -631,7 +631,7 @@ extern "C" fn wasm_try(exec_env: *mut ExecEnv, f: *mut c_void, x: *mut c_void) -
 
 #[cfg(test)]
 mod tests {
-    use super::{Stop, stop};
+    use super::{Ending, ending};
 
     #[test]
     fn a_failure_to_allocate_is_out_of_memory() {
@@ -644,8 +644,11 @@ mod tests {
             "create struct object failed",
             "out of memory",
         ] {
-            let stop = stop(exception, Vec::new);
-            assert!(matches!(stop, Stop::OutOfMemory), "{exception}: {stop:?}");
+            let ending = ending(exception, Vec::new);
+            assert!(
+                matches!(ending, Ending::OutOfMemory),
+                "{exception}: {ending:?}"
+            );
         }
     }
 }

@@ -10,7 +10,7 @@ use wasmtime::{
 };
 
 use super::wasi::{self, EFAULT, SGLEAM, WASI, Wasi, errno, memory_functions};
-use super::{MAX_FRAMES, Stop, Ticker, WASM_TRY, frame, stack_overflow, stopped, unknown_import};
+use super::{Ending, MAX_FRAMES, Ticker, WASM_TRY, frame, stack_overflow, unknown_import};
 use crate::error::SgleamError;
 use crate::host::check_interrupt;
 
@@ -36,12 +36,12 @@ impl std::fmt::Display for Exit {
 
 impl std::error::Error for Exit {}
 
-/// Runs `program`, and returns the code that it exits with.
-pub(super) fn run(program: &[u8], wasi: Wasi) -> Result<i32, SgleamError> {
+/// Runs `program`, and returns how it ended, with `wasi` back.
+pub(super) fn run(program: &[u8], wasi: Wasi) -> Result<(Ending, Wasi), SgleamError> {
     stacker::grow(MAX_WASM_STACK + HOST_STACK, || run_here(program, wasi))
 }
 
-fn run_here(program: &[u8], wasi: Wasi) -> Result<i32, SgleamError> {
+fn run_here(program: &[u8], wasi: Wasi) -> Result<(Ending, Wasi), SgleamError> {
     let engine = Engine::new(&config()).map_err(other)?;
     let _ticker = Ticker::start({
         let engine = engine.clone();
@@ -71,10 +71,11 @@ fn run_here(program: &[u8], wasi: Wasi) -> Result<i32, SgleamError> {
         .instantiate(&mut store)
         .and_then(|instance| instance.get_typed_func::<(), ()>(&mut store, "_start"))
         .and_then(|start| start.call(&mut store, ()));
-    match result {
-        Ok(()) => Ok(0),
-        Err(err) => stopped(stop(err, program)?, store.data_mut()),
-    }
+    let ending = match result {
+        Ok(()) => Ending::Exit(0),
+        Err(err) => ending(err, program)?,
+    };
+    Ok((ending, store.into_data()))
 }
 
 fn config() -> Config {
@@ -97,21 +98,21 @@ fn other(err: wasmtime::Error) -> SgleamError {
     SgleamError::Other(err.into())
 }
 
-/// What `err` says of the program that it stopped.
-fn stop(err: wasmtime::Error, program: &[u8]) -> Result<Stop, SgleamError> {
+/// How the program that `err` stopped ended.
+fn ending(err: wasmtime::Error, program: &[u8]) -> Result<Ending, SgleamError> {
     Ok(if let Some(Exit(code)) = err.downcast_ref::<Exit>() {
-        Stop::Exit(*code)
+        Ending::Exit(*code)
     } else if let Some(trap) = err.downcast_ref::<Trap>() {
         match trap {
-            Trap::Interrupt => Stop::Interrupted,
-            Trap::StackOverflow => Stop::StackOverflow(frames(&err, Lines::of(program).as_ref())),
-            Trap::AllocationTooLarge => Stop::OutOfMemory,
-            trap => Stop::Trap(trap.to_string()),
+            Trap::Interrupt => Ending::Interrupted,
+            Trap::StackOverflow => Ending::StackOverflow(frames(&err, Lines::of(program).as_ref())),
+            Trap::AllocationTooLarge => Ending::OutOfMemory,
+            trap => Ending::Trap(trap.to_string()),
         }
     } else if err.is::<GcHeapOutOfMemory<()>>() {
-        Stop::OutOfMemory
+        Ending::OutOfMemory
     } else if err.is::<ThrownException>() {
-        Stop::Exception
+        Ending::UncaughtException
     } else {
         return Err(other(err));
     })

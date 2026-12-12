@@ -55,17 +55,16 @@ impl Io {
     }
 }
 
-/// What ended a program that did not return from `_start`.
+/// How a program ended.
 #[derive(Debug)]
-enum Stop {
-    /// `proc_exit`, with its code.
+enum Ending {
+    /// `proc_exit` with its code, or a return from `_start`, which is 0.
     Exit(i32),
     Interrupted,
     /// The calls on the stack, the last one first, each as [`frame`] gives it.
     StackOverflow(Vec<String>),
     OutOfMemory,
-    /// An exception that no one caught.
-    Exception,
+    UncaughtException,
     Trap(String),
 }
 
@@ -80,23 +79,18 @@ pub fn run(program: &[u8], args: &[String]) -> Result<i32, SgleamError> {
 /// `UserProgramFailed`.
 pub fn run_with(program: &[u8], args: &[String], io: Io) -> Result<i32, SgleamError> {
     host::init()?;
-    engine::run(program, Wasi::new(args, io))
-}
-
-/// What a program that stopped ends with. A trap or an exception that no one
-/// caught says so on the stdout of `wasi`.
-fn stopped(stop: Stop, wasi: &mut Wasi) -> Result<i32, SgleamError> {
-    let message = match stop {
-        Stop::Exit(code) => return Ok(if (0..=255).contains(&code) { code } else { 1 }),
-        Stop::Interrupted => return Err(SgleamError::Interrupted),
-        Stop::StackOverflow(frames) => stack_overflow(&frames),
-        Stop::OutOfMemory => "Out of memory".into(),
-        Stop::Exception => "Uncaught WebAssembly exception".into(),
-        Stop::Trap(trap) => format!("WebAssembly trap: {trap}"),
+    let (ending, mut wasi) = engine::run(program, Wasi::new(args, io))?;
+    let failure = match ending {
+        Ending::Exit(code) => return Ok(if (0..=255).contains(&code) { code } else { 1 }),
+        Ending::Interrupted => return Err(SgleamError::Interrupted),
+        Ending::StackOverflow(frames) => stack_overflow(&frames),
+        Ending::OutOfMemory => "Out of memory".into(),
+        Ending::UncaughtException => "Uncaught WebAssembly exception".into(),
+        Ending::Trap(trap) => format!("WebAssembly trap: {trap}"),
     };
     // No one may be reading the stdout, and then an interrupt ends the wait.
     let _ticker = Ticker::start(|| ());
-    wasi.print(&message);
+    wasi.print(&failure);
     Err(SgleamError::UserProgramFailed)
 }
 
