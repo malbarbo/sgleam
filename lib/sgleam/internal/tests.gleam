@@ -42,10 +42,6 @@ pub fn run_assert(
     Ok(running) if running == here ->
       case failure.isolate(assertion) {
         Ok(Nil) -> count(successes)
-        Error(failure) if failure.kind == failure.StackOverflow -> {
-          print_stack_overflow()
-          count(errors)
-        }
         Error(failure) ->
           // The `assert` of a function that the expression calls is also an
           // `Assert`, but the test did not compare anything.
@@ -57,10 +53,7 @@ pub fn run_assert(
               print("Failure", failure, running)
               count(failures)
             }
-            False -> {
-              print("Error", failure, running)
-              count(errors)
-            }
+            False -> report_error(failure, running)
           }
       }
     _ -> assertion()
@@ -88,14 +81,7 @@ pub fn run(tests: List(#(String, String, fn() -> Nil))) -> Bool {
         )
         case failure.isolate(test_) {
           Ok(Nil) -> Nil
-          Error(failure) if failure.kind == failure.StackOverflow -> {
-            print_stack_overflow()
-            count(errors)
-          }
-          Error(failure) -> {
-            print("Error", failure, #(file, function))
-            count(errors)
-          }
+          Error(failure) -> report_error(failure, #(file, function))
         }
       })
       global.set(running, dynamic.nil())
@@ -136,6 +122,15 @@ fn counted(key: String) -> Int {
     decode.run(value, decode.int) |> result.replace_error(Nil)
   })
   |> result.unwrap(0)
+}
+
+/// Prints and counts an error in the test of `running`.
+fn report_error(failure: Failure, running: #(String, String)) -> Nil {
+  case failure.kind {
+    failure.StackOverflow -> print_stack_overflow()
+    _ -> print("Error", failure, running)
+  }
+  count(errors)
 }
 
 /// Prints the calls of a stack overflow, which has no location of its own.
