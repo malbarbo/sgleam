@@ -840,7 +840,11 @@ no effect on wasm.
    - `main_erlang` mentions the target;
    - the big `Int`, which in JS is `BigInt` and in wasm is a failure (C9).
 5. **C5**, measuring the snapshots.
-6. **[host], C3, images and worlds**, after Q1 and Q2.
+6. **[host], C3, images and worlds**, after Q1 and Q2. What `smain` returns
+   has to show as in the REPL: an image appears in the terminal, and a world
+   or an animation runs. Until then `sgleam wasm` prints `Image` for an
+   image, and refuses a world or an animation (`smain_launcher` in
+   `engine/src/run.rs`).
 
 ## Questions
 

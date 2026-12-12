@@ -79,7 +79,7 @@ pub fn build_webassembly(paths: &[Utf8PathBuf], args: &[String]) -> Result<Vec<u
     let program = webassembly_program(&build, paths)?;
     Ok(match entry_point(program, Target::WebAssembly, args)? {
         MainFunction::Smain { kind } => {
-            let launcher = smain_launcher(program.module, smain_argument(kind));
+            let launcher = smain_launcher(program, smain_argument(kind))?;
             build.launcher_program(&launcher)?
         }
         _ => build.program(program.module)?,
@@ -180,26 +180,40 @@ fn smain_argument(kind: &str) -> &'static str {
     }
 }
 
-/// The source of the launcher for `module`, which passes `argument` to
+/// The source of the launcher for `program`, which passes `argument` to its
 /// `smain`. It prints the result of `smain` as `try_main` does, with the
-/// printer that the type of the result picks.
-fn smain_launcher(module: &Module, argument: &str) -> String {
+/// printer that the type of the result picks. A world or an animation, which
+/// it can not run, is an error.
+fn smain_launcher(program: Program, argument: &str) -> Result<String, SgleamError> {
+    let module = program.module;
     let smain = get_function(module, SMAIN).expect("a module with smain");
     let call = format!("program.smain({argument})");
-    let show = if smain.return_type.same_as(&type_::string()) {
-        format!("wasi.println({call})")
-    } else if smain.return_type.same_as(&type_::nil()) {
-        call
-    } else {
-        format!("wasi.println(string.inspect({call}))")
+    let type_name = smain.return_type.named_type_name();
+    let type_name = type_name
+        .as_ref()
+        .map(|(module, name)| (module.as_str(), name.as_str()));
+    let show = match type_name {
+        Some(("gleam", "String")) => format!("wasi.println({call})"),
+        Some(("gleam", "Nil")) => call,
+        // As the repl does when it has nowhere to show an image.
+        Some(("sgleam/image", "Image")) => {
+            format!("let _ = {call}\n  wasi.println(\"Image\")")
+        }
+        Some(("sgleam/world" | "sgleam/mworld", name @ ("World" | "Animation" | "MultiWorld"))) => {
+            return Err(SgleamError::ResultNotSupported {
+                path: program.path.into(),
+                type_name: name.into(),
+            });
+        }
+        _ => format!("wasi.println(string.inspect({call}))"),
     };
     // The alias keeps a module of the user's named `string` or `env` apart from
     // the modules of the launcher.
-    format!(
+    Ok(format!(
         "import gleam/string\nimport sgleam/env\nimport sgleam/wasi\n\
          import {} as program\n\npub fn main() {{\n  {show}\n}}\n",
         module.name
-    )
+    ))
 }
 
 /// The error of a `function` of `program` that does not support `target`.

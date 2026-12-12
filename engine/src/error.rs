@@ -57,6 +57,14 @@ pub enum SgleamError {
     #[error("examples take arguments")]
     ExamplesWithArguments { path: Utf8PathBuf, name: EcoString },
 
+    /// An `smain` that returns a world or an animation, of `type_name`, which
+    /// the WebAssembly target does not run.
+    #[error("the result of smain is not supported")]
+    ResultNotSupported {
+        path: Utf8PathBuf,
+        type_name: EcoString,
+    },
+
     /// Command-line arguments for an entry point that can not receive them.
     /// Only `smain(env: Env)` receives them.
     #[error("the entry point does not take arguments")]
@@ -225,6 +233,16 @@ pub fn show_error(err: &SgleamError) {
             }
             .write(&mut buffer)
         }
+
+        SgleamError::ResultNotSupported { path, type_name } => error_diagnostic(
+            "Target not supported",
+            format!(
+                "`smain` of `{path}` returns a value of type `{type_name}`, which the \
+                 WebAssembly target can not run."
+            ),
+            "Run it with `sgleam run`.".into(),
+        )
+        .write(&mut buffer),
 
         SgleamError::ExamplesWithArguments { path, name } => error_diagnostic(
             "Examples take arguments",

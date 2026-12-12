@@ -4186,6 +4186,41 @@ fn wasm_test_example_of_another_target() {
     assert!(err.contains("Run it with `sgleam test`."), "{err}");
 }
 
+// The repl writes `Image` when it has nowhere to show one, and the
+// WebAssembly target never has.
+#[test]
+fn wasm_smain_of_an_image_prints_what_the_repl_prints() {
+    let source = "import sgleam/image\n\npub fn smain() {\n  image.empty\n}\n";
+    let out = out_in_dir(&[("app.gleam", source)], &["wasm", "app.gleam"], None);
+    assert_eq!(out, "Image\n");
+}
+
+#[test]
+fn wasm_refuses_an_smain_of_a_world() {
+    for (name, result) in [
+        ("World", "world.create(0, fn(_) { image.empty })"),
+        ("Animation", "world.animation(fn(_) { image.empty })"),
+        (
+            "MultiWorld",
+            "mworld.create(0, 1, 2, fn(_, _) { image.empty })",
+        ),
+    ] {
+        let source = format!(
+            "import sgleam/image\nimport sgleam/mworld\nimport sgleam/world\n\n\
+             pub fn smain() {{\n  {result}\n}}\n\n\
+             pub fn other() {{\n  #(world.create, mworld.create)\n}}\n"
+        );
+        let err = wasm_error(&[("app.gleam", &source)]);
+        assert!(
+            err.contains(&format!(
+                "`smain` of `app.gleam` returns a value of type `{name}`"
+            )),
+            "{err}"
+        );
+        assert!(err.contains("Run it with `sgleam run`."), "{err}");
+    }
+}
+
 #[test]
 fn wasm_test_suggests_assert_for_check() {
     let output = run_in_dir(
