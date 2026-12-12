@@ -2,13 +2,14 @@ use std::io::{IsTerminal as _, Write as _};
 
 use camino::Utf8PathBuf;
 use ecow::EcoString;
-use gleam_core::build::Origin;
+use gleam_core::build::{Origin, Target};
 use gleam_core::diagnostic::{Diagnostic, Level};
 use termcolor::{BufferWriter, ColorChoice};
 use thiserror::Error;
 
 use crate::gleam::relocate_to_user_paths;
 use crate::run::SMAIN_SIGNATURES;
+use crate::target_support::QualifiedName;
 
 #[derive(Debug, Error)]
 pub enum SgleamError {
@@ -40,10 +41,17 @@ pub enum SgleamError {
     #[error("smain function is private")]
     PrivateSmain { module: EcoString },
 
-    /// An `_examples` function that calls a function that the WebAssembly
-    /// target does not have.
-    #[error("examples do not support the target")]
-    ExamplesNotSupported { path: Utf8PathBuf, name: EcoString },
+    /// A function to run that uses `missing`, which `target` does not have,
+    /// or that is `missing` itself. `command` is the one that runs it on the
+    /// JavaScript target, when that target has every function.
+    #[error("target not supported")]
+    TargetNotSupported {
+        path: Utf8PathBuf,
+        function: QualifiedName,
+        missing: QualifiedName,
+        target: Target,
+        command: Option<&'static str>,
+    },
 
     /// An `_examples` function that takes arguments, which nothing gives to it.
     #[error("examples take arguments")]
@@ -182,15 +190,41 @@ pub fn show_error(err: &SgleamError) {
         )
         .write(&mut buffer),
 
-        SgleamError::ExamplesNotSupported { path, name } => error_diagnostic(
-            "Target not supported",
-            format!(
-                "`{name}` of `{path}` calls a function that the WebAssembly target does not \
-                 have, so the examples can not be run."
-            ),
-            "Run the examples with `sgleam test`.".into(),
-        )
-        .write(&mut buffer),
+        SgleamError::TargetNotSupported {
+            path,
+            function,
+            missing,
+            target,
+            command,
+        } => {
+            let target = target.as_presentable_str();
+            let name = &function.name;
+            let text = if missing == function {
+                format!("`{name}` of `{path}` has no code for the {target} target.")
+            } else {
+                format!(
+                    "`{name}` of `{path}` uses `{}.{}`, which the {target} target does not have.",
+                    missing.module, missing.name
+                )
+            };
+            // An `assert` does not compare the pixels of images.
+            let has_assert = missing.module == "sgleam/check" && missing.name != "same";
+            let hint = command.map(|command| {
+                if has_assert {
+                    format!("Use `assert`, or run it with `{command}`.")
+                } else {
+                    format!("Run it with `{command}`.")
+                }
+            });
+            Diagnostic {
+                title: "Target not supported".into(),
+                text,
+                hint,
+                level: Level::Error,
+                location: None,
+            }
+            .write(&mut buffer)
+        }
 
         SgleamError::ExamplesWithArguments { path, name } => error_diagnostic(
             "Examples take arguments",

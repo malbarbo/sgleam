@@ -224,7 +224,12 @@ pub unsafe extern "C" fn run(
         .map_err(error::SgleamError::Gleam)
         .and_then(|modules| {
             let module = get_module(&modules, USER).expect("the module of the page");
-            engine::run::run_module(&project, module, USER_FILE.into(), HostOptions, vec![])
+            let program = engine::run::Program {
+                modules: &modules,
+                module,
+                path: USER_FILE.into(),
+            };
+            engine::run::run_module(&project, program, HostOptions, vec![])
         });
     match result {
         Ok(()) => 0,

@@ -5,5 +5,4 @@ STDOUT
 STDERR
 error: Target not supported
 
-`main_erlang` has a main function, but it does not support the WebAssembly
-target, so it cannot be run.
+`main` of `main_erlang.gleam` has no code for the WebAssembly target.

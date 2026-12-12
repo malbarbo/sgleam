@@ -471,7 +471,7 @@ const RESERVED: [&str; 2] = ["gleam", "sgleam"];
 /// Returns `true` if sgleam brings the module itself — the prelude, the
 /// standard library, the sgleam library — and `false` if a file has to supply
 /// it.
-fn is_builtin_module(module: &str) -> bool {
+pub(crate) fn is_builtin_module(module: &str) -> bool {
     let (head, _) = module.split_once('/').unwrap_or((module, ""));
     RESERVED.contains(&head)
 }
@@ -541,6 +541,10 @@ impl Built {
         get_module(&self.modules, name)
     }
 
+    pub fn modules(&self) -> &[Module] {
+        &self.modules
+    }
+
     /// Each module with the path in `paths` that it came from. `paths` are
     /// the paths of the build, in its order.
     pub fn with_paths<'a>(&'a self, paths: &'a [Utf8PathBuf]) -> Vec<(&'a Utf8Path, &'a Module)> {
@@ -603,6 +607,11 @@ impl WebAssemblyBuild {
             interfaces,
             built: Built { modules, names },
         })
+    }
+
+    /// Every module of the build, as `built` keeps them.
+    pub fn modules(&self) -> &[Module] {
+        self.built.modules()
     }
 
     /// The module that the path at `index` became.

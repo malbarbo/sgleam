@@ -17,6 +17,7 @@ use crate::{
     },
     host::HostOptions,
     swriteln,
+    target_support::{QualifiedName, missing_function},
 };
 
 // Running a program is what picks a runtime. Nothing above this module names
@@ -36,22 +37,36 @@ pub fn run_main(
     let module = built.module(0).ok_or_else(|| SgleamError::NotAModule {
         path: program.clone(),
     })?;
-    run_module(&project, module, program, options, args)
+    let program = Program {
+        modules: built.modules(),
+        module,
+        path: program,
+    };
+    run_module(&project, program, options, args)
 }
 
-/// Runs the `main` or the `smain` of `module`, which `project` built. An
-/// error names the module by `path`.
+/// A module to run.
+#[derive(Clone, Copy)]
+pub struct Program<'a> {
+    /// The modules of the user that `module` can import, and `module` too.
+    /// The ones of the library can also be here.
+    pub modules: &'a [Module],
+    pub module: &'a Module,
+    /// The path that the user gave, which names the module in an error.
+    pub path: &'a Utf8Path,
+}
+
+/// Runs the `main` or the `smain` of `program`, which `project` built.
 pub fn run_module(
     project: &Project,
-    module: &Module,
-    path: &Utf8Path,
+    program: Program,
     options: HostOptions,
     args: Vec<String>,
 ) -> Result<(), SgleamError> {
-    let main = entry_point(module, path, Target::JavaScript, &args)?;
+    let main = entry_point(program, Target::JavaScript, &args)?;
     let engine = JsEngine::new(project.fs.clone(), options)?;
     engine.set_args(args)?;
-    engine.run_main(&module.name, main)?;
+    engine.run_main(&program.module.name, main)?;
 
     Ok(())
 }
@@ -61,35 +76,36 @@ pub fn run_module(
 /// takes them.
 pub fn build_webassembly(paths: &[Utf8PathBuf], args: &[String]) -> Result<Vec<u8>, SgleamError> {
     let mut build = WebAssemblyBuild::new(paths)?;
-    let (module, path) = webassembly_program(&build, paths)?;
-    Ok(
-        match entry_point(module, path, Target::WebAssembly, args)? {
-            MainFunction::Smain { kind } => {
-                let launcher = smain_launcher(module, smain_argument(kind));
-                build.launcher_program(&launcher)?
-            }
-            _ => build.program(module)?,
-        },
-    )
+    let program = webassembly_program(&build, paths)?;
+    Ok(match entry_point(program, Target::WebAssembly, args)? {
+        MainFunction::Smain { kind } => {
+            let launcher = smain_launcher(program.module, smain_argument(kind));
+            build.launcher_program(&launcher)?
+        }
+        _ => build.program(program.module)?,
+    })
 }
 
 /// The WebAssembly program that runs the `_examples` functions of the first
 /// of `paths`, as `run_test` runs them on JavaScript.
 pub fn build_webassembly_tests(paths: &[Utf8PathBuf]) -> Result<Vec<u8>, SgleamError> {
     let mut build = WebAssemblyBuild::new(paths)?;
-    let (module, path) = webassembly_program(&build, paths)?;
-    let launcher = tests_launcher(module, path)?;
+    let launcher = tests_launcher(webassembly_program(&build, paths)?)?;
     Ok(build.launcher_program(&launcher)?)
 }
 
-/// The module of the first of `paths`, the program, with its path.
+/// The program of the first of `paths`.
 fn webassembly_program<'a>(
     build: &'a WebAssemblyBuild,
     paths: &'a [Utf8PathBuf],
-) -> Result<(&'a Module, &'a Utf8Path), SgleamError> {
+) -> Result<Program<'a>, SgleamError> {
     let path = paths.first().expect("a path to build");
     match build.module(0) {
-        Some(module) => Ok((module, path)),
+        Some(module) => Ok(Program {
+            modules: build.modules(),
+            module,
+            path,
+        }),
         None => Err(SgleamError::NotAModule { path: path.clone() }),
     }
 }
@@ -120,19 +136,21 @@ pub fn examples<'a>(
     }
 }
 
-/// The source of the launcher that runs the `examples` of `module` with
-/// `check.run_tests`, and exits with 1 when one does not pass. An error names
-/// the module by `path`.
-fn tests_launcher(module: &Module, path: &Utf8Path) -> Result<String, SgleamError> {
+/// The source of the launcher that runs the `examples` of `program` with
+/// `check.run_tests`, and exits with 1 when one does not pass.
+fn tests_launcher(program: Program) -> Result<String, SgleamError> {
+    let module = program.module;
     let mut tests = String::new();
-    for (name, function) in examples(module, path)? {
+    for (name, function) in examples(module, program.path)? {
         // The launcher calls every one of them, so it would not support the
         // target either, and the program would have no `main` to run.
         if !function.implementations.supports(Target::WebAssembly) {
-            return Err(SgleamError::ExamplesNotSupported {
-                path: path.into(),
-                name: name.into(),
-            });
+            return Err(not_supported(
+                program,
+                function,
+                Target::WebAssembly,
+                "sgleam test",
+            ));
         }
         // A test gives back what its last check gave, which `run_tests` does
         // not take.
@@ -184,20 +202,46 @@ fn smain_launcher(module: &Module, argument: &str) -> String {
     )
 }
 
-/// The `main` or the `smain` of `module` on `target`, which receives `args`.
-/// An error names the module by `path`.
+/// The error of a `function` of `program` that does not support `target`.
+/// `command` runs the function on the JavaScript target.
+fn not_supported(
+    program: Program,
+    function: &TypedFunction,
+    target: Target,
+    command: &'static str,
+) -> SgleamError {
+    let Program {
+        modules,
+        module,
+        path,
+    } = program;
+    let on_javascript = function.implementations.supports(Target::JavaScript);
+    SgleamError::TargetNotSupported {
+        path: path.into(),
+        function: QualifiedName::of(module, function),
+        missing: missing_function(modules, module, function, target),
+        target,
+        command: on_javascript.then_some(command),
+    }
+}
+
+/// The `main` or the `smain` of `program` on `target`, which receives `args`.
 fn entry_point(
-    module: &Module,
-    path: &Utf8Path,
+    program: Program,
     target: Target,
     args: &[String],
 ) -> Result<MainFunction, SgleamError> {
-    let main = get_main(module, target).map_err(|err| match err {
+    let Program { module, path, .. } = program;
+    let main = get_main(program, target).map_err(|err| match err {
         SgleamError::Gleam(gleam_core::Error::ModuleDoesNotHaveMainFunction { module, .. }) => {
             SgleamError::NoMainFunction {
                 module,
                 path: path.into(),
             }
+        }
+        SgleamError::Gleam(gleam_core::Error::MainFunctionDoesNotSupportTarget { .. }) => {
+            let main = get_function(module, MainFunction::Main.name()).expect("a main function");
+            not_supported(program, main, target, "sgleam run")
         }
         err => err,
     })?;
@@ -391,12 +435,12 @@ pub const SMAIN_SIGNATURES: &[SmainSignature] = &[
     },
 ];
 
-fn get_main(module: &Module, target: Target) -> Result<MainFunction, SgleamError> {
-    let smain = match get_smain(module, target) {
+fn get_main(program: Program, target: Target) -> Result<MainFunction, SgleamError> {
+    let smain = match get_smain(program, target) {
         r @ Ok(_) | r @ Err(SgleamError::InvalidSMain { .. }) => return r,
         smain => smain,
     };
-    match module.ast.type_info.get_main_function(target) {
+    match program.module.ast.type_info.get_main_function(target) {
         Ok(_) => Ok(MainFunction::Main),
         // Without a `main` to run, the error says what is wrong with the
         // `smain`, when there is one.
@@ -405,8 +449,7 @@ fn get_main(module: &Module, target: Target) -> Result<MainFunction, SgleamError
             | gleam_core::Error::MainFunctionIsPrivate { .. },
         ) if matches!(
             smain,
-            Err(SgleamError::PrivateSmain { .. }
-                | SgleamError::Gleam(gleam_core::Error::MainFunctionDoesNotSupportTarget { .. }))
+            Err(SgleamError::PrivateSmain { .. } | SgleamError::TargetNotSupported { .. })
         ) =>
         {
             smain
@@ -415,7 +458,8 @@ fn get_main(module: &Module, target: Target) -> Result<MainFunction, SgleamError
     }
 }
 
-fn get_smain(module: &Module, target: Target) -> Result<MainFunction, SgleamError> {
+fn get_smain(program: Program, target: Target) -> Result<MainFunction, SgleamError> {
+    let module = program.module;
     let smain = get_function(module, SMAIN).ok_or_else(|| {
         gleam_core::Error::ModuleDoesNotHaveMainFunction {
             module: module.name.clone(),
@@ -430,11 +474,7 @@ fn get_smain(module: &Module, target: Target) -> Result<MainFunction, SgleamErro
     }
 
     if !smain.implementations.supports(target) {
-        return Err(gleam_core::Error::MainFunctionDoesNotSupportTarget {
-            module: module.name.clone(),
-            target,
-        }
-        .into());
+        return Err(not_supported(program, smain, target, "sgleam run"));
     }
 
     let types = smain

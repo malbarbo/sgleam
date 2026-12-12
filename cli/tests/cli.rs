@@ -4056,9 +4056,101 @@ fn wasm_smain_of_another_target() {
     );
     let err = String::from_utf8_lossy(&output.stderr);
     assert!(
-        err.contains("does not support the WebAssembly target"),
+        err.contains(
+            "`smain` of `js.gleam` uses `js.f`, which the WebAssembly target does not have."
+        ),
         "{err}"
     );
+    assert!(err.contains("Run it with `sgleam run`."), "{err}");
+}
+
+/// The stderr of `sgleam wasm` on `app.gleam`, which fails before it runs.
+fn wasm_error(files: &[(&str, &str)]) -> String {
+    let output = run_in_dir(files, &["wasm", "app.gleam"], None);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    String::from_utf8_lossy(&output.stderr).into_owned()
+}
+
+// The functions of the user on the way are not what is missing. `even` and
+// `odd` call each other before one of them calls the function that is.
+#[test]
+fn wasm_names_the_missing_function_of_another_module() {
+    let err = wasm_error(&[
+        (
+            "app.gleam",
+            indoc! {r#"
+                import wait
+
+                pub fn main() {
+                  wait.even(3)
+                }
+            "#},
+        ),
+        (
+            "wait.gleam",
+            indoc! {r#"
+                import sgleam/system
+
+                pub fn even(n: Int) -> Bool {
+                  n == 0 || odd(n - 1)
+                }
+
+                fn odd(n: Int) -> Bool {
+                  case n {
+                    0 -> False
+                    _ -> {
+                      let next = even(n - 1)
+                      system.sleep(1)
+                      next
+                    }
+                  }
+                }
+            "#},
+        ),
+    ]);
+    assert!(
+        err.contains("`main` of `app.gleam` uses `sgleam/system.sleep`, which the"),
+        "{err}"
+    );
+}
+
+#[test]
+fn wasm_names_the_missing_function_of_a_constant() {
+    let err = wasm_error(&[(
+        "app.gleam",
+        indoc! {r#"
+            import sgleam/system
+
+            const wait = system.sleep
+
+            pub fn smain() {
+              wait(1)
+            }
+        "#},
+    )]);
+    assert!(
+        err.contains("`smain` of `app.gleam` uses `sgleam/system.sleep`, which the"),
+        "{err}"
+    );
+}
+
+// `image.text` is what the user knows, and not the function inside it that
+// calls JavaScript.
+#[test]
+fn wasm_names_the_missing_function_of_the_library() {
+    let err = wasm_error(&[(
+        "app.gleam",
+        indoc! {r#"
+            import sgleam/image
+            import sgleam/stroke
+
+            pub fn smain() {
+              image.width(image.text("a", 10, stroke.red))
+            }
+        "#},
+    )]);
+    assert!(err.contains("uses `sgleam/image.text`, which"), "{err}");
 }
 
 // The program that runs the examples calls every one of them, so with an
@@ -4087,7 +4179,35 @@ fn wasm_test_example_of_another_target() {
     );
     assert_eq!(output.status.code(), Some(1));
     let err = String::from_utf8_lossy(&output.stderr);
-    assert!(err.contains("`b_examples` of `js.gleam`"), "{err}");
+    assert!(
+        err.contains("`b_examples` of `js.gleam` uses `js.f`, which"),
+        "{err}"
+    );
+    assert!(err.contains("Run it with `sgleam test`."), "{err}");
+}
+
+#[test]
+fn wasm_test_suggests_assert_for_check() {
+    let output = run_in_dir(
+        &[(
+            "eq.gleam",
+            indoc! {r#"
+                import sgleam/check
+
+                pub fn a_examples() {
+                  check.eq(1 + 1, 2)
+                }
+            "#},
+        )],
+        &["wasm-test", "eq.gleam"],
+        None,
+    );
+    let err = String::from_utf8_lossy(&output.stderr);
+    assert!(err.contains("uses `sgleam/check.eq`, which"), "{err}");
+    assert!(
+        err.contains("Hint: Use `assert`, or run it with `sgleam test`."),
+        "{err}"
+    );
 }
 
 // The engine can have a message of its own for a memory that is full, and it
