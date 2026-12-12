@@ -15,27 +15,13 @@ fn sgleam() -> assert_cmd::Command {
 
 /// The binary is run from the directory of the file it is given, and given only
 /// its name — so a path in a diagnostic is the one a user of that file sees,
-/// and says nothing of where these tests keep it. With `-d none` a world opens
-/// no display, and prints the word `Image` for each frame.
-fn output_of(command: &str, file: &str) -> (String, String) {
-    let (out, err, _) = run(&[command], file);
-    (out, err)
-}
-
-/// The stdout, the stderr and the exit code of sgleam with `args` on `file`.
-fn run(args: &[&str], file: &str) -> (String, String, Option<i32>) {
+/// and says nothing of where these tests keep it. Returns the stdout, the
+/// stderr and the exit code of sgleam with `args`, which spaces separate.
+fn run(args: &str, file: &str) -> (String, String, Option<i32>) {
     let (dir, name) = file.rsplit_once('/').expect("a file in a directory");
-    // The webassembly backend opens no display, so `wasm` and `wasm-test`
-    // take no `-d`.
-    let display: &[&str] = if args.first().is_some_and(|arg| arg.starts_with("wasm")) {
-        &[]
-    } else {
-        &["-d", "none"]
-    };
     let out = sgleam()
         .current_dir(format!("{}/{dir}", env!("CARGO_MANIFEST_DIR")))
-        .args(args)
-        .args(display)
+        .args(args.split(' '))
         .arg(name)
         .output()
         .expect("run sgleam");
@@ -56,18 +42,18 @@ fn bind(file: &str) -> impl Drop {
     settings.bind_to_scope()
 }
 
-fn check(snapshot: &str, command: &str, file: &str) {
+fn check(snapshot: &str, args: &str, file: &str) {
     let _guard = bind(file);
-    let (out, err) = output_of(command, file);
+    let (out, err, _) = run(args, file);
     assert_snapshot!(snapshot, format!("STDOUT\n{out}STDERR\n{err}"));
 }
 
 /// `test` prints what `test --no-coverage` prints, with the same exit code,
 /// and then the coverage section.
-fn check_test(snapshot: &str, command: &str, file: &str) {
+fn check_test(snapshot: &str, args: &str, file: &str) {
     let _guard = bind(file);
-    let (out, err, code) = run(&[command], file);
-    let (plain_out, plain_err, plain_code) = run(&[command, "--no-coverage"], file);
+    let (out, err, code) = run(args, file);
+    let (plain_out, plain_err, plain_code) = run(&format!("{args} --no-coverage"), file);
     assert_eq!(err, plain_err);
     assert_eq!(code, plain_code);
     assert!(
@@ -78,9 +64,9 @@ fn check_test(snapshot: &str, command: &str, file: &str) {
 }
 
 /// An image is the whole of what its file prints, and nothing around it.
-fn check_image(snapshot: &str, command: &str, file: &str) {
+fn check_image(snapshot: &str, args: &str, file: &str) {
     let _guard = bind(file);
-    let (out, _) = output_of(command, file);
+    let (out, _, _) = run(args, file);
     assert_snapshot!(snapshot, out);
 }
 

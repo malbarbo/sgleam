@@ -14,19 +14,22 @@ fn main() {
     // styles do without one.
     let wasm_checks: fn(&Path) -> bool =
         |path| file_name(path).starts_with("check") && without_host(path);
-    // Each row is the directory, the snapshot, the command, the function of
-    // `integration.rs` that runs the test, and the files to keep. An image is
-    // a whole snapshot of its own: the svg, and nothing around it.
+    // Each row is the directory, the snapshot, the arguments before the file,
+    // the function of `integration.rs` that runs the test, and the files to
+    // keep. With `-d none` a world opens no display, and prints the word
+    // `Image` for each frame. The webassembly backend opens no display and
+    // takes no `-d`. An image is a whole snapshot of its own: the svg, and
+    // nothing around it.
     #[rustfmt::skip]
     let rows = [
-        ("tests/inputs", "run_file", "run", "check", all),
-        ("tests/inputs", "run_tests", "test", "check_test", checks),
-        ("tests/images", "run_images", "run", "check_image", all),
+        ("tests/inputs", "run_file", "run -d none", "check", all),
+        ("tests/inputs", "run_tests", "test -d none", "check_test", checks),
+        ("tests/images", "run_images", "run -d none", "check_image", all),
         ("tests/inputs", "run_wasm", "wasm", "check", without_host),
         ("tests/inputs", "test_wasm", "wasm-test", "check", wasm_checks),
     ];
-    for (dir, snapshot, command, check, keep) in rows {
-        tests(&mut src, dir, snapshot, command, check, keep);
+    for (dir, snapshot, args, check, keep) in rows {
+        tests(&mut src, dir, snapshot, args, check, keep);
     }
 
     let out = env::var("OUT_DIR").expect("OUT_DIR");
@@ -83,7 +86,7 @@ fn tests(
     src: &mut String,
     dir: &str,
     snapshot: &str,
-    command: &str,
+    args: &str,
     check: &str,
     keep: fn(&Path) -> bool,
 ) {
@@ -111,7 +114,7 @@ fn tests(
         }
         let _ = writeln!(
             src,
-            "#[test]\nfn {ident}() {{ {check}(\"{snapshot}\", \"{command}\", \"{dir}/{name}\"); }}"
+            "#[test]\nfn {ident}() {{ {check}(\"{snapshot}\", \"{args}\", \"{dir}/{name}\"); }}"
         );
     }
 }
