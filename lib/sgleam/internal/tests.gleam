@@ -14,10 +14,8 @@ import sgleam/internal/path
 import sgleam/internal/report
 import sgleam/internal/wasi
 
-/// The test that `run` is running: the file and the function.
-const test_file = "sgleam/internal/tests/file"
-
-const test_function = "sgleam/internal/tests/function"
+/// The file and the function of the test that is running, or `Nil`.
+const running = "sgleam/internal/tests/running"
 
 const successes = "sgleam/internal/tests/successes"
 
@@ -27,12 +25,12 @@ const errors = "sgleam/internal/tests/errors"
 
 /// Runs `assertion`, an `assert` of the user's code in `function` of `file`,
 /// on the WebAssembly target. The compiler also gives its line, which a
-/// failure already has. In the function of the test that is
-/// running, a true `assert` is a success, a false one is a failure, and a
-/// failure in its expression is an error. The test goes on to the next
-/// `assert` in every case. Anywhere else, a false `assert` stops the function
-/// that has it, as on the JavaScript target, so the code after it never runs
-/// with what the `assert` rules out.
+/// failure already has. In the function of the test that is running, a true
+/// `assert` is a success, a false one is a failure, and a failure in its
+/// expression is an error. The test goes on to the next `assert` in every
+/// case. Anywhere else, a false `assert` stops the function that has it, as on
+/// the JavaScript target, so the code after it never runs with what the
+/// `assert` rules out.
 pub fn run_assert(
   file: String,
   function: String,
@@ -84,8 +82,10 @@ pub fn run(tests: List(#(String, String, fn() -> Nil))) -> Bool {
       list.each(tests, fn(test_) {
         let #(file, function, test_) = test_
         wasi.println("  " <> file <> "/" <> function)
-        global.set(test_file, dynamic.string(file))
-        global.set(test_function, dynamic.string(function))
+        global.set(
+          running,
+          dynamic.list([dynamic.string(file), dynamic.string(function)]),
+        )
         case failure.isolate(test_) {
           Ok(Nil) -> Nil
           Error(failure) if failure.kind == failure.StackOverflow -> {
@@ -98,7 +98,7 @@ pub fn run(tests: List(#(String, String, fn() -> Nil))) -> Bool {
           }
         }
       })
-      global.set(test_file, dynamic.nil())
+      global.set(running, dynamic.nil())
       let successes = counted(successes)
       let failures = counted(failures)
       let errors = counted(errors)
@@ -119,15 +119,11 @@ pub fn run(tests: List(#(String, String, fn() -> Nil))) -> Bool {
 
 /// The file and the function of the test that is running.
 fn current() -> Result(#(String, String), Nil) {
-  let string = fn(key) {
-    global.get(key)
-    |> result.try(fn(value) {
-      decode.run(value, decode.string) |> result.replace_error(Nil)
-    })
+  use value <- result.try(global.get(running))
+  case decode.run(value, decode.list(decode.string)) {
+    Ok([file, function]) -> Ok(#(file, function))
+    _ -> Error(Nil)
   }
-  use file <- result.try(string(test_file))
-  use function <- result.map(string(test_function))
-  #(file, function)
 }
 
 fn count(key: String) -> Nil {
