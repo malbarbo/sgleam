@@ -11,6 +11,11 @@ mod wasi;
 #[cfg(all(feature = "wasmtime", not(feature = "wamr")))]
 mod wasmtime;
 
+// With both features on, WAMR runs the programs and wasmtime is not used,
+// which cargo warns about.
+#[cfg(all(feature = "wasmtime", feature = "wamr"))]
+use ::wasmtime as _;
+
 #[cfg(not(any(feature = "wasmtime", feature = "wamr")))]
 compile_error!("a native sgleam needs the feature `wasmtime` or `wamr`");
 
