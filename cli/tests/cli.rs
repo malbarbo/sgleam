@@ -4019,7 +4019,7 @@ fn wasm_interrupt_stops_a_read_of_stdin() {
 // The program on the gleam wasm backend reads stdin from WASI, and a `\r\n`
 // ends a line as a `\n` does. A `\r` without a `\n` stays in the line.
 #[test]
-fn wasmtime_smain_stdin_lines() {
+fn wasm_smain_stdin_lines() {
     let out = out_in_dir(
         &[(
             "lines.gleam",
@@ -4038,7 +4038,7 @@ fn wasmtime_smain_stdin_lines() {
 // An `smain` that only JavaScript runs is an entry point, so the error is the
 // target, and not a module without a main function.
 #[test]
-fn wasmtime_smain_of_another_target() {
+fn wasm_smain_of_another_target() {
     let output = run_in_dir(
         &[(
             "js.gleam",
@@ -4065,7 +4065,7 @@ fn wasmtime_smain_of_another_target() {
 // example that only JavaScript runs it would have no `main`, and would run
 // nothing.
 #[test]
-fn wasmtime_test_example_of_another_target() {
+fn wasm_test_example_of_another_target() {
     let output = run_in_dir(
         &[(
             "js.gleam",
@@ -4091,7 +4091,7 @@ fn wasmtime_test_example_of_another_target() {
 }
 
 #[test]
-fn wasmtime_smain_env_args() {
+fn wasm_smain_env_args() {
     let out = out_in_dir(
         &[(
             "args.gleam",

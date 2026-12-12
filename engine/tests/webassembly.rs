@@ -17,7 +17,7 @@ fn an_interrupt_stops_a_program_that_loops() {
         // SAFETY: `kill` only sends a signal, and the engine handles SIGINT.
         unsafe { libc::kill(libc::getpid(), libc::SIGINT) };
     });
-    let result = engine::wasmtime::run(&program, &[]);
+    let result = engine::webassembly::run(&program, &[]);
     assert!(
         matches!(result, Err(SgleamError::Interrupted)),
         "{result:?}"

@@ -1,0 +1,211 @@
+//! The functions of WASI that a program calls, over the bytes of its memory.
+
+use std::hash::{BuildHasher, Hasher, RandomState};
+use std::io::{ErrorKind, Write};
+use std::time::{Instant, SystemTime};
+
+use super::Io;
+
+pub(super) const WASI: &str = "wasi_snapshot_preview1";
+
+pub(super) const WASI_FUNCTIONS: [&str; 7] = [
+    "args_sizes_get",
+    "args_get",
+    "random_get",
+    "clock_time_get",
+    "fd_read",
+    "fd_write",
+    "proc_exit",
+];
+
+const SUCCESS: i32 = 0;
+const EBADF: i32 = 8;
+pub(super) const EFAULT: i32 = 21;
+const EINVAL: i32 = 28;
+const EIO: i32 = 29;
+
+/// The name of the program in `argv[0]`.
+const PROGRAM: &str = "program.wasm";
+
+/// What the functions of WASI know of the program that calls them.
+pub(super) struct Wasi {
+    args: Vec<String>,
+    io: Io,
+    start: Instant,
+}
+
+impl Wasi {
+    pub(super) fn new(args: &[String], io: Io) -> Wasi {
+        Wasi {
+            args: args.to_vec(),
+            io,
+            start: Instant::now(),
+        }
+    }
+
+    /// Writes a line to the stdout of the program. A stdout that is closed
+    /// has no one to tell.
+    pub(super) fn print(&mut self, line: &str) {
+        let _ = writeln!(self.io.stdout, "{line}");
+        let _ = self.io.stdout.flush();
+    }
+}
+
+/// The number that a function of WASI returns for `result`.
+pub(super) fn errno(result: Result<(), i32>) -> i32 {
+    result.err().unwrap_or(SUCCESS)
+}
+
+fn bytes(memory: &[u8], address: i32, size: usize) -> Result<&[u8], i32> {
+    let start = address as u32 as usize;
+    memory.get(start..start.saturating_add(size)).ok_or(EFAULT)
+}
+
+fn bytes_mut(memory: &mut [u8], address: i32, size: usize) -> Result<&mut [u8], i32> {
+    let start = address as u32 as usize;
+    memory
+        .get_mut(start..start.saturating_add(size))
+        .ok_or(EFAULT)
+}
+
+fn load_u32(memory: &[u8], address: i32) -> Result<u32, i32> {
+    let mut word = [0; 4];
+    word.copy_from_slice(bytes(memory, address, 4)?);
+    Ok(u32::from_le_bytes(word))
+}
+
+fn store(memory: &mut [u8], address: i32, value: &[u8]) -> Result<(), i32> {
+    bytes_mut(memory, address, value.len())?.copy_from_slice(value);
+    Ok(())
+}
+
+fn store_u32(memory: &mut [u8], address: i32, value: usize) -> Result<(), i32> {
+    let value = u32::try_from(value).map_err(|_| EINVAL)?;
+    store(memory, address, &value.to_le_bytes())
+}
+
+fn argv(wasi: &Wasi) -> impl Iterator<Item = &str> {
+    std::iter::once(PROGRAM).chain(wasi.args.iter().map(String::as_str))
+}
+
+pub(super) fn args_sizes_get(
+    memory: &mut [u8],
+    wasi: &mut Wasi,
+    count: i32,
+    size: i32,
+) -> Result<(), i32> {
+    let total = argv(wasi).map(|arg| arg.len() + 1).sum();
+    store_u32(memory, count, argv(wasi).count())?;
+    store_u32(memory, size, total)
+}
+
+/// Writes the address of each argument at `pointers`, and the arguments, each
+/// ending in a 0, at `buffer`.
+pub(super) fn args_get(
+    memory: &mut [u8],
+    wasi: &mut Wasi,
+    pointers: i32,
+    buffer: i32,
+) -> Result<(), i32> {
+    let mut address = buffer;
+    for (i, arg) in argv(wasi).enumerate() {
+        let pointer = pointers.wrapping_add(4 * i as i32);
+        store_u32(memory, pointer, address as u32 as usize)?;
+        store(memory, address, arg.as_bytes())?;
+        store(memory, address.wrapping_add(arg.len() as i32), &[0])?;
+        address = address.wrapping_add(arg.len() as i32 + 1);
+    }
+    Ok(())
+}
+
+/// Fills the buffer from the keys of `RandomState`, which the system draws at
+/// random.
+pub(super) fn random_get(memory: &mut [u8], buffer: i32, size: i32) -> Result<(), i32> {
+    for chunk in bytes_mut(memory, buffer, size as u32 as usize)?.chunks_mut(8) {
+        let random = RandomState::new().build_hasher().finish();
+        for (byte, value) in chunk.iter_mut().zip(random.to_le_bytes()) {
+            *byte = value;
+        }
+    }
+    Ok(())
+}
+
+const REALTIME: i32 = 0;
+const MONOTONIC: i32 = 1;
+
+pub(super) fn clock_time_get(
+    memory: &mut [u8],
+    wasi: &mut Wasi,
+    clock: i32,
+    time: i32,
+) -> Result<(), i32> {
+    let elapsed = match clock {
+        REALTIME => SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .map_err(|_| EIO)?,
+        MONOTONIC => wasi.start.elapsed(),
+        _ => return Err(EINVAL),
+    };
+    let nanoseconds = u64::try_from(elapsed.as_nanos()).map_err(|_| EIO)?;
+    store(memory, time, &nanoseconds.to_le_bytes())
+}
+
+/// Reads stdin into the first buffer that has room. A read may stop short of
+/// filling it, as WASI allows.
+pub(super) fn fd_read(
+    memory: &mut [u8],
+    wasi: &mut Wasi,
+    fd: i32,
+    iovecs: i32,
+    count: i32,
+    size: i32,
+) -> Result<(), i32> {
+    if fd != 0 {
+        return Err(EBADF);
+    }
+    let mut read = 0;
+    for i in 0..count {
+        let iovec = iovecs.wrapping_add(8 * i);
+        let buffer = load_u32(memory, iovec)? as i32;
+        let length = load_u32(memory, iovec.wrapping_add(4))? as usize;
+        if length > 0 {
+            let target = bytes_mut(memory, buffer, length)?;
+            read = loop {
+                match wasi.io.stdin.read(target) {
+                    Err(err) if err.kind() == ErrorKind::Interrupted => continue,
+                    result => break result.map_err(|_| EIO)?,
+                }
+            };
+            break;
+        }
+    }
+    store_u32(memory, size, read)
+}
+
+/// Writes every buffer to stdout or stderr, and flushes it, so that what the
+/// program writes shows at once.
+pub(super) fn fd_write(
+    memory: &mut [u8],
+    wasi: &mut Wasi,
+    fd: i32,
+    iovecs: i32,
+    count: i32,
+    size: i32,
+) -> Result<(), i32> {
+    let out = match fd {
+        1 => &mut wasi.io.stdout,
+        2 => &mut wasi.io.stderr,
+        _ => return Err(EBADF),
+    };
+    let mut written = 0;
+    for i in 0..count {
+        let iovec = iovecs.wrapping_add(8 * i);
+        let buffer = load_u32(memory, iovec)? as i32;
+        let length = load_u32(memory, iovec.wrapping_add(4))? as usize;
+        out.write_all(bytes(memory, buffer, length)?)
+            .map_err(|_| EIO)?;
+        written += length;
+    }
+    out.flush().map_err(|_| EIO)?;
+    store_u32(memory, size, written)
+}

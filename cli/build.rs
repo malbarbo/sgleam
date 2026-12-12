@@ -9,8 +9,9 @@ fn main() {
     let mut src = String::new();
     let all: fn(&Path) -> bool = |_| true;
     let checks: fn(&Path) -> bool = |path| file_name(path).starts_with("check");
-    // Most of the library of sgleam calls a JavaScript host, which wasmtime
-    // is not. Only env, random, and the colors and styles do without one.
+    // Most of the library of sgleam calls a JavaScript host, which the
+    // webassembly backend has not. Only env, random, and the colors and
+    // styles do without one.
     let wasm_checks: fn(&Path) -> bool =
         |path| file_name(path).starts_with("check") && without_host(path);
     // Each row is the directory, the snapshot, the command, the function of

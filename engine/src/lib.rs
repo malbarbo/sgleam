@@ -23,7 +23,7 @@ pub mod scope;
 pub mod shell;
 pub mod source;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod wasmtime;
+pub mod webassembly;
 
 use rust_embed::Embed;
 

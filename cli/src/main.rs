@@ -325,7 +325,7 @@ fn run() -> Result<(), SgleamError> {
 
 /// Runs `program` with `args`, and exits with its code if it is not 0.
 fn run_webassembly(program: &[u8], args: &[String]) -> Result<(), SgleamError> {
-    match engine::wasmtime::run(program, args)? {
+    match engine::webassembly::run(program, args)? {
         0 => Ok(()),
         code => std::process::exit(code),
     }
