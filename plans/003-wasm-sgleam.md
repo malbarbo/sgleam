@@ -1,15 +1,42 @@
 # The sgleam package on the WebAssembly target
 
-Status: reviewed, by three subagents (compiler, needs, simplicity)
+Status: in progress, from 975ed79fe
 
-Proposal, reviewed by three reviewers (compiler, needs, simplicity).
-Nothing has been implemented.
+Reviewed by three subagents (compiler, needs, simplicity). Steps 1 to 5 of
+"Suggested order" are done on the `wasm-gleam` branch, except for the rest of
+C8, and step 6 is open. "Where it stands" says what exists. The sections after
+it keep the text of the proposal, so "Today" there is the day it was written.
 
 The `sgleam` package (`lib/sgleam/*.gleam`) keeps the JavaScript
 implementation and gains a WebAssembly implementation. Each JavaScript
 `@external` gets an `@external(webassembly, ...)` or a Gleam body next to
 it. The document lists what the package needs on WebAssembly and, for each
 need, the layer that solves it.
+
+## Where it stands
+
+Checked against the code on 2026-12-11. The commits of the compiler are in the
+`sgleam-wasm` branch of the Gleam fork.
+
+| Item | State |
+|---|---|
+| C1, catch a failure | Done (`c1100347b`), with the details of the failure (`a6fd3c307`) |
+| C2, `echo` and `inspect` | Done (`9fada6ff6`, `f3a45dd8f`), with `sgleam/debug` |
+| C3, equality and hash per type | Open. A type without constructors is still a JS value |
+| C4, each `assert` in a function | Done (`60bf33ddf`). `check.run` also takes the file, the function and the line (`eccea31c0`) |
+| C5, `libm` functions | Done (`7c1ca8787`), in `gleam/wasm/math` |
+| C6, global mutable state | Done (`2e2f9fe8a`), in `gleam/wasm/global` |
+| C7, trap inside a test | Done another way. The compiler has `stack_overflow = "fail"` (`8fface4a6`), but sgleam does not use it: `failure.isolate` catches the trap through `env.wasm_try` (`faae6a8cd`, `plans/done/006-wasm-stack.md`) |
+| C8, lazy `Dynamic` and reflection | Partly done. `reflect.view` exists (`24efceeb8`), but a list, a tuple or a dict still converts whole |
+| C9, checked `Int` operations | Done (`c502c605e`, `b1cb19643`, `3f26cc42d`) |
+| Start of a program | The `start` option (`cbc728e66`) calls `sgleam/run`, in place of a launcher for each `main`. An `smain` and the tests have a launcher |
+| stdin, arguments, seed and time | Done, in `sgleam/wasi` |
+| The host | The wasmtime crate in the native binary (`plans/done/004-wasmtime.md`) |
+
+Still open in the package: `eq`, `approx`, `same`, `true` and `false` of
+`sgleam/check`, and the functions of `sgleam/image`, `sgleam/system`,
+`sgleam/world` and `sgleam/mworld` that call the host, exist only on
+JavaScript. Step 6 needs the answer to Q2.
 
 ## Principle
 
@@ -827,4 +854,5 @@ no effect on wasm.
 5. The `Int`: wasm has no big integer. **`I64` with the checked operations
    (C9). `-n` has no effect on wasm.**
 6. C7: depth counter, one export per test, or accept the difference?
-   **Depth counter, with `stack_overflow = "fail"`.**
+   **Depth counter, with `stack_overflow = "fail"`. Replaced on 2026-11-14 by
+   the trap and `env.wasm_try` (`plans/done/006-wasm-stack.md`).**
