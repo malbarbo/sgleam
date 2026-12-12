@@ -491,6 +491,11 @@ compiler checks the signature. Without the option, nothing changes.
   except the module of the configured function. An `assert` in that module,
   or in something that `run` calls, would call `run` again forever. The
   `assert`s of the stdlib and of the dependencies are not user tests.
+- **Where a test goes on.** Only an `assert` of the `_examples` function that
+  is running lets the test go on. A false `assert` of any other function
+  stops that function, as on JavaScript, and is an error of the `assert` that
+  called it, or ends the test when no `assert` did. `check.run` tells them
+  apart by the file and the function.
 - **Requires C1.** `assert = ...` without `failure = "exception"` is a
   compile error, with a message that states the cause.
 - **Where the replacement happens.** In a copy of the `TypedModule`,

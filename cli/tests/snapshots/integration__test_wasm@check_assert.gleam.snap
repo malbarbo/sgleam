@@ -12,7 +12,7 @@ Running tests...
     Error at positive:8
       not positive
   check_assert.gleam/helper_examples
-    Failure at is_double:20
+    Error at is_double:20
       Assertion failed.
       operator: ==
       left: 2
@@ -24,5 +24,5 @@ Running tests...
   check_assert.gleam/panic_examples
     Error at line 41
       not ready
-8 tests, 3 successes, 2 failures and 3 errors.
+7 tests, 2 successes, 1 failure and 4 errors.
 STDERR

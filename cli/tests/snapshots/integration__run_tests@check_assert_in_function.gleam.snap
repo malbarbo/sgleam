@@ -1,0 +1,41 @@
+---
+source: cli/tests/integration.rs
+---
+STDOUT
+Running tests...
+  check_assert_in_function.gleam/closure_examples
+    Error at line 36
+      Assertion failed.
+      operator: ==
+      left: 1
+      right: 2
+  check_assert_in_function.gleam/count_down_examples
+    Error at count_down:10
+      Assertion failed.
+      operator: >=
+      left: -1
+      right: 0
+  check_assert_in_function.gleam/helper_examples
+    Error at check_twice:18
+      Assertion failed.
+      operator: ==
+      left: 2
+      right: 0
+  check_assert_in_function.gleam/mean_examples
+    Error at mean:4
+      n must be positive
+      operator: >
+      left: 0
+      right: 0
+4 tests, 0 successes, 0 failures and 4 errors.
+
+Code that no example ran:
+
+  check_assert_in_function.gleam:12, in count_down
+    0 -> []
+    ^^^^^^^ no example reaches this clause
+
+  check_assert_in_function.gleam:13, in count_down
+    _ -> [n, ..count_down(n - 1)]
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ no example reaches this clause
+STDERR

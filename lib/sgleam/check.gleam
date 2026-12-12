@@ -39,40 +39,50 @@ const failures = "sgleam/check/failures"
 const errors = "sgleam/check/errors"
 
 /// Runs `assertion`, an `assert` of the user's code at `line` of `function`
-/// in `file`, on the WebAssembly target. Inside a test, a true `assert` is a
-/// success, a false one is a failure, and a `panic` or a stack overflow in
-/// its expression is an error. The test goes on to the next `assert` in
-/// every case. Outside a test, a false `assert` stops the program, as on the
-/// JavaScript target.
+/// in `file`, on the WebAssembly target. In the function of the test that is
+/// running, a true `assert` is a success, a false one is a failure, and a
+/// failure in its expression is an error. The test goes on to the next
+/// `assert` in every case. Anywhere else, a false `assert` stops the function
+/// that has it, as on the JavaScript target, so the code after it never runs
+/// with what the `assert` rules out.
 pub fn run(
   file: String,
   function: String,
   line: Int,
   assertion: fn() -> Nil,
 ) -> Nil {
+  let here = #(user_path(file), function)
   case current() {
-    Error(Nil) -> assertion()
-    Ok(running) ->
+    Ok(running) if running == here ->
       case failure.isolate(assertion) {
         Ok(Nil) -> count(successes)
-        Error(failure) if failure.kind == failure.Assert -> {
-          show("Failure", failure, running)
-          count(failures)
-        }
-        // A stack overflow has no location, and the JavaScript target
-        // shows the one of the `assert`, with the message of the engine.
         Error(failure) if failure.kind == failure.StackOverflow -> {
+          // A stack overflow has no location, and the JavaScript target
+          // shows the one of the `assert`, with the message of the engine.
           let message = option.Some("Maximum call stack size exceeded")
           let failure =
             failure.Failure(..failure, file:, function:, line:, message:)
           show("Error", failure, running)
           count(errors)
         }
-        Error(failure) -> {
-          show("Error", failure, running)
-          count(errors)
-        }
+        Error(failure) ->
+          // The `assert` of a function that the expression calls is also an
+          // `Assert`, but the test did not compare anything.
+          case
+            failure.kind == failure.Assert
+            && #(user_path(failure.file), failure.function) == here
+          {
+            True -> {
+              show("Failure", failure, running)
+              count(failures)
+            }
+            False -> {
+              show("Error", failure, running)
+              count(errors)
+            }
+          }
       }
+    _ -> assertion()
   }
 }
 
@@ -168,17 +178,21 @@ fn show(kind: String, failure: Failure, running: #(String, String)) -> Nil {
 /// say.
 fn location(failure: Failure, running: #(String, String)) -> String {
   let #(test_file, test_function) = running
-  // The path of a module starts at the root of the package, and the user
-  // gave the path from `src`.
-  let file = case failure.file {
-    "src/" <> file -> file
-    file -> file
-  }
+  let file = user_path(failure.file)
   let line = int.to_string(failure.line)
   case file == test_file, failure.function == test_function {
     True, True -> "line " <> line
     True, False -> failure.function <> ":" <> line
     False, _ -> file <> " (" <> failure.function <> ":" <> line <> ")"
+  }
+}
+
+/// The path that the user gave for `file`. The path of a module starts at the
+/// root of the package, and the user gave the path from `src`.
+fn user_path(file: String) -> String {
+  case file {
+    "src/" <> file -> file
+    file -> file
   }
 }
 
