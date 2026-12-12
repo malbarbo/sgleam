@@ -1,6 +1,8 @@
 # Run the WebAssembly backend on WAMR
 
-Status: reviewed, 2026-12-11, by two subagents. One checked the sgleam side, with a
+Status: in progress, from aac2b802c
+
+Reviewed on 2026-12-11 by two subagents. One checked the sgleam side, with a
 clone that has the features and a simulation of the line algorithm over the
 frames of wasmtime: it corrected the candidates of an indirect tail call, the
 dependency of `cli` on `engine`, and the case of no memory, and it dropped a
