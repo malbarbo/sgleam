@@ -3,6 +3,7 @@ use std::{fmt::Write, sync::Arc};
 use camino::{Utf8Path, Utf8PathBuf};
 
 use gleam_core::{
+    ast::TypedFunction,
     build::{Module, Origin, Target},
     type_::{self, Type},
 };
@@ -93,23 +94,38 @@ fn webassembly_program<'a>(
     }
 }
 
-/// The source of the launcher that runs each `_examples` function of `module`
-/// that it can import and that takes no arguments with `check.run_tests`, in
-/// the order of their names, and exits with 1 when one does not pass. An
-/// error names the module by `path`.
-fn tests_launcher(module: &Module, path: &Utf8Path) -> Result<String, SgleamError> {
+/// The `_examples` functions of `module` that a program can import, in the
+/// order of their names. One that takes arguments is an error, since nothing
+/// gives them to it. The error names the module by `path`.
+pub fn examples<'a>(
+    module: &'a Module,
+    path: &Utf8Path,
+) -> Result<Vec<(&'a str, &'a TypedFunction)>, SgleamError> {
     let mut examples: Vec<_> = module
         .ast
         .definitions
         .functions
         .iter()
-        .filter(|f| f.publicity.is_importable() && f.arguments.is_empty())
+        .filter(|f| f.publicity.is_importable())
         .filter_map(|f| Some((f.name.as_ref()?.1.as_str(), f)))
         .filter(|(name, _)| name.ends_with("_examples"))
         .collect();
     examples.sort_unstable_by_key(|(name, _)| *name);
+    match examples.iter().find(|(_, f)| !f.arguments.is_empty()) {
+        Some((name, _)) => Err(SgleamError::ExamplesWithArguments {
+            path: path.into(),
+            name: (*name).into(),
+        }),
+        None => Ok(examples),
+    }
+}
+
+/// The source of the launcher that runs the `examples` of `module` with
+/// `check.run_tests`, and exits with 1 when one does not pass. An error names
+/// the module by `path`.
+fn tests_launcher(module: &Module, path: &Utf8Path) -> Result<String, SgleamError> {
     let mut tests = String::new();
-    for (name, function) in examples {
+    for (name, function) in examples(module, path)? {
         // The launcher calls every one of them, so it would not support the
         // target either, and the program would have no `main` to run.
         if !function.implementations.supports(Target::WebAssembly) {
@@ -216,7 +232,16 @@ pub fn run_modules_tests(
     modules: &[(&Utf8Path, &Module)],
     options: HostOptions,
 ) -> Result<(), SgleamError> {
+    check_examples(modules)?;
     JsEngine::new(project.fs.clone(), options)?.run_tests(&names(modules))
+}
+
+/// Finds an invalid example before the first one runs.
+fn check_examples(modules: &[(&Utf8Path, &Module)]) -> Result<(), SgleamError> {
+    for (path, module) in modules {
+        examples(module, path)?;
+    }
+    Ok(())
 }
 
 /// The files of a run with coverage, with the regions that ran. They are
@@ -255,6 +280,9 @@ pub fn run_modules_coverage(
     modules: &[(&Utf8Path, &Module)],
     options: HostOptions,
 ) -> (Coverage, Result<(), SgleamError>) {
+    if let Err(err) = check_examples(modules) {
+        return (Ok(vec![]), Err(err));
+    }
     let compiled = match coverage::compile(project, modules) {
         Ok(compiled) => compiled,
         Err(err) => return (Err(err), run_modules_tests(project, modules, options)),

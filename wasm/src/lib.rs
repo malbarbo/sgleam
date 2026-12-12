@@ -10,7 +10,7 @@ use engine::{
     input, panic,
     quickjs::QuickJsEngine,
     repl::Repl,
-    run::{run_modules_coverage, run_modules_tests},
+    run::{examples, run_modules_coverage, run_modules_tests},
     shell::{self, Shell},
 };
 use gleam_core::build::Module;
@@ -149,12 +149,14 @@ pub unsafe extern "C" fn repl_new(
     };
     let module = get_module(&modules, USER);
     let not_run = match module {
-        Some(module) if has_examples(module) && coverage => {
-            run_examples_with_coverage(&mut project, module)
-        }
         Some(module) if has_examples(module) => {
-            let _ = run_modules_tests(&project, &[(Utf8Path::new(USER_FILE), module)], HostOptions);
-            None
+            if coverage {
+                run_examples_with_coverage(&mut project, module)
+            } else {
+                let _ =
+                    run_modules_tests(&project, &[(Utf8Path::new(USER_FILE), module)], HostOptions);
+                None
+            }
         }
         _ => None,
     };
@@ -187,14 +189,16 @@ fn run_examples_with_coverage(project: &mut Project, module: &Module) -> Option<
     Some(out)
 }
 
+/// Returns `true` if `module` has examples to run, `false` otherwise. Shows
+/// the error of an example that cannot run.
 fn has_examples(module: &Module) -> bool {
-    module.ast.definitions.functions.iter().any(|f| {
-        f.publicity.is_importable()
-            && f.name
-                .as_ref()
-                .map(|(_, name)| name.ends_with("_examples"))
-                .unwrap_or(false)
-    })
+    match examples(module, Utf8Path::new(USER_FILE)) {
+        Ok(examples) => !examples.is_empty(),
+        Err(err) => {
+            show_error(&err);
+            false
+        }
+    }
 }
 
 /// Runs the `main` or the `smain` of `code`, as `sgleam run` does. Returns 0

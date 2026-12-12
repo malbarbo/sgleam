@@ -248,7 +248,7 @@ To run the tests of one or more files:
 sgleam test file.gleam other.gleam
 ```
 
-Tests are functions whose names end with `_examples` and use the `sgleam/check`{.gleam} module.
+Tests are public functions without arguments whose names end with `_examples` and use the `sgleam/check`{.gleam} module.
 
 For example, given the file `numbers.gleam`:
 

@@ -1,0 +1,11 @@
+---
+source: cli/tests/integration.rs
+---
+STDOUT
+STDERR
+error: Examples take arguments
+
+`sum_examples` of `check_arguments.gleam` takes arguments, so it can not run as an example.
+
+Hint: Remove the arguments, or use a name that does not end with
+`_examples`.

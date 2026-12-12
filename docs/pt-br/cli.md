@@ -250,7 +250,7 @@ Para executar os testes de um ou mais arquivos:
 sgleam test arquivo.gleam outro.gleam
 ```
 
-Os testes são funções cujo nome termina com `_examples` e usam o módulo `sgleam/check`{.gleam}.
+Os testes são funções públicas sem argumentos cujo nome termina com `_examples` e usam o módulo `sgleam/check`{.gleam}.
 
 Por exemplo, dado o arquivo `teste.gleam`:
 

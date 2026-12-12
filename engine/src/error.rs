@@ -45,6 +45,10 @@ pub enum SgleamError {
     #[error("examples do not support the target")]
     ExamplesNotSupported { path: Utf8PathBuf, name: EcoString },
 
+    /// An `_examples` function that takes arguments, which nothing gives to it.
+    #[error("examples take arguments")]
+    ExamplesWithArguments { path: Utf8PathBuf, name: EcoString },
+
     /// Command-line arguments for an entry point that can not receive them.
     /// Only `smain(env: Env)` receives them.
     #[error("the entry point does not take arguments")]
@@ -185,6 +189,13 @@ pub fn show_error(err: &SgleamError) {
                  have, so the examples can not be run."
             ),
             "Run the examples with `sgleam test`.".into(),
+        )
+        .write(&mut buffer),
+
+        SgleamError::ExamplesWithArguments { path, name } => error_diagnostic(
+            "Examples take arguments",
+            format!("`{name}` of `{path}` takes arguments, so it can not run as an example."),
+            "Remove the arguments, or use a name that does not end with `_examples`.".into(),
         )
         .write(&mut buffer),
 

@@ -579,6 +579,20 @@ pub fn a_examples() {
   destroy(ctx);
 });
 
+Deno.test("repl_new refuses an example with arguments", async () => {
+  const source = "pub fn a_examples(n: Int) { assert n == n }";
+  for (const config of ["", "coverage=true"]) {
+    const { lines, stdout, ctx } = await coverage(source, config);
+    const stderr = ctx.stderr.join("");
+    assertEquals(stdout, "");
+    assertEquals(stderr.split("takes arguments").length, 2, stderr);
+    assertEquals(lines, null);
+    // The repl still has the program.
+    assertEquals(run(ctx, "1 + 1").result, REPL_OK);
+    destroy(ctx);
+  }
+});
+
 Deno.test("a failed check draws its images", async () => {
   const source = `import sgleam/check
 import sgleam/fill
