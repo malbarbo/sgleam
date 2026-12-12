@@ -14,8 +14,8 @@ use std::sync::atomic::{AtomicPtr, Ordering};
 
 use wasmparser::{CompositeInnerType, Parser, Payload, RefType, SubType, TypeRef, ValType};
 
-use super::wasi::{self, EFAULT, WASI, WASI_FUNCTIONS, Wasi, errno};
-use super::{MAX_FRAMES, Stop, Ticker, WASM_TRY, check_import, stopped};
+use super::wasi::{self, EFAULT, WASI, Wasi, errno, wasi_functions};
+use super::{MAX_FRAMES, Stop, Ticker, WASM_TRY, stopped, unknown_import};
 use crate::error::SgleamError;
 use crate::host::check_interrupt;
 use calls::Calls;
@@ -216,30 +216,54 @@ impl Import {
     }
 }
 
+/// The type of a program that a type of Rust stands for.
+trait WasmType {
+    const TYPE: ValType;
+}
+
+impl WasmType for i32 {
+    const TYPE: ValType = ValType::I32;
+}
+
+impl WasmType for i64 {
+    const TYPE: ValType = ValType::I64;
+}
+
 /// The functions that answer the imports of a program.
-fn imports() -> [Import; WASI_FUNCTIONS.len() + 1] {
-    use ValType::{I32, I64};
-    let import = |module, name, function, params, results| Import {
-        module,
-        name,
-        function,
-        params,
-        results,
-    };
-    #[rustfmt::skip]
-    let imports = [
-        import(WASI, "args_sizes_get", args_sizes_get as *mut c_void, &[I32, I32], &[I32]),
-        import(WASI, "args_get", args_get as *mut c_void, &[I32, I32], &[I32]),
-        import(WASI, "random_get", random_get as *mut c_void, &[I32, I32], &[I32]),
-        import(WASI, "clock_time_get", clock_time_get as *mut c_void, &[I32, I64, I32], &[I32]),
-        import(WASI, "fd_read", fd_read as *mut c_void, &[I32, I32, I32, I32], &[I32]),
-        import(WASI, "fd_write", fd_write as *mut c_void, &[I32, I32, I32, I32], &[I32]),
-        import(WASI, "proc_exit", proc_exit as *mut c_void, &[I32], &[]),
-        import(
-            WASM_TRY.0, WASM_TRY.1, wasm_try as *mut c_void,
-            &[ValType::FUNCREF, ValType::Ref(RefType::ANYREF)], &[I32],
-        ),
-    ];
+fn imports() -> Vec<Import> {
+    macro_rules! imports {
+        ($($name:ident($($param:ident: $type:ty),*);)*) => {
+            vec![$({
+                extern "C" fn $name(exec_env: *mut ExecEnv, $($param: $type),*) -> i32 {
+                    call(exec_env, |memory, wasi| wasi::$name(memory, wasi, $($param),*))
+                }
+                Import {
+                    module: WASI,
+                    name: stringify!($name),
+                    function: $name as *mut c_void,
+                    params: &[$(<$type>::TYPE),*],
+                    results: &[ValType::I32],
+                }
+            }),*]
+        };
+    }
+    let mut imports = wasi_functions!(imports);
+    imports.extend([
+        Import {
+            module: WASI,
+            name: "proc_exit",
+            function: proc_exit as *mut c_void,
+            params: &[ValType::I32],
+            results: &[],
+        },
+        Import {
+            module: WASM_TRY.0,
+            name: WASM_TRY.1,
+            function: wasm_try as *mut c_void,
+            params: &[ValType::FUNCREF, ValType::Ref(RefType::ANYREF)],
+            results: &[ValType::I32],
+        },
+    ]);
     imports
 }
 
@@ -299,22 +323,21 @@ fn check_imports(program: &[u8]) -> Result<(), SgleamError> {
             Payload::ImportSection(imports) => {
                 for import in imports.into_imports() {
                     let import = import.map_err(invalid)?;
-                    check_import(import.module, import.name)?;
-                    let ty = match import.ty {
-                        TypeRef::Func(index) => types.get(index as usize),
-                        _ => None,
-                    };
-                    let same_type = provided
+                    let provided = provided
                         .iter()
                         .find(|provided| {
                             (provided.module, provided.name) == (import.module, import.name)
                         })
-                        .zip(ty)
-                        .is_some_and(|(provided, ty): (&Import, &SubType)| {
-                            matches!(&ty.composite_type.inner, CompositeInnerType::Func(ty)
-                                if ty.params() == provided.params
-                                    && ty.results() == provided.results)
-                        });
+                        .ok_or_else(|| unknown_import(import.module, import.name))?;
+                    let ty: Option<&SubType> = match import.ty {
+                        TypeRef::Func(index) => types.get(index as usize),
+                        _ => None,
+                    };
+                    let same_type = ty.is_some_and(|ty| {
+                        matches!(&ty.composite_type.inner, CompositeInnerType::Func(ty)
+                            if ty.params() == provided.params
+                                && ty.results() == provided.results)
+                    });
                     if !same_type {
                         return Err(failed(&format!(
                             "the import `{}` of `{}` has another type",
@@ -554,45 +577,6 @@ fn call(exec_env: *mut ExecEnv, f: impl FnOnce(&mut [u8], &mut Wasi) -> Result<(
         std::slice::from_raw_parts_mut(base, size as usize)
     };
     with_state(|state| errno(f(memory, &mut state.wasi)))
-}
-
-extern "C" fn args_sizes_get(exec_env: *mut ExecEnv, count: i32, size: i32) -> i32 {
-    call(exec_env, |memory, wasi| {
-        wasi::args_sizes_get(memory, wasi, count, size)
-    })
-}
-
-extern "C" fn args_get(exec_env: *mut ExecEnv, pointers: i32, buffer: i32) -> i32 {
-    call(exec_env, |memory, wasi| {
-        wasi::args_get(memory, wasi, pointers, buffer)
-    })
-}
-
-extern "C" fn random_get(exec_env: *mut ExecEnv, buffer: i32, size: i32) -> i32 {
-    call(exec_env, |memory, _| wasi::random_get(memory, buffer, size))
-}
-
-extern "C" fn clock_time_get(
-    exec_env: *mut ExecEnv,
-    clock: i32,
-    _precision: i64,
-    time: i32,
-) -> i32 {
-    call(exec_env, |memory, wasi| {
-        wasi::clock_time_get(memory, wasi, clock, time)
-    })
-}
-
-extern "C" fn fd_read(exec_env: *mut ExecEnv, fd: i32, iovecs: i32, count: i32, size: i32) -> i32 {
-    call(exec_env, |memory, wasi| {
-        wasi::fd_read(memory, wasi, fd, iovecs, count, size)
-    })
-}
-
-extern "C" fn fd_write(exec_env: *mut ExecEnv, fd: i32, iovecs: i32, count: i32, size: i32) -> i32 {
-    call(exec_env, |memory, wasi| {
-        wasi::fd_write(memory, wasi, fd, iovecs, count, size)
-    })
 }
 
 /// Keeps the code and ends the program with an exception, which no `catch`

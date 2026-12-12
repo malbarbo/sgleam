@@ -1,5 +1,5 @@
 //! Runs a program that gleam compiled to WebAssembly. The program calls the
-//! seven WASI functions that `sgleam/wasi` imports, and `env.wasm_try`, which
+//! WASI functions that `sgleam/wasi` imports, and `env.wasm_try`, which
 //! `failure.isolate` imports. The engine that answers them is wasmtime, or
 //! WAMR with the feature `wamr`.
 
@@ -32,7 +32,7 @@ use gleam_core::webassembly::LinesFunction;
 
 use crate::error::{SgleamError, show_error};
 use crate::host::{self, check_interrupt};
-use wasi::{WASI, WASI_FUNCTIONS, Wasi};
+use wasi::Wasi;
 
 /// The import of `failure.isolate`, which calls a function of the program
 /// and returns 1 when a stack overflow ended the call.
@@ -100,14 +100,10 @@ fn stopped(stop: Stop, wasi: &mut Wasi) -> Result<i32, SgleamError> {
 
 /// An import that sgleam does not provide comes from an `@external` of the
 /// user, so it is an error of the user and not of sgleam.
-fn check_import(module: &str, name: &str) -> Result<(), SgleamError> {
-    if (module == WASI && WASI_FUNCTIONS.contains(&name)) || (module, name) == WASM_TRY {
-        Ok(())
-    } else {
-        Err(SgleamError::UnknownImport {
-            module: module.into(),
-            name: name.into(),
-        })
+fn unknown_import(module: &str, name: &str) -> SgleamError {
+    SgleamError::UnknownImport {
+        module: module.into(),
+        name: name.into(),
     }
 }
 

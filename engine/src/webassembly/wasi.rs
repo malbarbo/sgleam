@@ -8,15 +8,23 @@ use super::Io;
 
 pub(super) const WASI: &str = "wasi_snapshot_preview1";
 
-pub(super) const WASI_FUNCTIONS: [&str; 7] = [
-    "args_sizes_get",
-    "args_get",
-    "random_get",
-    "clock_time_get",
-    "fd_read",
-    "fd_write",
-    "proc_exit",
-];
+/// Calls the macro `$each` with the functions of WASI that work over the memory
+/// of the program, by name and parameters. Each engine declares them from this
+/// list, with the function of this module that has the name. `proc_exit` is
+/// not here, as it ends the program in a way of each engine.
+macro_rules! wasi_functions {
+    ($each:ident) => {
+        $each! {
+            args_sizes_get(count: i32, size: i32);
+            args_get(pointers: i32, buffer: i32);
+            random_get(buffer: i32, size: i32);
+            clock_time_get(clock: i32, precision: i64, time: i32);
+            fd_read(fd: i32, iovecs: i32, count: i32, size: i32);
+            fd_write(fd: i32, iovecs: i32, count: i32, size: i32);
+        }
+    };
+}
+pub(super) use wasi_functions;
 
 const SUCCESS: i32 = 0;
 const EBADF: i32 = 8;
@@ -120,7 +128,12 @@ pub(super) fn args_get(
 
 /// Fills the buffer from the keys of `RandomState`, which the system draws at
 /// random.
-pub(super) fn random_get(memory: &mut [u8], buffer: i32, size: i32) -> Result<(), i32> {
+pub(super) fn random_get(
+    memory: &mut [u8],
+    _wasi: &mut Wasi,
+    buffer: i32,
+    size: i32,
+) -> Result<(), i32> {
     for chunk in bytes_mut(memory, buffer, size as u32 as usize)?.chunks_mut(8) {
         let random = RandomState::new().build_hasher().finish();
         for (byte, value) in chunk.iter_mut().zip(random.to_le_bytes()) {
@@ -137,6 +150,7 @@ pub(super) fn clock_time_get(
     memory: &mut [u8],
     wasi: &mut Wasi,
     clock: i32,
+    _precision: i64,
     time: i32,
 ) -> Result<(), i32> {
     let elapsed = match clock {

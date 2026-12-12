@@ -5,11 +5,11 @@ use std::num::NonZeroUsize;
 use gleam_core::webassembly::Lines;
 use wasmtime::{
     AnyRef, Caller, Config, Engine, Extern, Func, GcHeapOutOfMemory, Linker, Module, Rooted, Store,
-    ThrownException, Trap, UpdateDeadline, Val, WasmBacktrace,
+    ThrownException, Trap, UnknownImportError, UpdateDeadline, Val, WasmBacktrace,
 };
 
-use super::wasi::{self, EFAULT, WASI, Wasi, errno};
-use super::{MAX_FRAMES, Stop, Ticker, WASM_TRY, check_import, frame, stopped};
+use super::wasi::{self, EFAULT, WASI, Wasi, errno, wasi_functions};
+use super::{MAX_FRAMES, Stop, Ticker, WASM_TRY, frame, stopped, unknown_import};
 use crate::error::SgleamError;
 use crate::host::check_interrupt;
 
@@ -47,11 +47,14 @@ fn run_here(program: &[u8], wasi: Wasi) -> Result<i32, SgleamError> {
         move || engine.increment_epoch()
     });
     let module = Module::new(&engine, program).map_err(other)?;
-    for import in module.imports() {
-        check_import(import.module(), import.name())?;
-    }
     let mut linker = Linker::new(&engine);
-    add_wasi(&mut linker).map_err(other)?;
+    add_functions(&mut linker).map_err(other)?;
+    let instance = linker.instantiate_pre(&module).map_err(|err| {
+        match err.downcast_ref::<UnknownImportError>() {
+            Some(import) => unknown_import(import.module(), import.name()),
+            None => other(err),
+        }
+    })?;
     let mut store = Store::new(&engine, wasi);
     // The callback runs at each tick, so an interrupt that came before the
     // store also stops the program.
@@ -63,8 +66,8 @@ fn run_here(program: &[u8], wasi: Wasi) -> Result<i32, SgleamError> {
             UpdateDeadline::Continue(1)
         })
     });
-    let result = linker
-        .instantiate(&mut store, &module)
+    let result = instance
+        .instantiate(&mut store)
         .and_then(|instance| instance.get_typed_func::<(), ()>(&mut store, "_start"))
         .and_then(|start| start.call(&mut store, ()));
     match result {
@@ -135,59 +138,20 @@ fn frames(err: &wasmtime::Error, program: &[u8]) -> Vec<String> {
         .collect()
 }
 
-fn add_wasi(linker: &mut Linker<Wasi>) -> wasmtime::Result<()> {
-    linker.func_wrap(
-        WASI,
-        "args_sizes_get",
-        |caller: Caller<'_, Wasi>, count: i32, size: i32| {
-            call(caller, |memory, wasi| {
-                wasi::args_sizes_get(memory, wasi, count, size)
-            })
-        },
-    )?;
-    linker.func_wrap(
-        WASI,
-        "args_get",
-        |caller: Caller<'_, Wasi>, pointers: i32, buffer: i32| {
-            call(caller, |memory, wasi| {
-                wasi::args_get(memory, wasi, pointers, buffer)
-            })
-        },
-    )?;
-    linker.func_wrap(
-        WASI,
-        "random_get",
-        |caller: Caller<'_, Wasi>, buffer: i32, size: i32| {
-            call(caller, |memory, _| wasi::random_get(memory, buffer, size))
-        },
-    )?;
-    linker.func_wrap(
-        WASI,
-        "clock_time_get",
-        |caller: Caller<'_, Wasi>, clock: i32, _precision: i64, time: i32| {
-            call(caller, |memory, wasi| {
-                wasi::clock_time_get(memory, wasi, clock, time)
-            })
-        },
-    )?;
-    linker.func_wrap(
-        WASI,
-        "fd_read",
-        |caller: Caller<'_, Wasi>, fd: i32, iovecs: i32, count: i32, size: i32| {
-            call(caller, |memory, wasi| {
-                wasi::fd_read(memory, wasi, fd, iovecs, count, size)
-            })
-        },
-    )?;
-    linker.func_wrap(
-        WASI,
-        "fd_write",
-        |caller: Caller<'_, Wasi>, fd: i32, iovecs: i32, count: i32, size: i32| {
-            call(caller, |memory, wasi| {
-                wasi::fd_write(memory, wasi, fd, iovecs, count, size)
-            })
-        },
-    )?;
+/// Adds every function that a program can import.
+fn add_functions(linker: &mut Linker<Wasi>) -> wasmtime::Result<()> {
+    macro_rules! add {
+        ($($name:ident($($param:ident: $type:ty),*);)*) => {
+            $(linker.func_wrap(
+                WASI,
+                stringify!($name),
+                |caller: Caller<'_, Wasi>, $($param: $type),*| {
+                    call(caller, |memory, wasi| wasi::$name(memory, wasi, $($param),*))
+                },
+            )?;)*
+        };
+    }
+    wasi_functions!(add);
     linker.func_wrap(WASI, "proc_exit", |code: i32| -> wasmtime::Result<()> {
         Err(wasmtime::Error::new(Exit(code)))
     })?;
