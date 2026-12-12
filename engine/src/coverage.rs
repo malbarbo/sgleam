@@ -21,7 +21,7 @@ use unicode_width::UnicodeWidthChar;
 use crate::{
     error::SgleamError,
     gleam::{self, Project},
-    program::{EntryPoint, SMAIN},
+    program::{EntryPoint, SMAIN, is_example},
     scope::mentioned,
 };
 
@@ -270,7 +270,7 @@ fn under(text: &str, mark: char) -> String {
 /// Returns `true` if an example never calls the function `name`, `false`
 /// otherwise. Such a function would always show as not run.
 fn no_example_calls(name: &str) -> bool {
-    name == EntryPoint::Main.name() || name == SMAIN || name.ends_with("_examples")
+    name == EntryPoint::Main.name() || name == SMAIN || is_example(name)
 }
 
 /// Rewrites `src` so that each region calls `hit`, `hit_true` or

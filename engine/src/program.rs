@@ -7,7 +7,7 @@ use camino::{Utf8Path, Utf8PathBuf};
 
 use gleam_core::{
     ast::TypedFunction,
-    build::{Module, Origin, Target},
+    build::{Module, Target},
     type_::{self, Type},
 };
 
@@ -116,69 +116,64 @@ pub(crate) fn entry_point(
     target: Target,
     args: &[String],
 ) -> Result<EntryPoint, SgleamError> {
-    let Program { module, path, .. } = program;
-    let main = get_main(program, target).map_err(|err| match err {
-        SgleamError::Gleam(gleam_core::Error::ModuleDoesNotHaveMainFunction { module, .. }) => {
-            SgleamError::NoMainFunction {
-                module,
-                path: path.into(),
-            }
-        }
-        SgleamError::Gleam(gleam_core::Error::MainFunctionDoesNotSupportTarget { .. }) => {
-            let main = get_function(module, EntryPoint::Main.name()).expect("a main function");
-            not_supported(program, main, target, "sgleam run")
-        }
-        err => err,
-    })?;
+    let main = match get_smain(program, target) {
+        Some(smain @ (Ok(_) | Err(SgleamError::InvalidSMain { .. }))) => smain,
+        // Without a `main` to run, the error says what is wrong with the
+        // `smain`, when there is one.
+        smain => get_main(program, target, smain.and_then(Result::err)),
+    }?;
     if !args.is_empty() && main != EntryPoint::Smain(SmainKind::Env) {
         return Err(SgleamError::ArgsWithoutEnv {
-            path: path.into(),
+            path: program.path.into(),
             has_smain: main != EntryPoint::Main,
         });
     }
     Ok(main)
 }
 
-fn get_main(program: Program, target: Target) -> Result<EntryPoint, SgleamError> {
-    let smain = match get_smain(program, target) {
-        r @ Ok(_) | r @ Err(SgleamError::InvalidSMain { .. }) => return r,
-        smain => smain,
+/// The `main` of `program`. `smain_error` is the error of its `smain`, and
+/// the one to show when no `main` can be called.
+fn get_main(
+    program: Program,
+    target: Target,
+    smain_error: Option<SgleamError>,
+) -> Result<EntryPoint, SgleamError> {
+    use gleam_core::Error::{
+        MainFunctionDoesNotSupportTarget, MainFunctionIsPrivate, ModuleDoesNotHaveMainFunction,
     };
-    match program.module.ast.type_info.get_main_function(target) {
-        Ok(_) => Ok(EntryPoint::Main),
-        // Without a `main` to run, the error says what is wrong with the
-        // `smain`, when there is one.
-        Err(
-            gleam_core::Error::ModuleDoesNotHaveMainFunction { .. }
-            | gleam_core::Error::MainFunctionIsPrivate { .. },
-        ) if matches!(
-            smain,
-            Err(SgleamError::PrivateSmain { .. } | SgleamError::TargetNotSupported { .. })
-        ) =>
-        {
-            smain
+
+    let Program { module, path, .. } = program;
+    let Err(err) = module.ast.type_info.get_main_function(target) else {
+        return Ok(EntryPoint::Main);
+    };
+    Err(match (err, smain_error) {
+        (ModuleDoesNotHaveMainFunction { .. } | MainFunctionIsPrivate { .. }, Some(err)) => err,
+        (ModuleDoesNotHaveMainFunction { module, .. }, None) => SgleamError::NoMainFunction {
+            module,
+            path: path.into(),
+        },
+        (MainFunctionDoesNotSupportTarget { .. }, _) => {
+            let main = get_function(module, EntryPoint::Main.name()).expect("a main function");
+            not_supported(program, main, target, "sgleam run")
         }
-        Err(err) => Err(err.into()),
-    }
+        (err, _) => err.into(),
+    })
 }
 
-fn get_smain(program: Program, target: Target) -> Result<EntryPoint, SgleamError> {
+/// The `smain` of `program`, or what is wrong with it. `None` if the module
+/// has no function with that name.
+fn get_smain(program: Program, target: Target) -> Option<Result<EntryPoint, SgleamError>> {
     let module = program.module;
-    let smain = get_function(module, SMAIN).ok_or_else(|| {
-        gleam_core::Error::ModuleDoesNotHaveMainFunction {
-            module: module.name.clone(),
-            origin: Origin::Src,
-        }
-    })?;
+    let smain = get_function(module, SMAIN)?;
 
     if !smain.publicity.is_importable() {
-        return Err(SgleamError::PrivateSmain {
+        return Some(Err(SgleamError::PrivateSmain {
             module: module.name.clone(),
-        });
+        }));
     }
 
     if !smain.implementations.supports(target) {
-        return Err(not_supported(program, smain, target, "sgleam run"));
+        return Some(Err(not_supported(program, smain, target, "sgleam run")));
     }
 
     let types = smain
@@ -186,16 +181,16 @@ fn get_smain(program: Program, target: Target) -> Result<EntryPoint, SgleamError
         .iter()
         .map(|arg| arg.type_.clone())
         .collect::<Vec<_>>();
-    match SMAIN_SIGNATURES
+    let signature = SMAIN_SIGNATURES
         .iter()
-        .find(|signature| (signature.accepts)(&types))
-    {
+        .find(|signature| (signature.accepts)(&types));
+    Some(match signature {
         Some(signature) => Ok(EntryPoint::Smain(signature.kind)),
         None => Err(SgleamError::InvalidSMain {
             module: module.name.clone(),
             signature: fn_type_to_string(module, &types[..], smain.return_type.clone()).into(),
         }),
-    }
+    })
 }
 
 /// The error of a `function` of `program` that does not support `target`.
@@ -221,6 +216,12 @@ pub(crate) fn not_supported(
     }
 }
 
+/// Returns `true` if a function with this `name` has examples to run, `false`
+/// otherwise.
+pub(crate) fn is_example(name: &str) -> bool {
+    name.ends_with("_examples")
+}
+
 /// The `_examples` functions of `module` that a program can import, in the
 /// order of their names. One that takes arguments is an error, since nothing
 /// gives them to it. The error names the module by `path`.
@@ -235,7 +236,7 @@ pub fn examples<'a>(
         .iter()
         .filter(|f| f.publicity.is_importable())
         .filter_map(|f| Some((f.name.as_ref()?.1.as_str(), f)))
-        .filter(|(name, _)| name.ends_with("_examples"))
+        .filter(|(name, _)| is_example(name))
         .collect();
     examples.sort_unstable_by_key(|(name, _)| *name);
     match examples.iter().find(|(_, f)| !f.arguments.is_empty()) {
