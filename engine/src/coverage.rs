@@ -25,6 +25,12 @@ use crate::{
     scope::mentioned,
 };
 
+/// The files of a run with coverage, with the regions that ran. They are
+/// empty when the run does not start or Ctrl-C stops it. The error says why
+/// the run measured nothing, as when the marks do not compile and the
+/// examples run without them.
+pub type Coverage = Result<Vec<File>, SgleamError>;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RegionKind {
     /// The body of a top level function.

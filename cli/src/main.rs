@@ -18,11 +18,11 @@ use engine::{
     coverage,
     error::{SgleamError, color_stdout, show_error},
     format,
-    gleam::{Project, copy_files_and_build, find_imports},
+    gleam::{self, Project, copy_files_and_build, find_imports},
     host::{DisplayMode, HostOptions, check_display},
     quickjs::QuickJsEngine,
     repl::Repl,
-    run::{run_check, run_main, run_test, run_test_coverage},
+    run::{run_main, run_test, run_test_coverage},
     shell::{Shell, Status, welcome_message},
     webassembly,
 };
@@ -306,7 +306,7 @@ fn run() -> Result<(), SgleamError> {
         Command::Check { file, .. } => {
             let file = user_module(file)?;
             let files = find_imports(vec![file])?;
-            run_check(&files)
+            Ok(gleam::check(&files)?)
         }
         Command::Wasm { file, args } => {
             let file = user_module(file)?;

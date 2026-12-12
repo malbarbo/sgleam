@@ -5,7 +5,7 @@ use camino::{Utf8Path, Utf8PathBuf};
 use gleam_core::build::{Module, Target};
 
 use crate::{
-    coverage,
+    coverage::{self, Coverage},
     engine::{Engine, MainFunction},
     error::SgleamError,
     gleam::{Project, copy_files_and_build},
@@ -40,12 +40,6 @@ pub fn run_module(
     Ok(())
 }
 
-pub fn run_check(paths: &[Utf8PathBuf]) -> Result<(), SgleamError> {
-    let mut project = Project::default();
-    copy_files_and_build(&mut project, paths)?;
-    Ok(())
-}
-
 pub fn run_test(
     user_files: &[Utf8PathBuf],
     paths: &[Utf8PathBuf],
@@ -65,12 +59,6 @@ pub fn run_modules_tests(
     check_examples(modules)?;
     QuickJsEngine::new(project.fs.clone(), options)?.run_tests(&names(modules))
 }
-
-/// The files of a run with coverage, with the regions that ran. They are
-/// empty when the run does not start or Ctrl-C stops it. The error says why
-/// the run measured nothing, as when the marks do not compile and the
-/// examples run without them.
-pub type Coverage = Result<Vec<coverage::File>, SgleamError>;
 
 /// Runs the examples as `run_test` does, with the coverage marks in every
 /// file of `user_files`. The coverage comes back as `run_modules_coverage`

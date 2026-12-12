@@ -575,6 +575,12 @@ pub fn copy_files_and_build(
     Ok(Built { modules, files })
 }
 
+/// Compiles `paths`, and shows the warnings, without running anything.
+pub fn check(paths: &[Utf8PathBuf]) -> Result<(), Error> {
+    copy_files_and_build(&mut Project::default(), paths)?;
+    Ok(())
+}
+
 /// Copies each file of `paths` to `project`.
 fn copy_files(project: &mut Project, paths: &[Utf8PathBuf]) -> Result<Vec<File>, Error> {
     paths
