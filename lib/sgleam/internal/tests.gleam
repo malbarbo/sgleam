@@ -6,12 +6,12 @@ import gleam/dynamic
 import gleam/dynamic/decode
 import gleam/int
 import gleam/list
-import gleam/option
 import gleam/result
 import gleam/string
 import gleam/wasm/failure.{type Failure}
 import gleam/wasm/global
-import sgleam/internal/start
+import sgleam/internal/path
+import sgleam/internal/report
 import sgleam/internal/wasi
 
 /// The test that `run` is running: the file and the function.
@@ -39,13 +39,13 @@ pub fn run_assert(
   _line: Int,
   assertion: fn() -> Nil,
 ) -> Nil {
-  let here = #(user_path(file), function)
+  let here = #(path.to_user(file), function)
   case current() {
     Ok(running) if running == here ->
       case failure.isolate(assertion) {
         Ok(Nil) -> count(successes)
         Error(failure) if failure.kind == failure.StackOverflow -> {
-          show_stack_overflow()
+          print_stack_overflow()
           count(errors)
         }
         Error(failure) ->
@@ -53,14 +53,14 @@ pub fn run_assert(
           // `Assert`, but the test did not compare anything.
           case
             failure.kind == failure.Assert
-            && #(user_path(failure.file), failure.function) == here
+            && #(path.to_user(failure.file), failure.function) == here
           {
             True -> {
-              show("Failure", failure, running)
+              print("Failure", failure, running)
               count(failures)
             }
             False -> {
-              show("Error", failure, running)
+              print("Error", failure, running)
               count(errors)
             }
           }
@@ -89,11 +89,11 @@ pub fn run(tests: List(#(String, String, fn() -> Nil))) -> Bool {
         case failure.isolate(test_) {
           Ok(Nil) -> Nil
           Error(failure) if failure.kind == failure.StackOverflow -> {
-            show_stack_overflow()
+            print_stack_overflow()
             count(errors)
           }
           Error(failure) -> {
-            show("Error", failure, #(file, function))
+            print("Error", failure, #(file, function))
             count(errors)
           }
         }
@@ -142,45 +142,31 @@ fn counted(key: String) -> Int {
   |> result.unwrap(0)
 }
 
-/// Shows the calls of a stack overflow, which has no location of its own.
-fn show_stack_overflow() -> Nil {
+/// Prints the calls of a stack overflow, which has no location of its own.
+fn print_stack_overflow() -> Nil {
   wasi.stack_overflow()
   |> string.split("\n")
   |> list.each(fn(line) { wasi.println("    " <> line) })
 }
 
-/// Shows `failure` under the name of `running`, as `kind at` its location.
-fn show(kind: String, failure: Failure, running: #(String, String)) -> Nil {
-  let message =
-    option.lazy_unwrap(failure.message, fn() {
-      failure.default_message(failure.kind)
-    })
-  wasi.println("    " <> kind <> " at " <> location(failure, running))
-  wasi.println("      " <> message)
-  list.each(start.details(failure), fn(detail) {
-    wasi.println("      " <> detail.0 <> ": " <> detail.1)
-  })
+/// Prints `failure` under the name of `running`, as `kind at` its location.
+fn print(kind: String, failure: Failure, running: #(String, String)) -> Nil {
+  let title = kind <> " at " <> location(failure, running)
+  report.print(failure, title, indent: "    ")
 }
 
 /// Where `failure` is, with only what the name of `running` does not already
 /// say.
 fn location(failure: Failure, running: #(String, String)) -> String {
   let #(test_file, test_function) = running
-  let file = user_path(failure.file)
   let line = int.to_string(failure.line)
-  case file == test_file, failure.function == test_function {
+  case
+    path.to_user(failure.file) == test_file,
+    failure.function == test_function
+  {
     True, True -> "line " <> line
     True, False -> failure.function <> ":" <> line
-    False, _ -> file <> " (" <> failure.function <> ":" <> line <> ")"
-  }
-}
-
-/// The path that the user gave for `file`. The path of a module starts at the
-/// root of the package, and the user gave the path from `src`.
-fn user_path(file: String) -> String {
-  case file {
-    "src/" <> file -> file
-    file -> file
+    False, _ -> report.place(failure)
   }
 }
 

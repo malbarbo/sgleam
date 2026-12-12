@@ -9,6 +9,7 @@ import gleam/option.{type Option, None, Some}
 import gleam/string
 import gleam/wasm/reflect.{type Field, Field}
 import sgleam/color.{type Color}
+import sgleam/internal/path
 import sgleam/internal/wasi
 import sgleam/style
 
@@ -20,17 +21,11 @@ pub fn print(
   message: Option(String),
   value: Dynamic,
 ) -> Nil {
-  // The path of a module starts at the root of the package, and the user
-  // gave the path from `src`.
-  let file = case file {
-    "src/" <> file -> file
-    file -> file
-  }
   let message = case message {
     Some(message) -> " " <> message
     None -> ""
   }
-  wasi.println(file <> ":" <> int.to_string(line) <> message)
+  wasi.println(path.to_user(file) <> ":" <> int.to_string(line) <> message)
   wasi.println(show(value))
 }
 
