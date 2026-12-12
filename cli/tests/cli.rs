@@ -4034,6 +4034,61 @@ fn wasm_exits_with_1_after_a_failure() {
     assert!(out.starts_with("Stack overflow\n"), "{out}");
 }
 
+// The program fills the pipe of stdout, which no one reads, so the message of
+// the stack overflow waits. An interrupt that comes before the overflow also
+// ends the program, so a slow machine can only make the test pass.
+#[cfg(target_os = "linux")]
+#[test]
+fn wasm_interrupt_stops_the_message_of_a_failure() {
+    use std::process::Stdio;
+    use std::time::{Duration, Instant};
+
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    std::fs::write(
+        dir.path().join("main.gleam"),
+        indoc! {"
+            import gleam/string
+            import sgleam/wasi
+
+            pub fn main() {
+              wasi.println(string.repeat(\"x\", 65_535))
+              forever(0)
+            }
+
+            fn forever(n: Int) -> Int {
+              n + forever(n)
+            }
+        "},
+    )
+    .expect("write the module");
+    let mut child = std::process::Command::new(assert_cmd::cargo::cargo_bin!("sgleam"))
+        .current_dir(dir.path())
+        .args(["wasm", "main.gleam"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("run sgleam");
+    std::thread::sleep(Duration::from_secs(3));
+    let waiting = child.try_wait().expect("look at sgleam").is_none();
+    assert!(waiting, "the pipe did not fill");
+    let id = libc::pid_t::try_from(child.id()).expect("a process id");
+    // SAFETY: `kill` only sends a signal.
+    let _ = unsafe { libc::kill(id, libc::SIGINT) };
+    let end = Instant::now() + Duration::from_secs(10);
+    let status = loop {
+        match child.try_wait().expect("look at sgleam") {
+            None if Instant::now() < end => std::thread::sleep(Duration::from_millis(20)),
+            status => break status,
+        }
+    };
+    if status.is_none() {
+        child.kill().expect("end sgleam");
+        child.wait().expect("wait for sgleam");
+    }
+    assert_eq!(status.and_then(|status| status.code()), Some(1));
+}
+
 // The program on the gleam wasm backend reads stdin from WASI, and a `\r\n`
 // ends a line as a `\n` does. A `\r` without a `\n` stays in the line.
 #[test]

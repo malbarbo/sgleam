@@ -94,6 +94,8 @@ fn stopped(stop: Stop, wasi: &mut Wasi) -> Result<i32, SgleamError> {
         Stop::Exception => "Uncaught WebAssembly exception".into(),
         Stop::Trap(trap) => format!("WebAssembly trap: {trap}"),
     };
+    // No one may be reading the stdout, and then an interrupt ends the wait.
+    let _ticker = Ticker::start(|| ());
     wasi.print(&message);
     Err(SgleamError::UserProgramFailed)
 }
