@@ -166,6 +166,13 @@ impl Project {
             .to_path_buf()
     }
 
+    /// The path the user gave to a source file, from the one that the compiled
+    /// code uses, which `source_path` gives.
+    pub fn user_source_path(path: &str) -> &Utf8Path {
+        let path = Utf8Path::new(path);
+        path.strip_prefix(Project::source_path("")).unwrap_or(path)
+    }
+
     /// The path of the file `name` under the source root. It separates with
     /// `/`, as `echo` and the runtime expect, and `join` gives `\` on Windows.
     pub fn source_file(name: &str) -> Utf8PathBuf {

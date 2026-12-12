@@ -4,6 +4,8 @@ use std::fmt::{self, Display, Formatter};
 
 use gleam_core::webassembly::LinesFunction;
 
+use crate::gleam::Project;
+
 /// How many frames of a stack overflow an engine keeps. A cycle of n calls
 /// shows in 2n of them.
 pub(super) const MAX_FRAMES: usize = 100;
@@ -21,12 +23,9 @@ pub(super) struct Call {
 impl Call {
     /// A call at `line` of `function`.
     pub(super) fn new(function: &LinesFunction, line: Option<u32>) -> Call {
-        // The path of a module starts at the root of the package, and the user
-        // gave the path from `src`.
-        let file = function.file.strip_prefix("src/").unwrap_or(&function.file);
         Call {
             function: function.name.clone(),
-            file: file.into(),
+            file: Project::user_source_path(&function.file).to_string(),
             line,
         }
     }
