@@ -37,21 +37,64 @@ use std::{
 };
 use tar::Archive;
 
-use crate::{GLEAM_IO, GLEAM_STDLIB, error::show_diagnostics};
+use crate::{GLEAM_STDLIB, error::show_diagnostics};
 
 #[derive(Clone)]
 pub struct Project {
     pub fs: InMemoryFileSystem,
+    backend: Backend,
     stdlib: imbl::HashMap<EcoString, ModuleInterface>,
     /// One generator for every package, as an interface keeps the ids of its
     /// type variables and the next package must not reuse them.
     ids: UniqueIdGenerator,
 }
 
+/// What a project compiles to.
+#[derive(Clone, Copy)]
+enum Backend {
+    JavaScript,
+    WebAssembly,
+}
+
+impl Backend {
+    fn target(self) -> Target {
+        match self {
+            Backend::JavaScript => Target::JavaScript,
+            Backend::WebAssembly => Target::WebAssembly,
+        }
+    }
+
+    fn codegen(self) -> TargetCodegenConfiguration {
+        match self {
+            Backend::JavaScript => TargetCodegenConfiguration::JavaScript {
+                emit_typescript_definitions: false,
+                emit_source_maps: true,
+                prelude_location: Project::prelude().into(),
+            },
+            // With `programs`, the compiler would give a program for each
+            // module, also those of the library of sgleam, and only one runs.
+            // `WebAssemblyBuild` asks for that one.
+            Backend::WebAssembly => TargetCodegenConfiguration::WebAssembly {
+                config: WebAssemblyConfig::default(),
+                programs: false,
+            },
+        }
+    }
+}
+
+/// The JavaScript target.
 impl Default for Project {
     fn default() -> Project {
+        Project::new(Backend::JavaScript).0
+    }
+}
+
+impl Project {
+    /// A project with the library of sgleam, and the modules of the stdlib.
+    fn new(backend: Backend) -> (Project, Vec<Module>) {
         let mut project = Project {
             fs: InMemoryFileSystem::new(),
+            backend,
             stdlib: imbl::HashMap::new(),
             ids: UniqueIdGenerator::new(),
         };
@@ -70,12 +113,12 @@ impl Default for Project {
         }
 
         project.write_out("prelude.mjs", gleam_core::javascript::PRELUDE);
-        project.stdlib = project.compile_stdlib();
-        project
+        let mut interfaces = imbl::HashMap::new();
+        let stdlib = project.compile_stdlib(&mut interfaces);
+        project.stdlib = interfaces;
+        (project, stdlib)
     }
-}
 
-impl Project {
     fn root() -> &'static Utf8Path {
         "/".into()
     }
@@ -212,24 +255,23 @@ impl Project {
 
     /// The stdlib is its own package, as only `gleam_stdlib` can call the
     /// builtins of the webassembly backend. Its warnings are not the user's.
-    fn compile_stdlib(&self) -> imbl::HashMap<EcoString, ModuleInterface> {
-        let config = PackageConfig {
-            name: "gleam_stdlib".into(),
-            target: Target::JavaScript,
-            ..Default::default()
-        };
-        let mut modules = imbl::HashMap::new();
+    fn compile_stdlib(
+        &self,
+        interfaces: &mut imbl::HashMap<EcoString, ModuleInterface>,
+    ) -> Vec<Module> {
         self.compile_package(
-            &config,
-            &Project::javascript(),
+            &PackageConfig {
+                name: "gleam_stdlib".into(),
+                target: self.backend.target(),
+                ..Default::default()
+            },
             Project::stdlib_root(),
             Project::stdlib_out(),
             Rc::new(NullWarningEmitterIO),
-            &mut modules,
+            interfaces,
             &mut imbl::HashMap::new(),
         )
-        .expect("Compile the stdlib");
-        modules
+        .expect("Compile the stdlib")
     }
 
     pub fn compile_with_modules(
@@ -239,8 +281,7 @@ impl Project {
         defined_modules: &mut imbl::HashMap<EcoString, DefinedModuleOrigin>,
     ) -> Result<Vec<Module>, Error> {
         self.compile_package(
-            &Project::user_config(Target::JavaScript),
-            &Project::javascript(),
+            &self.user_config(),
             Project::root(),
             Project::out(),
             warnings,
@@ -249,72 +290,10 @@ impl Project {
         )
     }
 
-    /// Compiles the stdlib and the user's package to WebAssembly, and returns
-    /// the program of `module`, a module of the user's package. It shows no
-    /// warning, as the compilation to JavaScript shows the same ones.
-    pub fn compile_webassembly(&self, module: &str) -> Result<Vec<u8>, Error> {
-        // The user's code still can not import gleam/io, as the compile to
-        // JavaScript comes first and has no gleam/io.
-        self.fs.write(
-            Utf8Path::new(&format!("{}/src/gleam/io.gleam", Project::stdlib_root())),
-            GLEAM_IO,
-        )?;
-        // With `programs`, the compiler would give a program for each module,
-        // also those of the library of sgleam, and only one runs.
-        let target = TargetCodegenConfiguration::WebAssembly {
-            config: WebAssemblyConfig::default(),
-            programs: false,
-        };
-        let out = Project::webassembly_out("build");
-        let mut interfaces = imbl::HashMap::new();
-        let mut dependencies = self.compile_package(
-            &PackageConfig {
-                name: "gleam_stdlib".into(),
-                target: Target::WebAssembly,
-                ..Default::default()
-            },
-            &target,
-            Project::stdlib_root(),
-            &Project::webassembly_out("gleam_stdlib"),
-            Rc::new(NullWarningEmitterIO),
-            &mut interfaces,
-            &mut imbl::HashMap::new(),
-        )?;
-        let modules = self.compile_package(
-            &Project::user_config(Target::WebAssembly),
-            &target,
-            Project::root(),
-            &out,
-            Rc::new(NullWarningEmitterIO),
-            &mut interfaces,
-            &mut imbl::HashMap::new(),
-        )?;
-        let (program, imported): (Vec<_>, Vec<_>) = modules
-            .into_iter()
-            .partition(|compiled| compiled.name == module);
-        dependencies.extend(imported);
-        WebAssembly::new(&out, webassembly_config()).programs(&self.fs, &program, &dependencies)?;
-        self.fs.read_bytes(&out.join(format!("{module}.wasm")))
-    }
-
-    /// The output root of the package `name` on WebAssembly, separated with
-    /// `/` as `source_file` is.
-    fn webassembly_out(name: &str) -> Utf8PathBuf {
-        format!("/webassembly/{name}").into()
-    }
-
-    fn javascript() -> TargetCodegenConfiguration {
-        TargetCodegenConfiguration::JavaScript {
-            emit_typescript_definitions: false,
-            emit_source_maps: true,
-            prelude_location: Project::prelude().into(),
-        }
-    }
-
-    fn user_config(target: Target) -> PackageConfig {
+    fn user_config(&self) -> PackageConfig {
         // echo shows a dict only when gleam_stdlib is a dependency.
         PackageConfig {
-            target,
+            target: self.backend.target(),
             dependencies: [(
                 "gleam_stdlib".into(),
                 Requirement::Path {
@@ -326,24 +305,23 @@ impl Project {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn compile_package(
         &self,
         config: &PackageConfig,
-        target: &TargetCodegenConfiguration,
         root: &Utf8Path,
         out: &Utf8Path,
         warnings: Rc<dyn WarningEmitterIO>,
         existing_modules: &mut imbl::HashMap<EcoString, ModuleInterface>,
         defined_modules: &mut imbl::HashMap<EcoString, DefinedModuleOrigin>,
     ) -> Result<Vec<Module>, Error> {
+        let codegen = self.backend.codegen();
         let mut compiler = PackageCompiler::new(
             config,
             Mode::Dev,
             root,
             out,
             out,
-            target,
+            &codegen,
             self.ids.clone(),
             self.fs.clone(),
         );
@@ -578,18 +556,97 @@ pub fn copy_files_and_build(
     project: &mut Project,
     paths: &[Utf8PathBuf],
 ) -> Result<Built, gleam_core::Error> {
-    let mut names = Vec::with_capacity(paths.len());
-    for path in paths {
-        names.push(if validate_path(path) {
-            Some(project.copy_file_to_source(path)?)
-        } else {
-            None
-        });
-    }
+    let names = copy_files(project, paths)?;
     let mut modules = project.compile(false)?;
     modules.retain(|module| !is_builtin_module(&module.name));
     Ok(Built { modules, names })
 }
+
+/// Copies each file of `paths` to `project`, and returns the modules they
+/// become, as `Built` keeps them.
+fn copy_files(
+    project: &mut Project,
+    paths: &[Utf8PathBuf],
+) -> Result<Vec<Option<EcoString>>, Error> {
+    paths
+        .iter()
+        .map(|path| {
+            validate_path(path)
+                .then(|| project.copy_file_to_source(path))
+                .transpose()
+        })
+        .collect()
+}
+
+/// The user's files compiled for WebAssembly, from which a program is made.
+pub struct WebAssemblyBuild {
+    project: Project,
+    /// The interface of every module, the stdlib too.
+    interfaces: imbl::HashMap<EcoString, ModuleInterface>,
+    /// Every module, the ones of the stdlib and of the library of sgleam too,
+    /// as a program has inside it the modules that it imports.
+    built: Built,
+}
+
+impl WebAssemblyBuild {
+    pub fn new(paths: &[Utf8PathBuf]) -> Result<WebAssemblyBuild, Error> {
+        let (mut project, mut modules) = Project::new(Backend::WebAssembly);
+        let names = copy_files(&mut project, paths)?;
+        let mut interfaces = project.stdlib_modules();
+        modules.extend(project.compile_with_modules(
+            Rc::new(ConsoleWarningEmitter::with_repl(false)),
+            &mut interfaces,
+            &mut imbl::HashMap::new(),
+        )?);
+        Ok(WebAssemblyBuild {
+            project,
+            interfaces,
+            built: Built { modules, names },
+        })
+    }
+
+    /// The module that the path at `index` became.
+    pub fn module(&self, index: usize) -> Option<&Module> {
+        self.built.module(index)
+    }
+
+    /// The program that runs the `main` of `module`.
+    pub fn program(&self, module: &Module) -> Result<Vec<u8>, Error> {
+        let out = Project::out();
+        WebAssembly::new(out, webassembly_config()).programs(
+            &self.project.fs,
+            std::slice::from_ref(module),
+            &self.built.modules,
+        )?;
+        self.project
+            .fs
+            .read_bytes(&out.join(format!("{}.wasm", module.name)))
+    }
+
+    /// The program that runs the `main` of a launcher with `source`, which
+    /// can import every module of the build.
+    pub fn launcher_program(&mut self, source: &str) -> Result<Vec<u8>, Error> {
+        let root = Utf8Path::new("/launcher");
+        self.project
+            .fs
+            .write(&root.join("src").join(format!("{LAUNCHER}.gleam")), source)?;
+        // It has the name of the user's package, as the compiler gives to
+        // `check.run` only the `assert`s of the package of the program.
+        let launcher = self.project.compile_package(
+            &self.project.user_config(),
+            root,
+            &root.join("build"),
+            Rc::new(NullWarningEmitterIO),
+            &mut self.interfaces,
+            &mut imbl::HashMap::new(),
+        )?;
+        self.program(get_module(&launcher, LAUNCHER).expect("the module of the launcher"))
+    }
+}
+
+/// The module whose `main` calls the `smain` or the tests of a program on the
+/// WebAssembly target.
+const LAUNCHER: &str = "sgleam/launcher";
 
 fn validate_path(path: &Utf8Path) -> bool {
     // The path is the module name, so it cannot leave the current directory.

@@ -42,6 +42,10 @@ What is open, one line each, with where its detail lives.
   the export to LCOV, and the marks in the replay of a simplecode recording
   ("What landed" of `plans/done/007-coverage.md`).
 
+- **wasm, a false warning**: `sgleam wasm` says "This value is never used" of
+  a `check.eq(...)` or a `system.sleep(...)` on a line of its own. Both are
+  external functions of JavaScript only, which the analysis for WebAssembly
+  seems to take for pure. Check it in the review of the compiler.
 - **WAMR, the line of each call in a stack overflow**: the fast interpreter
   has no map from its code to the offsets of the module, so a function with
   calls on two lines shows no line. The map is a change in WAMR ("Options

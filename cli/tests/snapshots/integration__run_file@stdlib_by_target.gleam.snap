@@ -1,0 +1,9 @@
+---
+source: cli/tests/integration.rs
+---
+STDOUT
+stdlib_by_target.gleam:6
+[//utfcodepoint(a), //utfcodepoint(é)]
+stdlib_by_target.gleam:7
+Lt
+STDERR

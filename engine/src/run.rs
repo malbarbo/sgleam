@@ -11,7 +11,9 @@ use crate::{
     coverage,
     engine::{Engine, MainFunction, SMAIN},
     error::SgleamError,
-    gleam::{Built, Project, copy_files_and_build, fn_type_to_string, get_function},
+    gleam::{
+        Built, Project, WebAssemblyBuild, copy_files_and_build, fn_type_to_string, get_function,
+    },
     host::HostOptions,
     swriteln,
 };
@@ -57,38 +59,41 @@ pub fn run_module(
 /// The program reads its arguments when it runs, and `args` only tell if it
 /// takes them.
 pub fn build_webassembly(paths: &[Utf8PathBuf], args: &[String]) -> Result<Vec<u8>, SgleamError> {
-    let program = paths.first().expect("a path to build");
-    let mut project = Project::default();
-    let built = copy_files_and_build(&mut project, paths)?;
-    let module = built.module(0).ok_or_else(|| SgleamError::NotAModule {
-        path: program.clone(),
-    })?;
-    let name = match entry_point(module, program, Target::WebAssembly, args)? {
-        MainFunction::Smain { kind } => {
-            let launcher = launcher(module, smain_argument(kind));
-            project.write_source(&format!("{LAUNCHER}.gleam"), &launcher);
-            LAUNCHER
-        }
-        _ => &module.name,
-    };
-    Ok(project.compile_webassembly(name)?)
+    let mut build = WebAssemblyBuild::new(paths)?;
+    let (module, path) = webassembly_program(&build, paths)?;
+    Ok(
+        match entry_point(module, path, Target::WebAssembly, args)? {
+            MainFunction::Smain { kind } => {
+                let launcher = smain_launcher(module, smain_argument(kind));
+                build.launcher_program(&launcher)?
+            }
+            _ => build.program(module)?,
+        },
+    )
 }
 
 /// The WebAssembly program that runs the `_examples` functions of the first
 /// of `paths`, as `run_test` runs them on JavaScript.
 pub fn build_webassembly_tests(paths: &[Utf8PathBuf]) -> Result<Vec<u8>, SgleamError> {
-    let program = paths.first().expect("a path to build");
-    let mut project = Project::default();
-    let built = copy_files_and_build(&mut project, paths)?;
-    let module = built.module(0).ok_or_else(|| SgleamError::NotAModule {
-        path: program.clone(),
-    })?;
-    let launcher = tests_launcher(module, program)?;
-    project.write_source(&format!("{LAUNCHER}.gleam"), &launcher);
-    Ok(project.compile_webassembly(LAUNCHER)?)
+    let mut build = WebAssemblyBuild::new(paths)?;
+    let (module, path) = webassembly_program(&build, paths)?;
+    let launcher = tests_launcher(module, path)?;
+    Ok(build.launcher_program(&launcher)?)
 }
 
-/// The source of `LAUNCHER` that runs each public `_examples` function of
+/// The module of the first of `paths`, the program, with its path.
+fn webassembly_program<'a>(
+    build: &'a WebAssemblyBuild,
+    paths: &'a [Utf8PathBuf],
+) -> Result<(&'a Module, &'a Utf8Path), SgleamError> {
+    let path = paths.first().expect("a path to build");
+    match build.module(0) {
+        Some(module) => Ok((module, path)),
+        None => Err(SgleamError::NotAModule { path: path.clone() }),
+    }
+}
+
+/// The source of the launcher that runs each public `_examples` function of
 /// `module` without arguments with `check.run_tests`, in the order of their
 /// names, and exits with 1 when one does not pass. An error names the module
 /// by `path`.
@@ -129,10 +134,6 @@ fn tests_launcher(module: &Module, path: &Utf8Path) -> Result<String, SgleamErro
     ))
 }
 
-/// The module whose `main` calls the `smain` of a program on the WebAssembly
-/// target, which has no launcher of its own.
-const LAUNCHER: &str = "sgleam/launcher";
-
 /// The argument, as a Gleam expression, that `try_main` passes to an `smain`
 /// of `kind`. The program reads stdin and the env from WASI when it starts,
 /// as `try_main` reads them.
@@ -145,23 +146,23 @@ fn smain_argument(kind: &str) -> &'static str {
     }
 }
 
-/// The source of `LAUNCHER` for `module`, which passes `argument` to
+/// The source of the launcher for `module`, which passes `argument` to
 /// `smain`. It prints the result of `smain` as `try_main` does, with the
 /// printer that the type of the result picks.
-fn launcher(module: &Module, argument: &str) -> String {
+fn smain_launcher(module: &Module, argument: &str) -> String {
     let smain = get_function(module, SMAIN).expect("a module with smain");
     let call = format!("program.smain({argument})");
     let show = if smain.return_type.same_as(&type_::string()) {
-        format!("io.println({call})")
+        format!("wasi.println({call})")
     } else if smain.return_type.same_as(&type_::nil()) {
         call
     } else {
-        format!("io.println(string.inspect({call}))")
+        format!("wasi.println(string.inspect({call}))")
     };
-    // The alias keeps a module of the user's named `io` or `env` apart from
+    // The alias keeps a module of the user's named `string` or `env` apart from
     // the modules of the launcher.
     format!(
-        "import gleam/io\nimport gleam/string\nimport sgleam/env\nimport sgleam/wasi\n\
+        "import gleam/string\nimport sgleam/env\nimport sgleam/wasi\n\
          import {} as program\n\npub fn main() {{\n  {show}\n}}\n",
         module.name
     )

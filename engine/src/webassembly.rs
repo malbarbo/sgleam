@@ -1,7 +1,7 @@
 //! Runs a program that gleam compiled to WebAssembly. The program calls the
-//! seven WASI functions that `sgleam/wasi` and `gleam/io` import, and
-//! `env.wasm_try`, which `failure.isolate` imports. The engine that answers
-//! them is wasmtime, or WAMR with the feature `wamr`.
+//! seven WASI functions that `sgleam/wasi` imports, and `env.wasm_try`, which
+//! `failure.isolate` imports. The engine that answers them is wasmtime, or
+//! WAMR with the feature `wamr`.
 
 mod wasi;
 
