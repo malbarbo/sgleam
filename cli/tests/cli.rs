@@ -4016,6 +4016,24 @@ fn wasm_interrupt_stops_a_read_of_stdin() {
     assert_eq!(err, "Interrupted.\n");
 }
 
+#[test]
+fn wasm_exits_with_1_after_a_failure() {
+    let source = indoc! {"
+        pub fn main() {
+          forever(0)
+        }
+
+        fn forever(n: Int) -> Int {
+          n + forever(n)
+        }
+    "};
+    let output = run_in_dir(&[("app.gleam", source)], &["wasm", "app.gleam"], None);
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(String::from_utf8_lossy(&output.stderr), "");
+    let out = String::from_utf8_lossy(&output.stdout);
+    assert!(out.starts_with("Stack overflow\n"), "{out}");
+}
+
 // The program on the gleam wasm backend reads stdin from WASI, and a `\r\n`
 // ends a line as a `\n` does. A `\r` without a `\n` stays in the line.
 #[test]
