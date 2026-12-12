@@ -3943,6 +3943,35 @@ fn help_shows_the_help_of_the_command_it_names() {
     assert!(out.contains("Usage: sgleam COMMAND ..."), "got: {out}");
 }
 
+/// Starts `sgleam wasm` on a `main.gleam` with `source`, in the directory that
+/// it returns.
+#[cfg(unix)]
+fn spawn_wasm(
+    source: &str,
+    stdin: std::process::Stdio,
+    stderr: std::process::Stdio,
+) -> (tempfile::TempDir, std::process::Child) {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    std::fs::write(dir.path().join("main.gleam"), source).expect("write the module");
+    let child = std::process::Command::new(assert_cmd::cargo::cargo_bin!("sgleam"))
+        .current_dir(dir.path())
+        .args(["wasm", "main.gleam"])
+        .stdin(stdin)
+        .stdout(std::process::Stdio::piped())
+        .stderr(stderr)
+        .spawn()
+        .expect("run sgleam");
+    (dir, child)
+}
+
+/// Sends Ctrl-C to `child`.
+#[cfg(unix)]
+fn interrupt(child: &std::process::Child) {
+    let id = libc::pid_t::try_from(child.id()).expect("a process id");
+    // SAFETY: `kill` only sends a signal.
+    let _ = unsafe { libc::kill(id, libc::SIGINT) };
+}
+
 /// Runs `main.gleam` with `source` on the webassembly backend, sends it
 /// Ctrl-C after its first line, and returns the code and the stderr of
 /// sgleam. Stdin stays open, so a read of stdin waits.
@@ -3951,24 +3980,13 @@ fn interrupt_wasm(source: &str) -> (Option<i32>, String) {
     use std::io::{BufRead, BufReader, Read};
     use std::process::Stdio;
 
-    let dir = tempfile::tempdir().expect("a temporary directory");
-    std::fs::write(dir.path().join("main.gleam"), source).expect("write the module");
-    let mut child = std::process::Command::new(assert_cmd::cargo::cargo_bin!("sgleam"))
-        .current_dir(dir.path())
-        .args(["wasm", "main.gleam"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("run sgleam");
+    let (_dir, mut child) = spawn_wasm(source, Stdio::piped(), Stdio::piped());
     let _stdin = child.stdin.take();
     let mut stdout = BufReader::new(child.stdout.take().expect("the stdout of sgleam"));
     let mut line = String::new();
     stdout.read_line(&mut line).expect("read the first line");
     assert_eq!(line, "started\n");
-    let id = libc::pid_t::try_from(child.id()).expect("a process id");
-    // SAFETY: `kill` only sends a signal.
-    let _ = unsafe { libc::kill(id, libc::SIGINT) };
+    interrupt(&child);
     let status = child.wait().expect("wait for sgleam");
     let mut err = String::new();
     child
@@ -4045,9 +4063,7 @@ fn wasm_interrupt_stops_the_message_of_a_failure() {
     use std::process::Stdio;
     use std::time::{Duration, Instant};
 
-    let dir = tempfile::tempdir().expect("a temporary directory");
-    std::fs::write(
-        dir.path().join("main.gleam"),
+    let (_dir, mut child) = spawn_wasm(
         indoc! {"
             import gleam/string
             import sgleam/internal/wasi
@@ -4062,16 +4078,9 @@ fn wasm_interrupt_stops_the_message_of_a_failure() {
               n + forever(n)
             }
         "},
-    )
-    .expect("write the module");
-    let mut child = std::process::Command::new(assert_cmd::cargo::cargo_bin!("sgleam"))
-        .current_dir(dir.path())
-        .args(["wasm", "main.gleam"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .expect("run sgleam");
+        Stdio::null(),
+        Stdio::null(),
+    );
     // Sgleam handles Ctrl-C before the program starts.
     let mut line = [0; 8];
     let mut stdout = child.stdout.take().expect("the stdout of sgleam");
@@ -4080,9 +4089,7 @@ fn wasm_interrupt_stops_the_message_of_a_failure() {
     std::thread::sleep(Duration::from_secs(1));
     let waiting = child.try_wait().expect("look at sgleam").is_none();
     assert!(waiting, "the pipe did not fill");
-    let id = libc::pid_t::try_from(child.id()).expect("a process id");
-    // SAFETY: `kill` only sends a signal.
-    let _ = unsafe { libc::kill(id, libc::SIGINT) };
+    interrupt(&child);
     let end = Instant::now() + Duration::from_secs(10);
     let status = loop {
         match child.try_wait().expect("look at sgleam") {

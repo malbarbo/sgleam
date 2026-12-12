@@ -7,8 +7,8 @@ fn main() {
     println!("cargo:rerun-if-changed=tests/images");
 
     let mut src = String::new();
-    let all: fn(&Path) -> bool = |_| true;
-    let checks: fn(&Path) -> bool = |path| file_name(path).starts_with("check");
+    let all: fn(&str) -> bool = |_| true;
+    let checks: fn(&str) -> bool = |name| name.starts_with("check");
     // Each row is the directory, the snapshot, the arguments before the file,
     // the function of `integration.rs` that runs the test, and the files to
     // keep. With `-d none` a world opens no display, and prints the word
@@ -84,13 +84,13 @@ fn tests(
     snapshot: &str,
     args: &str,
     check: &str,
-    keep: fn(&Path) -> bool,
+    keep: fn(&str) -> bool,
 ) {
     let mut names: Vec<String> = fs::read_dir(dir)
         .unwrap_or_else(|e| panic!("read {dir}: {e}"))
-        .map(|entry| entry.expect("a directory entry").path())
-        .filter(|path| file_name(path).ends_with(".gleam") && keep(path))
-        .map(|path| file_name(&path).to_string())
+        .map(|entry| entry.expect("a directory entry").file_name())
+        .map(|name| name.to_str().expect("a utf8 file name").to_string())
+        .filter(|name| name.ends_with(".gleam") && keep(name))
         .collect();
     names.sort();
 
@@ -113,12 +113,6 @@ fn tests(
             "#[test]\nfn {ident}() {{ {check}(\"{snapshot}\", \"{args}\", \"{dir}/{name}\"); }}"
         );
     }
-}
-
-fn file_name(path: &Path) -> &str {
-    path.file_name()
-        .and_then(|name| name.to_str())
-        .expect("a utf8 file name")
 }
 
 /// A file name is not an identifier: `.invalid.gleam` and `Invalid.gleam` are
