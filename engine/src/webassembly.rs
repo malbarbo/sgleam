@@ -3,13 +3,17 @@
 //! `env.wasm_try`, which `failure.isolate` imports. The engine that answers
 //! them is wasmtime, or WAMR with the feature `wamr`.
 
-#[cfg(feature = "wamr")]
-mod calls;
+mod wasi;
+
 #[cfg(feature = "wamr")]
 mod wamr;
-mod wasi;
+#[cfg(feature = "wamr")]
+use wamr as engine;
+
 #[cfg(all(feature = "wasmtime", not(feature = "wamr")))]
 mod wasmtime;
+#[cfg(all(feature = "wasmtime", not(feature = "wamr")))]
+use wasmtime as engine;
 
 // With both features on, WAMR runs the programs and wasmtime is not used,
 // which cargo warns about.
@@ -28,11 +32,7 @@ use gleam_core::webassembly::LinesFunction;
 
 use crate::error::{SgleamError, show_error};
 use crate::host::{self, check_interrupt};
-#[cfg(feature = "wamr")]
-use wamr as engine;
 use wasi::{WASI, WASI_FUNCTIONS, Wasi};
-#[cfg(all(feature = "wasmtime", not(feature = "wamr")))]
-use wasmtime as engine;
 
 /// The import of `failure.isolate`, which calls a function of the program
 /// and returns 1 when a stack overflow ended the call.
@@ -182,6 +182,10 @@ fn stack_overflow(frames: &[String]) -> String {
     }
     text
 }
+
+/// How many frames of a stack overflow an engine keeps. A cycle of n calls
+/// shows in 2n of them.
+const MAX_FRAMES: usize = 100;
 
 /// One round of the cycle that repeats until the end of `frames`, at its
 /// smallest rotation, or every frame when no cycle repeats twice. This is

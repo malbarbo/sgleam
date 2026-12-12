@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 use gleam_core::webassembly::Lines;
 use wasmparser::{Operator, Parser, Payload, TypeRef};
 
-use super::frame;
+use super::super::frame;
 
 /// What a call instruction calls.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

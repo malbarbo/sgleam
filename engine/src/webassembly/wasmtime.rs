@@ -9,7 +9,7 @@ use wasmtime::{
 };
 
 use super::wasi::{self, EFAULT, WASI, Wasi, errno};
-use super::{Stop, Ticker, WASM_TRY, check_import, frame, stopped};
+use super::{MAX_FRAMES, Stop, Ticker, WASM_TRY, check_import, frame, stopped};
 use crate::error::SgleamError;
 use crate::host::check_interrupt;
 
@@ -82,8 +82,7 @@ fn config() -> Config {
         .wasm_exceptions(true)
         .epoch_interruption(true)
         .max_wasm_stack(MAX_WASM_STACK)
-        // A cycle of n calls shows in 2n frames.
-        .wasm_backtrace_max_frames(NonZeroUsize::new(100))
+        .wasm_backtrace_max_frames(NonZeroUsize::new(MAX_FRAMES))
         // `Engine::new` turns down a wasm stack larger than this one, which
         // only a call with `async` takes.
         .async_stack_size(MAX_WASM_STACK + HOST_STACK);

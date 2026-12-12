@@ -3,28 +3,26 @@
 //! WAMR is built, and `wasm_export.h` and `gc_export.h` of WAMR describe the
 //! functions called here.
 
+mod calls;
+
 use std::cell::RefCell;
-use std::ffi::{CStr, c_char, c_void};
+use std::ffi::{CString, c_char, c_void};
 use std::ptr::{null, null_mut};
 use std::sync::Arc;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicPtr, Ordering};
 
-use wasmparser::{CompositeInnerType, Parser, Payload, RefType, TypeRef, ValType};
+use wasmparser::{CompositeInnerType, Parser, Payload, RefType, SubType, TypeRef, ValType};
 
-use super::calls::Calls;
 use super::wasi::{self, EFAULT, WASI, WASI_FUNCTIONS, Wasi, errno};
-use super::{Stop, Ticker, WASM_TRY, check_import, stopped};
+use super::{MAX_FRAMES, Stop, Ticker, WASM_TRY, check_import, stopped};
 use crate::error::SgleamError;
 use crate::host::check_interrupt;
+use calls::Calls;
 
 /// The stack of a program, which fits more than 400_000 calls of a small
 /// function. Only the part that the calls touch takes memory.
 const WASM_STACK: u32 = 64 * 1024 * 1024;
-
-/// How many functions of the stack a stack overflow keeps. A cycle of n calls
-/// shows in 2n of them.
-const MAX_FRAMES: usize = 100;
 
 #[repr(C)]
 struct Module {
@@ -188,31 +186,75 @@ pub(super) fn run(program: &[u8], wasi: Wasi) -> Result<i32, SgleamError> {
     stopped(stop, &mut state.wasi)
 }
 
+/// A function that a program can import.
+struct Import {
+    module: &'static str,
+    name: &'static str,
+    function: *mut c_void,
+    params: &'static [ValType],
+    results: &'static [ValType],
+}
+
+impl Import {
+    /// The signature as `wasm_runtime_register_natives` takes it, such as
+    /// "(iI)i".
+    fn signature(&self) -> String {
+        let letters = |types: &[ValType]| -> String {
+            types
+                .iter()
+                .map(|ty| match ty {
+                    ValType::I32 => 'i',
+                    ValType::I64 => 'I',
+                    ValType::F32 => 'f',
+                    ValType::F64 => 'F',
+                    ValType::V128 => 'V',
+                    ValType::Ref(_) => 'r',
+                })
+                .collect()
+        };
+        format!("({}){}", letters(self.params), letters(self.results))
+    }
+}
+
+/// The functions that answer the imports of a program.
+fn imports() -> [Import; WASI_FUNCTIONS.len() + 1] {
+    use ValType::{I32, I64};
+    let import = |module, name, function, params, results| Import {
+        module,
+        name,
+        function,
+        params,
+        results,
+    };
+    #[rustfmt::skip]
+    let imports = [
+        import(WASI, "args_sizes_get", args_sizes_get as *mut c_void, &[I32, I32], &[I32]),
+        import(WASI, "args_get", args_get as *mut c_void, &[I32, I32], &[I32]),
+        import(WASI, "random_get", random_get as *mut c_void, &[I32, I32], &[I32]),
+        import(WASI, "clock_time_get", clock_time_get as *mut c_void, &[I32, I64, I32], &[I32]),
+        import(WASI, "fd_read", fd_read as *mut c_void, &[I32, I32, I32, I32], &[I32]),
+        import(WASI, "fd_write", fd_write as *mut c_void, &[I32, I32, I32, I32], &[I32]),
+        import(WASI, "proc_exit", proc_exit as *mut c_void, &[I32], &[]),
+        import(
+            WASM_TRY.0, WASM_TRY.1, wasm_try as *mut c_void,
+            &[ValType::FUNCREF, ValType::Ref(RefType::ANYREF)], &[I32],
+        ),
+    ];
+    imports
+}
+
 /// Starts WAMR, once for the process.
 fn init() -> Result<(), SgleamError> {
     static INIT: OnceLock<bool> = OnceLock::new();
     let started = *INIT.get_or_init(|| {
-        // SAFETY: no other function of WAMR runs before this block ends. WAMR
-        // sorts and keeps the arrays, which are leaked. Each signature
-        // describes the function beside it.
-        unsafe {
-            if !wasm_runtime_init() {
-                return false;
-            }
-            // The log goes to stdout, with the output of the program.
-            wasm_runtime_set_log_level(LOG_LEVEL_FATAL);
-            let wasi: [NativeSymbol; WASI_FUNCTIONS.len()] = [
-                native(c"args_sizes_get", args_sizes_get as *mut c_void, c"(ii)i"),
-                native(c"args_get", args_get as *mut c_void, c"(ii)i"),
-                native(c"random_get", random_get as *mut c_void, c"(ii)i"),
-                native(c"clock_time_get", clock_time_get as *mut c_void, c"(iIi)i"),
-                native(c"fd_read", fd_read as *mut c_void, c"(iiii)i"),
-                native(c"fd_write", fd_write as *mut c_void, c"(iiii)i"),
-                native(c"proc_exit", proc_exit as *mut c_void, c"(i)"),
-            ];
-            let env = [native(c"wasm_try", wasm_try as *mut c_void, c"(rr)i")];
-            register(WASI, wasi) && register(WASM_TRY.0, env)
+        // SAFETY: no other function of WAMR runs before this one ends.
+        if !unsafe { wasm_runtime_init() } {
+            return false;
         }
+        // SAFETY: WAMR has started. Its log goes to stdout, with the output
+        // of the program.
+        unsafe { wasm_runtime_set_log_level(LOG_LEVEL_FATAL) };
+        imports().into_iter().all(register)
     });
     if started {
         Ok(())
@@ -221,42 +263,23 @@ fn init() -> Result<(), SgleamError> {
     }
 }
 
-fn native(symbol: &'static CStr, function: *mut c_void, signature: &'static CStr) -> NativeSymbol {
-    NativeSymbol {
-        symbol: symbol.as_ptr(),
-        func_ptr: function,
-        signature: signature.as_ptr(),
+/// Makes WAMR, which has started, answer `import`. WAMR keeps the symbol and
+/// the texts, so they are leaked.
+fn register(import: Import) -> bool {
+    let leak = |text: String| CString::new(text).expect("a text with no 0").into_raw();
+    let symbol = Box::leak(Box::new(NativeSymbol {
+        symbol: leak(import.name.into()),
+        func_ptr: import.function,
+        signature: leak(import.signature()),
         attachment: null_mut(),
-    }
-}
-
-/// # Safety
-///
-/// WAMR has started, and each symbol has the function of its signature.
-unsafe fn register<const N: usize>(module: &str, symbols: [NativeSymbol; N]) -> bool {
-    let Ok(module) = std::ffi::CString::new(module) else {
-        return false;
-    };
-    let symbols = Box::leak(Box::new(symbols));
-    // SAFETY: the names and the symbols live as long as the process.
-    unsafe { wasm_runtime_register_natives(module.into_raw(), symbols.as_mut_ptr(), N as u32) }
+    }));
+    // SAFETY: there is one symbol, whose signature is the one of its function,
+    // and it lives as long as the process.
+    unsafe { wasm_runtime_register_natives(leak(import.module.into()), symbol, 1) }
 }
 
 fn failed(message: &str) -> SgleamError {
     SgleamError::Other(message.into())
-}
-
-/// The parameters and the results of a function that `check_import` accepts.
-fn import_type(name: &str) -> (&'static [ValType], &'static [ValType]) {
-    use ValType::{I32, I64};
-    match name {
-        "proc_exit" => (&[I32], &[]),
-        "args_sizes_get" | "args_get" | "random_get" => (&[I32, I32], &[I32]),
-        "clock_time_get" => (&[I32, I64, I32], &[I32]),
-        "fd_read" | "fd_write" => (&[I32, I32, I32, I32], &[I32]),
-        "wasm_try" => (&[ValType::FUNCREF, ValType::Ref(RefType::ANYREF)], &[I32]),
-        name => unreachable!("the import {name}"),
-    }
 }
 
 /// WAMR runs a program with an import that no one answers, or that has
@@ -264,6 +287,7 @@ fn import_type(name: &str) -> (&'static [ValType], &'static [ValType]) {
 /// for the ones of `wasm_try`.
 fn check_imports(program: &[u8]) -> Result<(), SgleamError> {
     let invalid = |err: wasmparser::BinaryReaderError| failed(&err.to_string());
+    let provided = imports();
     let mut types = Vec::new();
     for payload in Parser::new(0).parse_all(program) {
         match payload.map_err(invalid)? {
@@ -276,12 +300,21 @@ fn check_imports(program: &[u8]) -> Result<(), SgleamError> {
                 for import in imports.into_imports() {
                     let import = import.map_err(invalid)?;
                     check_import(import.module, import.name)?;
-                    let (params, results) = import_type(import.name);
-                    let same_type = matches!(import.ty, TypeRef::Func(index)
-                    if types.get(index as usize).is_some_and(|ty| {
-                        matches!(&ty.composite_type.inner, CompositeInnerType::Func(ty)
-                            if ty.params() == params && ty.results() == results)
-                    }));
+                    let ty = match import.ty {
+                        TypeRef::Func(index) => types.get(index as usize),
+                        _ => None,
+                    };
+                    let same_type = provided
+                        .iter()
+                        .find(|provided| {
+                            (provided.module, provided.name) == (import.module, import.name)
+                        })
+                        .zip(ty)
+                        .is_some_and(|(provided, ty): (&Import, &SubType)| {
+                            matches!(&ty.composite_type.inner, CompositeInnerType::Func(ty)
+                                if ty.params() == provided.params
+                                    && ty.results() == provided.results)
+                        });
                     if !same_type {
                         return Err(failed(&format!(
                             "the import `{}` of `{}` has another type",
