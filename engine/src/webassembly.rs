@@ -1,5 +1,6 @@
-//! Runs a program that gleam compiled to WebAssembly. The program calls the
-//! functions that `sgleam/internal/wasi` imports, and `env.wasm_try`, which
+//! Runs the files of the user, and their examples, on WebAssembly, in the
+//! native binary. The program that gleam generates calls the functions that
+//! `sgleam/internal/wasi` imports, and `env.wasm_try`, which
 //! `failure.isolate` imports. The engine that answers them is wasmtime, or
 //! WAMR with the feature `wamr`.
 
@@ -27,8 +28,11 @@ compile_error!("a native sgleam needs the feature `wasmtime` or `wamr`");
 
 use std::io::{Read, Write};
 
+use camino::Utf8PathBuf;
+
 use crate::error::SgleamError;
 use crate::host;
+use crate::webassembly_program::{main_program, tests_program};
 use imports::ProgramState;
 use stack_overflow::StackOverflow;
 use ticker::Ticker;
@@ -66,10 +70,17 @@ enum Ending {
 /// fit in a byte.
 const FAILURE: u8 = 1;
 
-/// Runs `program` with `args` on the streams of the process, and returns the
-/// code that the program exits with.
-pub fn run(program: &[u8], args: &[String]) -> Result<u8, SgleamError> {
-    run_with(program, args, Io::std())
+/// Runs the `main` or the `smain` of the first of `paths`, which imports the
+/// rest, and returns the code that the program exits with. `args` are what
+/// `smain` finds in its env.
+pub fn run_main(paths: &[Utf8PathBuf], args: &[String]) -> Result<u8, SgleamError> {
+    run_with(&main_program(paths, args)?, args, Io::std())
+}
+
+/// Runs the examples of the first of `paths`, which imports the rest, and
+/// returns 0 if they all pass.
+pub fn run_test(paths: &[Utf8PathBuf]) -> Result<u8, SgleamError> {
+    run_with(&tests_program(paths)?, &[], Io::std())
 }
 
 /// Runs `program` with `args` on `io`. A failure of the program goes to the

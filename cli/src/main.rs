@@ -24,7 +24,7 @@ use engine::{
     repl::Repl,
     run::{run_check, run_main, run_test, run_test_coverage},
     shell::{Shell, Status, welcome_message},
-    webassembly_program::{main_program, tests_program},
+    webassembly,
 };
 use gleam_core::{
     error::{FileIoAction, FileIoCause, FileKind},
@@ -311,21 +311,22 @@ fn run() -> Result<(), SgleamError> {
         Command::Wasm { file, args } => {
             let file = user_module(file)?;
             let files = find_imports(vec![file])?;
-            run_webassembly(&main_program(&files, &args)?, &args)
+            exit_on_failure(webassembly::run_main(&files, &args)?);
+            Ok(())
         }
         Command::WasmTest { file } => {
             let file = user_module(file)?;
             let files = find_imports(vec![file])?;
-            run_webassembly(&tests_program(&files)?, &[])
+            exit_on_failure(webassembly::run_test(&files)?);
+            Ok(())
         }
     }
 }
 
-/// Runs `program` with `args`, and exits with its code if it is not 0.
-fn run_webassembly(program: &[u8], args: &[String]) -> Result<(), SgleamError> {
-    match engine::webassembly::run(program, args)? {
-        0 => Ok(()),
-        code => std::process::exit(code.into()),
+/// Exits with the `code` of a program if it is not 0.
+fn exit_on_failure(code: u8) {
+    if code != 0 {
+        std::process::exit(code.into());
     }
 }
 
