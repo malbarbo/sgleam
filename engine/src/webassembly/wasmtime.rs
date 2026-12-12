@@ -10,8 +10,9 @@ use wasmtime::{
 };
 
 use super::stack_overflow::{Call, MAX_FRAMES, StackOverflow};
+use super::ticker::Ticker;
 use super::wasi::{self, EFAULT, SGLEAM, WASI, Wasi, errno, memory_functions};
-use super::{Ending, Ticker, WASM_TRY, unknown_import};
+use super::{Ending, WASM_TRY, unknown_import};
 use crate::error::SgleamError;
 use crate::host::check_interrupt;
 

@@ -15,8 +15,9 @@ use std::sync::atomic::{AtomicPtr, Ordering};
 use wasmparser::{CompositeInnerType, Parser, Payload, RefType, SubType, TypeRef, ValType};
 
 use super::stack_overflow::{MAX_FRAMES, StackOverflow};
+use super::ticker::Ticker;
 use super::wasi::{self, EFAULT, SGLEAM, WASI, Wasi, errno, memory_functions};
-use super::{Ending, Ticker, WASM_TRY, unknown_import};
+use super::{Ending, WASM_TRY, unknown_import};
 use crate::error::SgleamError;
 use crate::host::check_interrupt;
 use call_sites::CallSites;
