@@ -410,12 +410,12 @@ fn stop(exception: &str, program: &[u8], stack: &[u32]) -> Stop {
         let calls = Calls::of(program);
         return Stop::StackOverflow(calls.map_or_else(Vec::new, |calls| calls.frames(stack)));
     }
+    // Such as "create struct object failed".
+    if exception.starts_with("create ") && exception.ends_with(" failed") {
+        return Stop::OutOfMemory;
+    }
     match exception {
-        "out of memory"
-        | "allocate memory failed"
-        | "create rtt type failed"
-        | "create struct object failed"
-        | "create array object failed" => Stop::OutOfMemory,
+        "out of memory" | "allocate memory failed" => Stop::OutOfMemory,
         "uncaught wasm exception" => Stop::Exception,
         trap => Stop::Trap(trap.into()),
     }
@@ -559,5 +559,26 @@ extern "C" fn wasm_try(exec_env: *mut ExecEnv, f: *mut c_void, x: *mut c_void) -
             return 1;
         }
         0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Stop, stop};
+
+    #[test]
+    fn a_failure_to_allocate_is_out_of_memory() {
+        for exception in [
+            "allocate memory failed",
+            "create array object failed",
+            "create exception object failed",
+            "create externref object failed",
+            "create rtt type failed",
+            "create struct object failed",
+            "out of memory",
+        ] {
+            let stop = stop(exception, &[], &[]);
+            assert!(matches!(stop, Stop::OutOfMemory), "{exception}: {stop:?}");
+        }
     }
 }
