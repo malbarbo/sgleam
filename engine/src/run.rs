@@ -71,8 +71,7 @@ pub fn build_webassembly(paths: &[Utf8PathBuf], args: &[String]) -> Result<Vec<u
         }
         _ => &module.name,
     };
-    project.compile_webassembly()?;
-    Ok(project.read_webassembly(name)?)
+    Ok(project.compile_webassembly(name)?)
 }
 
 /// The WebAssembly program that runs the `_examples` functions of the first
@@ -86,8 +85,7 @@ pub fn build_webassembly_tests(paths: &[Utf8PathBuf]) -> Result<Vec<u8>, SgleamE
     })?;
     let launcher = tests_launcher(module, program)?;
     project.write_source(&format!("{LAUNCHER}.gleam"), &launcher);
-    project.compile_webassembly()?;
-    Ok(project.read_webassembly(LAUNCHER)?)
+    Ok(project.compile_webassembly(LAUNCHER)?)
 }
 
 /// The source of `LAUNCHER` that runs each public `_examples` function of

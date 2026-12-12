@@ -8,6 +8,7 @@ use gleam_core::{
         Mode, Module, NullTelemetry, PackageCompiler, StaleTracker, Target,
         TargetCodegenConfiguration, module_erlang_name,
     },
+    codegen::WebAssembly,
     config::{
         PackageConfig, WasmFailure, WasmFloat, WasmFunction, WasmInt, WasmIntOverflow,
         WebAssemblyConfig,
@@ -221,7 +222,6 @@ impl Project {
         self.compile_package(
             &config,
             &Project::javascript(),
-            &[],
             Project::stdlib_root(),
             Project::stdlib_out(),
             Rc::new(NullWarningEmitterIO),
@@ -241,7 +241,6 @@ impl Project {
         self.compile_package(
             &Project::user_config(Target::JavaScript),
             &Project::javascript(),
-            &[],
             Project::root(),
             Project::out(),
             warnings,
@@ -250,82 +249,52 @@ impl Project {
         )
     }
 
-    /// Compiles the stdlib and the user's package to WebAssembly, which gives
-    /// a program for each module of the user's package. It shows no warning,
-    /// as the compilation to JavaScript shows the same ones.
-    pub fn compile_webassembly(&self) -> Result<Vec<Module>, Error> {
-        let config = WebAssemblyConfig {
-            int: WasmInt::I64,
-            float: WasmFloat::F64,
-            failure: WasmFailure::Exception,
-            int_overflow: WasmIntOverflow::Fail,
-            call_lines: true,
-            ..Default::default()
-        };
-        let stdlib_config = PackageConfig {
-            name: "gleam_stdlib".into(),
-            target: Target::WebAssembly,
-            ..Default::default()
-        };
+    /// Compiles the stdlib and the user's package to WebAssembly, and returns
+    /// the program of `module`, a module of the user's package. It shows no
+    /// warning, as the compilation to JavaScript shows the same ones.
+    pub fn compile_webassembly(&self, module: &str) -> Result<Vec<u8>, Error> {
         // The user's code still can not import gleam/io, as the compile to
         // JavaScript comes first and has no gleam/io.
         self.fs.write(
             Utf8Path::new(&format!("{}/src/gleam/io.gleam", Project::stdlib_root())),
             GLEAM_IO,
         )?;
-        let mut modules = imbl::HashMap::new();
-        let stdlib = self.compile_package(
-            &stdlib_config,
-            &TargetCodegenConfiguration::WebAssembly {
-                config: config.clone(),
-                programs: false,
+        // With `programs`, the compiler would give a program for each module,
+        // also those of the library of sgleam, and only one runs.
+        let target = TargetCodegenConfiguration::WebAssembly {
+            config: WebAssemblyConfig::default(),
+            programs: false,
+        };
+        let out = Project::webassembly_out("build");
+        let mut interfaces = imbl::HashMap::new();
+        let mut dependencies = self.compile_package(
+            &PackageConfig {
+                name: "gleam_stdlib".into(),
+                target: Target::WebAssembly,
+                ..Default::default()
             },
-            &[],
+            &target,
             Project::stdlib_root(),
             &Project::webassembly_out("gleam_stdlib"),
             Rc::new(NullWarningEmitterIO),
-            &mut modules,
+            &mut interfaces,
             &mut imbl::HashMap::new(),
         )?;
-        self.compile_package(
+        let modules = self.compile_package(
             &Project::user_config(Target::WebAssembly),
-            // Each `assert` of the user's code is a check of its own, which
-            // a test counts and goes on from.
-            &TargetCodegenConfiguration::WebAssembly {
-                config: WebAssemblyConfig {
-                    assert: Some(WasmFunction {
-                        module: "sgleam/check".into(),
-                        function: "run".into(),
-                    }),
-                    echo: Some(WasmFunction {
-                        module: "sgleam/debug".into(),
-                        function: "print".into(),
-                    }),
-                    inspect: Some(WasmFunction {
-                        module: "sgleam/debug".into(),
-                        function: "show".into(),
-                    }),
-                    start: Some(WasmFunction {
-                        module: "sgleam/run".into(),
-                        function: "start".into(),
-                    }),
-                    ..config
-                },
-                programs: true,
-            },
-            &stdlib,
+            &target,
             Project::root(),
-            &Project::webassembly_out("build"),
+            &out,
             Rc::new(NullWarningEmitterIO),
-            &mut modules,
+            &mut interfaces,
             &mut imbl::HashMap::new(),
-        )
-    }
-
-    /// The program that `compile_webassembly` wrote for `module`.
-    pub fn read_webassembly(&self, module: &str) -> Result<Vec<u8>, Error> {
-        let path = format!("{}/{module}.wasm", Project::webassembly_out("build"));
-        self.fs.read_bytes(Utf8Path::new(&path))
+        )?;
+        let (program, imported): (Vec<_>, Vec<_>) = modules
+            .into_iter()
+            .partition(|compiled| compiled.name == module);
+        dependencies.extend(imported);
+        WebAssembly::new(&out, webassembly_config()).programs(&self.fs, &program, &dependencies)?;
+        self.fs.read_bytes(&out.join(format!("{module}.wasm")))
     }
 
     /// The output root of the package `name` on WebAssembly, separated with
@@ -362,7 +331,6 @@ impl Project {
         &self,
         config: &PackageConfig,
         target: &TargetCodegenConfiguration,
-        webassembly_dependencies: &[Module],
         root: &Utf8Path,
         out: &Utf8Path,
         warnings: Rc<dyn WarningEmitterIO>,
@@ -381,7 +349,6 @@ impl Project {
         );
 
         compiler.write_metadata = true;
-        compiler.webassembly_dependencies = webassembly_dependencies;
 
         compiler
             .compile(
@@ -394,6 +361,31 @@ impl Project {
             )
             .map(|out| out.modules)
             .into_result()
+    }
+}
+
+/// How a program behaves on WebAssembly, with the functions of the library of
+/// sgleam that it calls.
+fn webassembly_config() -> WebAssemblyConfig {
+    let function = |module: &str, function: &str| {
+        Some(WasmFunction {
+            module: module.into(),
+            function: function.into(),
+        })
+    };
+    WebAssemblyConfig {
+        int: WasmInt::I64,
+        float: WasmFloat::F64,
+        failure: WasmFailure::Exception,
+        int_overflow: WasmIntOverflow::Fail,
+        call_lines: true,
+        // Each `assert` of the user's code is a check of its own, which a
+        // test counts and goes on from.
+        assert: function("sgleam/check", "run"),
+        echo: function("sgleam/debug", "print"),
+        inspect: function("sgleam/debug", "show"),
+        start: function("sgleam/run", "start"),
+        ..Default::default()
     }
 }
 
