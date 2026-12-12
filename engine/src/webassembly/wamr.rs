@@ -251,12 +251,14 @@ impl WasmType for i64 {
 }
 
 /// The functions that answer the imports of a program.
-fn imports() -> Vec<Import> {
+fn provided_imports() -> Vec<Import> {
     macro_rules! imports {
         ($($module:ident $name:ident($($param:ident: $type:ty),*);)*) => {
             vec![$({
                 extern "C" fn $name(exec_env: *mut ExecEnv, $($param: $type),*) -> i32 {
-                    call(exec_env, |memory, state| imports::$name(memory, state, $($param),*))
+                    call_with_memory(exec_env, |memory, state| {
+                        imports::$name(memory, state, $($param),*)
+                    })
                 }
                 Import {
                     module: $module,
@@ -299,12 +301,12 @@ fn init() -> Result<(), SgleamError> {
         // SAFETY: WAMR has started. Its log goes to stdout, with the output
         // of the program.
         unsafe { wasm_runtime_set_log_level(LOG_LEVEL_FATAL) };
-        imports().into_iter().all(register)
+        provided_imports().into_iter().all(register)
     });
     if started {
         Ok(())
     } else {
-        Err(failed("WAMR did not start"))
+        Err(cannot_run("WAMR did not start"))
     }
 }
 
@@ -323,7 +325,8 @@ fn register(import: Import) -> bool {
     unsafe { wasm_runtime_register_natives(leak(import.module.into()), symbol, 1) }
 }
 
-fn failed(message: &str) -> SgleamError {
+/// The error for a program that can not run, with the reason.
+fn cannot_run(message: &str) -> SgleamError {
     SgleamError::Other(message.into())
 }
 
@@ -331,8 +334,8 @@ fn failed(message: &str) -> SgleamError {
 /// another type, until it calls the import. It also takes any two references
 /// for the ones of `wasm_try`.
 fn check_imports(program: &[u8]) -> Result<(), SgleamError> {
-    let invalid = |err: wasmparser::BinaryReaderError| failed(&err.to_string());
-    let provided = imports();
+    let invalid = |err: wasmparser::BinaryReaderError| cannot_run(&err.to_string());
+    let provided = provided_imports();
     let mut types = Vec::new();
     for payload in Parser::new(0).parse_all(program) {
         match payload.map_err(invalid)? {
@@ -360,7 +363,7 @@ fn check_imports(program: &[u8]) -> Result<(), SgleamError> {
                                 && ty.results() == provided.results)
                     });
                     if !same_type {
-                        return Err(failed(&format!(
+                        return Err(cannot_run(&format!(
                             "the import `{}` of `{}` has another type",
                             import.name, import.module
                         )));
@@ -425,7 +428,7 @@ fn call_start(program: &[u8]) -> Result<Option<String>, SgleamError> {
     });
 
     let mut bytes = program.to_vec();
-    let size = u32::try_from(bytes.len()).map_err(|_| failed("the program is too large"))?;
+    let size = u32::try_from(bytes.len()).map_err(|_| cannot_run("the program is too large"))?;
     let mut error = [0; EXCEPTION_SIZE];
     // SAFETY: `bytes` and `error` have the sizes given, and `bytes` lives in
     // `LoadedModule` until the module is unloaded.
@@ -438,7 +441,7 @@ fn call_start(program: &[u8]) -> Result<Option<String>, SgleamError> {
         )
     };
     if module.is_null() {
-        return Err(failed(&text(&error)));
+        return Err(cannot_run(&text(&error)));
     }
     let module = LoadedModule {
         module,
@@ -459,19 +462,19 @@ fn call_start(program: &[u8]) -> Result<Option<String>, SgleamError> {
         let error = text(&error);
         return match error.split_once(EXCEPTION) {
             Some((_, exception)) => Ok(Some(exception.into())),
-            None => Err(failed(&error)),
+            None => Err(cannot_run(&error)),
         };
     }
     let instance = ModuleInstance(instance);
     // SAFETY: the instance is alive, and the name ends in a 0.
     let start = unsafe { wasm_runtime_lookup_function(instance.0, c"_start".as_ptr()) };
     if start.is_null() {
-        return Err(failed("the program has no _start"));
+        return Err(cannot_run("the program has no _start"));
     }
     // SAFETY: the instance is alive.
     let env = InstanceEnv(unsafe { wasm_runtime_create_exec_env(instance.0, WASM_STACK) });
     if env.0.is_null() {
-        return Err(failed("no memory for the stack of the program"));
+        return Err(cannot_run("no memory for the stack of the program"));
     }
     running.store(instance.0, Ordering::Release);
     // SAFETY: `start` is a function of the instance of `env`, with no
@@ -578,14 +581,15 @@ extern "C" fn sgleam_wamr_record_nothing(_exec_env: *mut ExecEnv) -> bool {
     false
 }
 
-/// Calls a function of WASI with the memory and the state of the program.
-fn call(
+/// Calls a function of `imports.rs` with the memory and the state of the
+/// program.
+fn call_with_memory(
     exec_env: *mut ExecEnv,
     f: impl FnOnce(&mut [u8], &mut ProgramState) -> Result<(), Errno>,
 ) -> i32 {
     // SAFETY: WAMR gives the `ExecEnv` of the call, whose instance is alive.
-    // The memory does not move or grow before the function of WASI returns,
-    // as only the program grows it, and nothing else refers to it.
+    // The memory does not move or grow before the function returns, as only
+    // the program grows it, and nothing else refers to it.
     let memory = unsafe {
         let instance = wasm_runtime_get_module_inst(exec_env);
         let memory = wasm_runtime_lookup_memory(instance, c"memory".as_ptr());

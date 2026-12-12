@@ -49,18 +49,18 @@ pub(super) fn run(
 }
 
 fn run_here(program: &[u8], state: ProgramState) -> Result<(Ending, ProgramState), SgleamError> {
-    let engine = Engine::new(&config()).map_err(other)?;
+    let engine = Engine::new(&config()).map_err(cannot_run)?;
     let _ticker = Ticker::start({
         let engine = engine.clone();
         move || engine.increment_epoch()
     });
-    let module = Module::new(&engine, program).map_err(other)?;
+    let module = Module::new(&engine, program).map_err(cannot_run)?;
     let mut linker = Linker::new(&engine);
-    add_functions(&mut linker, program).map_err(other)?;
+    add_functions(&mut linker, program).map_err(cannot_run)?;
     let instance = linker.instantiate_pre(&module).map_err(|err| {
         match err.downcast_ref::<UnknownImportError>() {
             Some(import) => unknown_import(import.module(), import.name()),
-            None => other(err),
+            None => cannot_run(err),
         }
     })?;
     let mut store = Store::new(&engine, state);
@@ -101,7 +101,8 @@ fn config() -> Config {
     config
 }
 
-fn other(err: wasmtime::Error) -> SgleamError {
+/// The error for a program that can not run, with the reason.
+fn cannot_run(err: wasmtime::Error) -> SgleamError {
     SgleamError::Other(err.into())
 }
 
@@ -123,7 +124,7 @@ fn ending(err: wasmtime::Error, program: &[u8]) -> Result<Ending, SgleamError> {
     } else if err.is::<ThrownException>() {
         Ending::UncaughtException
     } else {
-        return Err(other(err));
+        return Err(cannot_run(err));
     })
 }
 
@@ -157,7 +158,9 @@ fn add_functions(linker: &mut Linker<ProgramState>, program: &[u8]) -> wasmtime:
                 $module,
                 stringify!($name),
                 |caller: Caller<'_, ProgramState>, $($param: $type),*| {
-                    call(caller, |memory, state| imports::$name(memory, state, $($param),*))
+                    call_with_memory(caller, |memory, state| {
+                        imports::$name(memory, state, $($param),*)
+                    })
                 },
             )?;)*
         };
@@ -212,8 +215,9 @@ fn memory<'a>(
     Ok(memory.data_and_store_mut(caller))
 }
 
-/// Calls a function of WASI with the memory and the state of the program.
-fn call(
+/// Calls a function of `imports.rs` with the memory and the state of the
+/// program.
+fn call_with_memory(
     mut caller: Caller<'_, ProgramState>,
     f: impl FnOnce(&mut [u8], &mut ProgramState) -> Result<(), Errno>,
 ) -> i32 {
