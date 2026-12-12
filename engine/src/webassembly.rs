@@ -214,6 +214,17 @@ mod tests {
     }
 
     #[test]
+    fn an_exception_that_no_one_catches_says_so() {
+        let (result, out) = run(
+            r#"(module (tag $failure) (func (export "_start") (throw $failure)))"#,
+            &[],
+            "",
+        );
+        assert_eq!(result.ok(), Some(1));
+        assert_eq!(out, "Uncaught WebAssembly exception\n");
+    }
+
+    #[test]
     fn an_import_that_sgleam_does_not_provide_names_itself() {
         let (result, _) = run(
             r#"(module (import "foo" "bar" (func)) (func (export "_start")))"#,

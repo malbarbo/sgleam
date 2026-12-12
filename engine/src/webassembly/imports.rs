@@ -48,7 +48,7 @@ pub(super) fn unknown_import(module: &str, name: &str) -> SgleamError {
 }
 
 /// An error of WASI, with its number.
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Errno {
     /// The file descriptor is not open.
     Badf = 8,
@@ -278,4 +278,140 @@ pub(super) fn stack_overflow(
         store(memory, buffer, text)?;
     }
     store_u32(memory, size, text.len())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+    use std::io::{self, Read, Write};
+    use std::rc::Rc;
+    use std::time::Duration;
+
+    use super::{
+        Errno, MONOTONIC, ProgramState, REALTIME, clock_time_get, fd_read, fd_write, load_u32,
+        store, store_u32,
+    };
+    use crate::webassembly::Io;
+
+    #[derive(Clone, Default)]
+    struct Output(Rc<RefCell<Vec<u8>>>);
+
+    impl Write for Output {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            self.0.borrow_mut().write(bytes)
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// A stream where everything fails.
+    struct Broken;
+
+    impl Read for Broken {
+        fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+            Err(io::Error::other("broken"))
+        }
+    }
+
+    impl Write for Broken {
+        fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+            Err(io::Error::other("broken"))
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Err(io::Error::other("broken"))
+        }
+    }
+
+    fn broken() -> ProgramState {
+        let io = Io {
+            stdin: Box::new(Broken),
+            stdout: Box::new(Broken),
+            stderr: Box::new(Broken),
+        };
+        ProgramState::new(&[], io)
+    }
+
+    /// A memory with an iovec at 0, of the `text` at 16.
+    fn memory(text: &str) -> Vec<u8> {
+        let mut memory = vec![0; 64];
+        store(&mut memory, 16, text.as_bytes()).expect("store the text");
+        store_u32(&mut memory, 0, 16).expect("store the address");
+        store_u32(&mut memory, 4, text.len()).expect("store the size");
+        memory
+    }
+
+    #[test]
+    fn fd_write_writes_to_the_stream_of_the_descriptor() {
+        let (stdout, stderr) = (Output::default(), Output::default());
+        let io = Io {
+            stdin: Box::new(io::empty()),
+            stdout: Box::new(stdout.clone()),
+            stderr: Box::new(stderr.clone()),
+        };
+        let mut state = ProgramState::new(&[], io);
+        for (fd, text) in [(1, "out"), (2, "error")] {
+            let mut memory = memory(text);
+            assert_eq!(fd_write(&mut memory, &mut state, fd, 0, 1, 8), Ok(()));
+            assert_eq!(load_u32(&memory, 8), Ok(text.len() as u32));
+        }
+        assert_eq!(*stdout.0.borrow(), b"out");
+        assert_eq!(*stderr.0.borrow(), b"error");
+    }
+
+    #[test]
+    fn a_descriptor_that_is_not_open_is_badf() {
+        for fd in [1, 2, 3, -1] {
+            let result = fd_read(&mut memory("text"), &mut broken(), fd, 0, 1, 8);
+            assert_eq!(result, Err(Errno::Badf), "{fd}");
+        }
+        for fd in [0, 3, -1] {
+            let result = fd_write(&mut memory("text"), &mut broken(), fd, 0, 1, 8);
+            assert_eq!(result, Err(Errno::Badf), "{fd}");
+        }
+    }
+
+    #[test]
+    fn a_stream_that_fails_is_io() {
+        let result = fd_read(&mut memory("text"), &mut broken(), 0, 0, 1, 8);
+        assert_eq!(result, Err(Errno::Io));
+        for fd in [1, 2] {
+            let result = fd_write(&mut memory("text"), &mut broken(), fd, 0, 1, 8);
+            assert_eq!(result, Err(Errno::Io), "{fd}");
+        }
+    }
+
+    #[test]
+    fn an_address_out_of_the_memory_is_fault() {
+        for address in [61, 64, -1] {
+            let result = fd_write(&mut memory("text"), &mut broken(), 1, address, 1, 8);
+            assert_eq!(result, Err(Errno::Fault), "{address}");
+        }
+    }
+
+    fn time(state: &mut ProgramState, clock: i32) -> Result<Duration, Errno> {
+        let mut memory = [0; 8];
+        clock_time_get(&mut memory, state, clock, 0, 0)?;
+        Ok(Duration::from_nanos(u64::from_le_bytes(memory)))
+    }
+
+    /// The monotonic clock starts with the program, and the realtime one in
+    /// 1970.
+    #[test]
+    fn each_clock_has_its_own_start() {
+        let state = &mut broken();
+        let day = Duration::from_secs(24 * 60 * 60);
+        let first = time(state, MONOTONIC).expect("the monotonic clock");
+        let second = time(state, MONOTONIC).expect("the monotonic clock");
+        assert!(first <= second && second < day, "{first:?} {second:?}");
+        let realtime = time(state, REALTIME).expect("the realtime clock");
+        assert!(realtime > 365 * day, "{realtime:?}");
+    }
+
+    #[test]
+    fn a_clock_that_does_not_exist_is_inval() {
+        assert_eq!(time(&mut broken(), 2), Err(Errno::Inval));
+    }
 }

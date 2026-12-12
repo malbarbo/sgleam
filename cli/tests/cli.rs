@@ -4277,6 +4277,26 @@ fn wasm_smain_of_an_image_prints_what_the_repl_prints() {
 }
 
 #[test]
+fn wasm_smain_that_returns_nil_prints_nothing() {
+    let source = "pub fn smain() {\n  Nil\n}\n";
+    let output = run_in_dir(&[("app.gleam", source)], &["wasm", "app.gleam"], None);
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "");
+}
+
+/// The build skips a file with a reserved name.
+#[test]
+fn wasm_of_a_file_that_is_not_a_module() {
+    let source = "pub fn main() {\n  Nil\n}\n";
+    for command in ["wasm", "wasm-test"] {
+        let output = run_in_dir(&[("gleam.gleam", source)], &[command, "gleam.gleam"], None);
+        let err = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(1), "{command}");
+        assert!(err.contains("not a module"), "{command}: {err}");
+    }
+}
+
+#[test]
 fn wasm_refuses_an_smain_of_a_world() {
     for (name, result) in [
         ("World", "world.create(0, fn(_) { image.empty })"),
