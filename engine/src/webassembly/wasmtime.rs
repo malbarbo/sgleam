@@ -11,7 +11,7 @@ use wasmtime::{
 
 use super::stack_overflow::{Call, MAX_FRAMES, StackOverflow};
 use super::ticker::Ticker;
-use super::wasi::{self, EFAULT, SGLEAM, WASI, Wasi, errno, memory_functions};
+use super::wasi::{self, Errno, SGLEAM, WASI, Wasi, errno, memory_functions};
 use super::{Ending, WASM_TRY, unknown_import};
 use crate::error::SgleamError;
 use crate::host::check_interrupt;
@@ -197,18 +197,18 @@ fn wasm_try(
 }
 
 /// The memory of the program, with the state of the store beside it.
-fn memory<'a>(caller: &'a mut Caller<'_, Wasi>) -> Result<(&'a mut [u8], &'a mut Wasi), i32> {
+fn memory<'a>(caller: &'a mut Caller<'_, Wasi>) -> Result<(&'a mut [u8], &'a mut Wasi), Errno> {
     let memory = caller
         .get_export("memory")
         .and_then(Extern::into_memory)
-        .ok_or(EFAULT)?;
+        .ok_or(Errno::Fault)?;
     Ok(memory.data_and_store_mut(caller))
 }
 
 /// Calls a function of WASI with the memory and the state of the program.
 fn call(
     mut caller: Caller<'_, Wasi>,
-    f: impl FnOnce(&mut [u8], &mut Wasi) -> Result<(), i32>,
+    f: impl FnOnce(&mut [u8], &mut Wasi) -> Result<(), Errno>,
 ) -> i32 {
     errno(memory(&mut caller).and_then(|(memory, wasi)| f(memory, wasi)))
 }

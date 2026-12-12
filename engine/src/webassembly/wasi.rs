@@ -32,11 +32,17 @@ macro_rules! memory_functions {
 }
 pub(super) use memory_functions;
 
-const SUCCESS: i32 = 0;
-const EBADF: i32 = 8;
-pub(super) const EFAULT: i32 = 21;
-const EINVAL: i32 = 28;
-const EIO: i32 = 29;
+/// An error of WASI, with its number.
+#[derive(Clone, Copy)]
+pub(super) enum Errno {
+    /// The file descriptor is not open.
+    Badf = 8,
+    /// The address is out of the memory.
+    Fault = 21,
+    /// An argument has no meaning.
+    Inval = 28,
+    Io = 29,
+}
 
 /// The name of the program in `argv[0]`.
 const PROGRAM: &str = "program.wasm";
@@ -74,35 +80,40 @@ impl Wasi {
 }
 
 /// The number that a function of WASI returns for `result`.
-pub(super) fn errno(result: Result<(), i32>) -> i32 {
-    result.err().unwrap_or(SUCCESS)
+pub(super) fn errno(result: Result<(), Errno>) -> i32 {
+    match result {
+        Ok(()) => 0,
+        Err(errno) => errno as i32,
+    }
 }
 
-fn bytes(memory: &[u8], address: i32, size: usize) -> Result<&[u8], i32> {
+fn bytes(memory: &[u8], address: i32, size: usize) -> Result<&[u8], Errno> {
     let start = address as u32 as usize;
-    memory.get(start..start.saturating_add(size)).ok_or(EFAULT)
+    memory
+        .get(start..start.saturating_add(size))
+        .ok_or(Errno::Fault)
 }
 
-fn bytes_mut(memory: &mut [u8], address: i32, size: usize) -> Result<&mut [u8], i32> {
+fn bytes_mut(memory: &mut [u8], address: i32, size: usize) -> Result<&mut [u8], Errno> {
     let start = address as u32 as usize;
     memory
         .get_mut(start..start.saturating_add(size))
-        .ok_or(EFAULT)
+        .ok_or(Errno::Fault)
 }
 
-fn load_u32(memory: &[u8], address: i32) -> Result<u32, i32> {
+fn load_u32(memory: &[u8], address: i32) -> Result<u32, Errno> {
     let mut word = [0; 4];
     word.copy_from_slice(bytes(memory, address, 4)?);
     Ok(u32::from_le_bytes(word))
 }
 
-fn store(memory: &mut [u8], address: i32, value: &[u8]) -> Result<(), i32> {
+fn store(memory: &mut [u8], address: i32, value: &[u8]) -> Result<(), Errno> {
     bytes_mut(memory, address, value.len())?.copy_from_slice(value);
     Ok(())
 }
 
-fn store_u32(memory: &mut [u8], address: i32, value: usize) -> Result<(), i32> {
-    let value = u32::try_from(value).map_err(|_| EINVAL)?;
+fn store_u32(memory: &mut [u8], address: i32, value: usize) -> Result<(), Errno> {
+    let value = u32::try_from(value).map_err(|_| Errno::Inval)?;
     store(memory, address, &value.to_le_bytes())
 }
 
@@ -115,7 +126,7 @@ pub(super) fn args_sizes_get(
     wasi: &mut Wasi,
     count: i32,
     size: i32,
-) -> Result<(), i32> {
+) -> Result<(), Errno> {
     let total = argv(wasi).map(|arg| arg.len() + 1).sum();
     store_u32(memory, count, argv(wasi).count())?;
     store_u32(memory, size, total)
@@ -128,7 +139,7 @@ pub(super) fn args_get(
     wasi: &mut Wasi,
     pointers: i32,
     buffer: i32,
-) -> Result<(), i32> {
+) -> Result<(), Errno> {
     let mut address = buffer;
     for (i, arg) in argv(wasi).enumerate() {
         let pointer = pointers.wrapping_add(4 * i as i32);
@@ -147,7 +158,7 @@ pub(super) fn random_get(
     _wasi: &mut Wasi,
     buffer: i32,
     size: i32,
-) -> Result<(), i32> {
+) -> Result<(), Errno> {
     for chunk in bytes_mut(memory, buffer, size as u32 as usize)?.chunks_mut(8) {
         let random = RandomState::new().build_hasher().finish();
         for (byte, value) in chunk.iter_mut().zip(random.to_le_bytes()) {
@@ -166,15 +177,15 @@ pub(super) fn clock_time_get(
     clock: i32,
     _precision: i64,
     time: i32,
-) -> Result<(), i32> {
+) -> Result<(), Errno> {
     let elapsed = match clock {
         REALTIME => SystemTime::now()
             .duration_since(SystemTime::UNIX_EPOCH)
-            .map_err(|_| EIO)?,
+            .map_err(|_| Errno::Io)?,
         MONOTONIC => wasi.start.elapsed(),
-        _ => return Err(EINVAL),
+        _ => return Err(Errno::Inval),
     };
-    let nanoseconds = u64::try_from(elapsed.as_nanos()).map_err(|_| EIO)?;
+    let nanoseconds = u64::try_from(elapsed.as_nanos()).map_err(|_| Errno::Io)?;
     store(memory, time, &nanoseconds.to_le_bytes())
 }
 
@@ -187,9 +198,9 @@ pub(super) fn fd_read(
     iovecs: i32,
     count: i32,
     size: i32,
-) -> Result<(), i32> {
+) -> Result<(), Errno> {
     if fd != 0 {
-        return Err(EBADF);
+        return Err(Errno::Badf);
     }
     let mut read = 0;
     for i in 0..count {
@@ -201,7 +212,7 @@ pub(super) fn fd_read(
             read = loop {
                 match wasi.io.stdin.read(target) {
                     Err(err) if err.kind() == ErrorKind::Interrupted => continue,
-                    result => break result.map_err(|_| EIO)?,
+                    result => break result.map_err(|_| Errno::Io)?,
                 }
             };
             break;
@@ -219,11 +230,11 @@ pub(super) fn fd_write(
     iovecs: i32,
     count: i32,
     size: i32,
-) -> Result<(), i32> {
+) -> Result<(), Errno> {
     let out = match fd {
         1 => &mut wasi.io.stdout,
         2 => &mut wasi.io.stderr,
-        _ => return Err(EBADF),
+        _ => return Err(Errno::Badf),
     };
     let mut written = 0;
     for i in 0..count {
@@ -231,10 +242,10 @@ pub(super) fn fd_write(
         let buffer = load_u32(memory, iovec)? as i32;
         let length = load_u32(memory, iovec.wrapping_add(4))? as usize;
         out.write_all(bytes(memory, buffer, length)?)
-            .map_err(|_| EIO)?;
+            .map_err(|_| Errno::Io)?;
         written += length;
     }
-    out.flush().map_err(|_| EIO)?;
+    out.flush().map_err(|_| Errno::Io)?;
     store_u32(memory, size, written)
 }
 
@@ -246,7 +257,7 @@ pub(super) fn stack_overflow(
     buffer: i32,
     capacity: i32,
     size: i32,
-) -> Result<(), i32> {
+) -> Result<(), Errno> {
     let text = wasi.stack_overflow.as_bytes();
     if text.len() <= capacity as u32 as usize {
         store(memory, buffer, text)?;

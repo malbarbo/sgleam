@@ -16,7 +16,7 @@ use wasmparser::{CompositeInnerType, Parser, Payload, RefType, SubType, TypeRef,
 
 use super::stack_overflow::{MAX_FRAMES, StackOverflow};
 use super::ticker::Ticker;
-use super::wasi::{self, EFAULT, SGLEAM, WASI, Wasi, errno, memory_functions};
+use super::wasi::{self, Errno, SGLEAM, WASI, Wasi, errno, memory_functions};
 use super::{Ending, WASM_TRY, unknown_import};
 use crate::error::SgleamError;
 use crate::host::check_interrupt;
@@ -574,7 +574,7 @@ extern "C" fn sgleam_wamr_record_nothing(_exec_env: *mut ExecEnv) -> bool {
 }
 
 /// Calls a function of WASI with the memory and the state of the program.
-fn call(exec_env: *mut ExecEnv, f: impl FnOnce(&mut [u8], &mut Wasi) -> Result<(), i32>) -> i32 {
+fn call(exec_env: *mut ExecEnv, f: impl FnOnce(&mut [u8], &mut Wasi) -> Result<(), Errno>) -> i32 {
     // SAFETY: WAMR gives the `ExecEnv` of the call, whose instance is alive.
     // The memory does not move or grow before the function of WASI returns,
     // as only the program grows it, and nothing else refers to it.
@@ -582,12 +582,12 @@ fn call(exec_env: *mut ExecEnv, f: impl FnOnce(&mut [u8], &mut Wasi) -> Result<(
         let instance = wasm_runtime_get_module_inst(exec_env);
         let memory = wasm_runtime_lookup_memory(instance, c"memory".as_ptr());
         if memory.is_null() {
-            return EFAULT;
+            return errno(Err(Errno::Fault));
         }
         let size = wasm_memory_get_cur_page_count(memory) * wasm_memory_get_bytes_per_page(memory);
         let base = wasm_memory_get_base_address(memory);
         if base.is_null() {
-            return EFAULT;
+            return errno(Err(Errno::Fault));
         }
         std::slice::from_raw_parts_mut(base, size as usize)
     };
