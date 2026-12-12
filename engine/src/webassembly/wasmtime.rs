@@ -204,22 +204,15 @@ fn wasm_try(
     }
 }
 
-/// The memory of the program, with the state of the store beside it.
-fn memory<'a>(
-    caller: &'a mut Caller<'_, ProgramState>,
-) -> Result<(&'a mut [u8], &'a mut ProgramState), Errno> {
-    let memory = caller
-        .get_export("memory")
-        .and_then(Extern::into_memory)
-        .ok_or(Errno::Fault)?;
-    Ok(memory.data_and_store_mut(caller))
-}
-
 /// Calls a function of `imports.rs` with the memory and the state of the
 /// program.
 fn call_with_memory(
     mut caller: Caller<'_, ProgramState>,
     f: impl FnOnce(&mut [u8], &mut ProgramState) -> Result<(), Errno>,
 ) -> i32 {
-    errno(memory(&mut caller).and_then(|(memory, state)| f(memory, state)))
+    let Some(memory) = caller.get_export("memory").and_then(Extern::into_memory) else {
+        return errno(Err(Errno::Fault));
+    };
+    let (memory, state) = memory.data_and_store_mut(&mut caller);
+    errno(f(memory, state))
 }

@@ -113,7 +113,7 @@ mod tests {
     use crate::error::SgleamError;
 
     #[derive(Clone, Default)]
-    struct Output(Rc<RefCell<Vec<u8>>>);
+    pub(super) struct Output(Rc<RefCell<Vec<u8>>>);
 
     impl Write for Output {
         fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
@@ -127,14 +127,19 @@ mod tests {
     }
 
     impl Output {
-        fn text(&self) -> String {
+        pub(super) fn text(&self) -> String {
             String::from_utf8_lossy(&self.0.borrow()).into_owned()
         }
     }
 
-    /// Runs the module of `wat` with `args` and `stdin`, and returns the result
-    /// with what it wrote to stdout.
-    fn run(wat: &str, args: &[&str], stdin: &str) -> (Result<u8, SgleamError>, String) {
+    /// Runs the module of `wat` without args and with an empty stdin, and
+    /// returns the result with what it wrote to stdout.
+    fn run(wat: &str) -> (Result<u8, SgleamError>, String) {
+        run_with_input(wat, &[], "")
+    }
+
+    /// As `run`, with `args` and `stdin`.
+    fn run_with_input(wat: &str, args: &[&str], stdin: &str) -> (Result<u8, SgleamError>, String) {
         let program = wat::parse_str(wat).expect("a valid module");
         let stdout = Output::default();
         let io = Io {
@@ -159,78 +164,55 @@ mod tests {
 
     #[test]
     fn a_program_that_returns_exits_with_0() {
-        let (result, out) = run(
-            &format!(
-                r#"(module {FD_WRITE}
+        let (result, out) = run(&format!(
+            r#"(module {FD_WRITE}
                     (memory (export "memory") 1)
                     (data (i32.const 16) "hello\n")
                     {PRINT}
                     (func (export "_start") (call $print (i32.const 16) (i32.const 6))))"#
-            ),
-            &[],
-            "",
-        );
+        ));
         assert_eq!(result.ok(), Some(0));
         assert_eq!(out, "hello\n");
     }
 
     #[test]
     fn proc_exit_gives_its_code() {
-        let (result, _) = run(
-            r#"(module
+        let (result, _) = run(r#"(module
                 (import "wasi_snapshot_preview1" "proc_exit" (func $exit (param i32)))
-                (func (export "_start") (call $exit (i32.const 3)) (unreachable)))"#,
-            &[],
-            "",
-        );
+                (func (export "_start") (call $exit (i32.const 3)) (unreachable)))"#);
         assert_eq!(result.ok(), Some(3));
     }
 
     #[test]
     fn a_code_that_does_not_fit_in_a_byte_is_1() {
         for (code, expected) in [("255", 255), ("256", 1), ("-1", 1)] {
-            let (result, _) = run(
-                &format!(
-                    r#"(module
+            let (result, _) = run(&format!(
+                r#"(module
                         (import "wasi_snapshot_preview1" "proc_exit" (func $exit (param i32)))
                         (func (export "_start") (call $exit (i32.const {code}))))"#
-                ),
-                &[],
-                "",
-            );
+            ));
             assert_eq!(result.ok(), Some(expected), "{code}");
         }
     }
 
     #[test]
     fn a_trap_says_what_happened() {
-        let (result, out) = run(
-            r#"(module (func (export "_start") (unreachable)))"#,
-            &[],
-            "",
-        );
+        let (result, out) = run(r#"(module (func (export "_start") (unreachable)))"#);
         assert_eq!(result.ok(), Some(1));
         assert!(out.starts_with("WebAssembly trap: "), "{out}");
     }
 
     #[test]
     fn an_exception_that_no_one_catches_says_so() {
-        let (result, out) = run(
-            r#"(module (tag $failure) (func (export "_start") (throw $failure)))"#,
-            &[],
-            "",
-        );
+        let (result, out) =
+            run(r#"(module (tag $failure) (func (export "_start") (throw $failure)))"#);
         assert_eq!(result.ok(), Some(1));
         assert_eq!(out, "Uncaught WebAssembly exception\n");
     }
 
     #[test]
     fn an_import_that_sgleam_does_not_provide_names_itself() {
-        let (result, _) = run(
-            r#"(module (import "foo" "bar" (func)) (func (export "_start")))"#,
-            &[],
-            "",
-        );
+        let (result, _) = run(r#"(module (import "foo" "bar" (func)) (func (export "_start")))"#);
         match result {
             Err(SgleamError::UnknownImport { module, name }) => {
                 assert_eq!((module.as_str(), name.as_str()), ("foo", "bar"));
@@ -249,17 +231,13 @@ mod tests {
             r#"(import "env" "wasm_try" (func (param externref externref) (result i32)))"#,
             r#"(import "env" "wasm_try" (global i32))"#,
         ] {
-            let (result, out) = run(
-                &format!(
-                    r#"(module {FD_WRITE}
+            let (result, out) = run(&format!(
+                r#"(module {FD_WRITE}
                         {import}
                         (memory (export "memory") 1)
                         {PRINT}
                         (func (export "_start") (call $print (i32.const 16) (i32.const 1))))"#
-                ),
-                &[],
-                "",
-            );
+            ));
             assert!(matches!(result, Err(SgleamError::Other(_))), "{import}");
             assert_eq!(out, "", "{import}");
         }
@@ -268,30 +246,22 @@ mod tests {
     /// More than the 88_000 calls of the JavaScript target.
     #[test]
     fn four_hundred_thousand_nested_calls_fit_in_the_stack() {
-        let (result, _) = run(
-            r#"(module
+        let (result, _) = run(r#"(module
                 (func $down (param $n i32) (result i32)
                   (if (result i32) (i32.eqz (local.get $n))
                     (then (i32.const 0))
                     (else (i32.add (i32.const 1)
                       (call $down (i32.sub (local.get $n) (i32.const 1)))))))
-                (func (export "_start") (drop (call $down (i32.const 400000)))))"#,
-            &[],
-            "",
-        );
+                (func (export "_start") (drop (call $down (i32.const 400000)))))"#);
         assert_eq!(result.ok(), Some(0));
     }
 
     #[test]
     fn a_recursion_without_end_overflows_the_stack() {
-        let (result, out) = run(
-            r#"(module
+        let (result, out) = run(r#"(module
                 (func $forever (param $n i32) (result i32)
                   (i32.add (i32.const 1) (call $forever (local.get $n))))
-                (func (export "_start") (drop (call $forever (i32.const 0)))))"#,
-            &[],
-            "",
-        );
+                (func (export "_start") (drop (call $forever (i32.const 0)))))"#);
         assert_eq!(result.ok(), Some(1));
         assert_eq!(out, "Stack overflow\n");
     }
@@ -301,8 +271,7 @@ mod tests {
     /// `gleam.lines` gives them the lines 6 and 10 of `src/m.gleam`.
     #[test]
     fn a_stack_overflow_shows_the_calls_that_repeat() {
-        let (result, out) = run(
-            r#"(module
+        let (result, out) = run(r#"(module
                 (func $f (param $n i32) (result i32)
                   (i32.add (i32.const 1) (call $g (local.get $n))))
                 (func $g (param $n i32) (result i32)
@@ -311,10 +280,7 @@ mod tests {
                 (@custom "gleam.lines"
                   "\03\01f\01g\0bsrc/m.gleam"
                   "\02\00\00\02\01\01\02"
-                  "\02\00\05\06\01\05\0a"))"#,
-            &[],
-            "",
-        );
+                  "\02\00\05\06\01\05\0a"))"#);
         assert_eq!(result.ok(), Some(1));
         assert_eq!(
             out,
@@ -343,18 +309,14 @@ mod tests {
 
     #[test]
     fn wasm_try_returns_0_when_the_call_returns() {
-        let (result, _) = run(&wasm_try_module(""), &[], "");
+        let (result, _) = run(&wasm_try_module(""));
         assert_eq!(result.ok(), Some(0));
     }
 
     /// The program goes on after each stack overflow.
     #[test]
     fn wasm_try_returns_1_after_a_stack_overflow() {
-        let (result, _) = run(
-            &wasm_try_module("(drop (call $forever (i32.const 0)))"),
-            &[],
-            "",
-        );
+        let (result, _) = run(&wasm_try_module("(drop (call $forever (i32.const 0)))"));
         assert_eq!(result.ok(), Some(2));
     }
 
@@ -362,9 +324,8 @@ mod tests {
     /// second overflow takes the place of the first.
     #[test]
     fn stack_overflow_gives_the_calls_that_wasm_try_caught() {
-        let (result, out) = run(
-            &format!(
-                r#"(module {FD_WRITE}
+        let (result, out) = run(&format!(
+            r#"(module {FD_WRITE}
                     (import "env" "wasm_try" (func $try (param funcref anyref) (result i32)))
                     (import "sgleam" "stack_overflow"
                       (func $stack_overflow (param i32 i32 i32) (result i32)))
@@ -394,10 +355,7 @@ mod tests {
                       "\03\01f\01g\0bsrc/m.gleam"
                       "\02\04\00\02\05\01\02"
                       "\02\04\05\06\05\05\0a"))"#
-            ),
-            &[],
-            "",
-        );
+        ));
         assert_eq!(result.ok(), Some(0));
         assert_eq!(
             out,
@@ -409,13 +367,13 @@ mod tests {
 
     #[test]
     fn an_exit_goes_through_wasm_try() {
-        let (result, _) = run(&wasm_try_module("(call $exit (i32.const 7))"), &[], "");
+        let (result, _) = run(&wasm_try_module("(call $exit (i32.const 7))"));
         assert_eq!(result.ok(), Some(7));
     }
 
     #[test]
     fn another_trap_goes_through_wasm_try() {
-        let (result, out) = run(&wasm_try_module("(unreachable)"), &[], "");
+        let (result, out) = run(&wasm_try_module("(unreachable)"));
         assert_eq!(result.ok(), Some(1));
         assert!(out.starts_with("WebAssembly trap: "), "{out}");
     }
@@ -424,9 +382,8 @@ mod tests {
     /// the stack of the host ends.
     #[test]
     fn nested_calls_of_wasm_try_overflow_the_stack() {
-        let (result, out) = run(
-            &format!(
-                r#"(module {FD_WRITE}
+        let (result, out) = run(&format!(
+            r#"(module {FD_WRITE}
                     (import "env" "wasm_try" (func $try (param funcref anyref) (result i32)))
                     (memory (export "memory") 1)
                     (data (i32.const 16) ".")
@@ -436,10 +393,7 @@ mod tests {
                       (drop (call $try (ref.func $f) (local.get 0))))
                     (elem declare func $f)
                     (func (export "_start") (call $f (ref.null any))))"#
-            ),
-            &[],
-            "",
-        );
+        ));
         assert_eq!(result.ok(), Some(0));
         assert!(out.len() > 500, "{} calls", out.len());
         assert!(out.bytes().all(|byte| byte == b'.'));
@@ -447,14 +401,10 @@ mod tests {
 
     #[test]
     fn an_array_that_does_not_fit_is_out_of_memory() {
-        let (result, out) = run(
-            r#"(module
+        let (result, out) = run(r#"(module
                 (type $a (array i64))
                 (func (export "_start")
-                  (drop (array.new_default $a (i32.const 0x7fffffff)))))"#,
-            &[],
-            "",
-        );
+                  (drop (array.new_default $a (i32.const 0x7fffffff)))))"#);
         assert_eq!(result.ok(), Some(1));
         assert_eq!(out, "Out of memory\n");
     }
@@ -463,9 +413,8 @@ mod tests {
     /// program.
     #[test]
     fn the_start_section_can_write_and_exit() {
-        let (result, out) = run(
-            &format!(
-                r#"(module {FD_WRITE}
+        let (result, out) = run(&format!(
+            r#"(module {FD_WRITE}
                     (import "wasi_snapshot_preview1" "proc_exit" (func $exit (param i32)))
                     (memory (export "memory") 1)
                     (data (i32.const 16) "hello\n")
@@ -475,33 +424,26 @@ mod tests {
                       (call $exit (i32.const 3)))
                     (start $start)
                     (func (export "_start") (unreachable)))"#
-            ),
-            &[],
-            "",
-        );
+        ));
         assert_eq!(result.ok(), Some(3));
         assert_eq!(out, "hello\n");
     }
 
     #[test]
     fn a_recursion_without_end_in_the_start_section_overflows_the_stack() {
-        let (result, out) = run(
-            r#"(module
+        let (result, out) = run(r#"(module
                 (func $forever (param $n i32) (result i32)
                   (i32.add (i32.const 1) (call $forever (local.get $n))))
                 (func $start (drop (call $forever (i32.const 0))))
                 (start $start)
-                (func (export "_start")))"#,
-            &[],
-            "",
-        );
+                (func (export "_start")))"#);
         assert_eq!(result.ok(), Some(1));
         assert_eq!(out, "Stack overflow\n");
     }
 
     #[test]
     fn args_get_gives_the_name_of_the_program_and_the_args() {
-        let (result, out) = run(
+        let (result, out) = run_with_input(
             &format!(
                 r#"(module {FD_WRITE}
                     (import "wasi_snapshot_preview1" "args_sizes_get"
@@ -525,7 +467,7 @@ mod tests {
 
     #[test]
     fn fd_read_reads_stdin() {
-        let (result, out) = run(
+        let (result, out) = run_with_input(
             &format!(
                 r#"(module {FD_WRITE}
                     (import "wasi_snapshot_preview1" "fd_read"

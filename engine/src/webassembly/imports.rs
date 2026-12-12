@@ -204,6 +204,14 @@ pub(super) fn clock_time_get(
     store(memory, time, &nanoseconds.to_le_bytes())
 }
 
+/// The address and the size of the buffer `i` of the array at `iovecs`.
+fn iovec(memory: &[u8], iovecs: i32, i: i32) -> Result<(i32, usize), Errno> {
+    let iovec = iovecs.wrapping_add(8 * i);
+    let buffer = load_u32(memory, iovec)? as i32;
+    let length = load_u32(memory, iovec.wrapping_add(4))? as usize;
+    Ok((buffer, length))
+}
+
 /// Reads stdin into the first buffer that has room. A read may stop short of
 /// filling it, as WASI allows.
 pub(super) fn fd_read(
@@ -219,9 +227,7 @@ pub(super) fn fd_read(
     }
     let mut read = 0;
     for i in 0..count {
-        let iovec = iovecs.wrapping_add(8 * i);
-        let buffer = load_u32(memory, iovec)? as i32;
-        let length = load_u32(memory, iovec.wrapping_add(4))? as usize;
+        let (buffer, length) = iovec(memory, iovecs, i)?;
         if length > 0 {
             let target = bytes_mut(memory, buffer, length)?;
             read = loop {
@@ -253,9 +259,7 @@ pub(super) fn fd_write(
     };
     let mut written = 0;
     for i in 0..count {
-        let iovec = iovecs.wrapping_add(8 * i);
-        let buffer = load_u32(memory, iovec)? as i32;
-        let length = load_u32(memory, iovec.wrapping_add(4))? as usize;
+        let (buffer, length) = iovec(memory, iovecs, i)?;
         out.write_all(bytes(memory, buffer, length)?)
             .map_err(|_| Errno::Io)?;
         written += length;
@@ -282,9 +286,7 @@ pub(super) fn stack_overflow(
 
 #[cfg(test)]
 mod tests {
-    use std::cell::RefCell;
     use std::io::{self, Read, Write};
-    use std::rc::Rc;
     use std::time::Duration;
 
     use super::{
@@ -292,19 +294,7 @@ mod tests {
         store, store_u32,
     };
     use crate::webassembly::Io;
-
-    #[derive(Clone, Default)]
-    struct Output(Rc<RefCell<Vec<u8>>>);
-
-    impl Write for Output {
-        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-            self.0.borrow_mut().write(bytes)
-        }
-
-        fn flush(&mut self) -> io::Result<()> {
-            Ok(())
-        }
-    }
+    use crate::webassembly::tests::Output;
 
     /// A stream where everything fails.
     struct Broken;
@@ -357,8 +347,8 @@ mod tests {
             assert_eq!(fd_write(&mut memory, &mut state, fd, 0, 1, 8), Ok(()));
             assert_eq!(load_u32(&memory, 8), Ok(text.len() as u32));
         }
-        assert_eq!(*stdout.0.borrow(), b"out");
-        assert_eq!(*stderr.0.borrow(), b"error");
+        assert_eq!(stdout.text(), "out");
+        assert_eq!(stderr.text(), "error");
     }
 
     #[test]
