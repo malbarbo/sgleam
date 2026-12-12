@@ -243,6 +243,7 @@ native binary and in the browser.
 - `wasm/`: exports the engine for the browser; `wasm/tests/` runs it under
   Deno.
 - `lib/sgleam/`: the Gleam libraries and their JavaScript FFI.
+  `lib/sgleam/internal/` has the modules that only sgleam calls.
 - `docs/`: the user guide, in `docs/en/` and `docs/pt-br/`. `make docs`
   builds it into `dist/docs`.
 - `plans/`, `PENDING.md`, and `bugs/` as the rules above say.
@@ -273,6 +274,10 @@ Run the `-wamr` targets after a change in `engine/src/webassembly/`.
 
 - The REPL imports nothing on start. The user imports every module, as in a
   source file.
+- A student calls no function with a side effect, except the checks of
+  `sgleam/check`. A function with one goes in `sgleam/internal/`, or is
+  `@internal` when it needs an opaque type, and the student gets what it
+  gives as a value, as in `Env`.
 - Nothing the user reads names a path inside the source root. A diagnostic,
   an `echo`, and a runtime error all say the path the user gave.
 - Colour is decided by `color_stderr` and `color_stdout` in
