@@ -44,11 +44,71 @@ pub fn main() {
 
     let outdir = PathBuf::from(env::var("OUT_DIR").unwrap());
 
+    if env::var_os("CARGO_FEATURE_WAMR").is_some() {
+        build_wamr(&outdir.join("wamr"));
+    }
+
     create_tar(
         &outdir,
         "gleam-stdlib.tar",
         "665358d4e2310ecf14866811aee7f648c4d08300",
     );
+}
+
+/// Builds WAMR from the source in `WAMR_DIR`, in `outdir`, and links it. The
+/// commits that sgleam needs are not published, so there is nothing to fetch.
+fn build_wamr(outdir: &Path) {
+    println!("cargo::rerun-if-env-changed=WAMR_DIR");
+    let var = |name: &str| env::var(name).unwrap_or_default();
+    assert_eq!(
+        [
+            var("CARGO_CFG_TARGET_ARCH"),
+            var("CARGO_CFG_TARGET_OS"),
+            var("CARGO_CFG_TARGET_ENV")
+        ],
+        ["x86_64", "linux", "gnu"],
+        "the feature wamr only supports x86_64 Linux with glibc"
+    );
+    let wamr = env::var("WAMR_DIR")
+        .expect("the feature wamr needs WAMR_DIR, the root of the source of WAMR");
+    // This script runs in engine/, where a path relative to the workspace
+    // names another directory.
+    assert!(
+        Path::new(&wamr).is_absolute(),
+        "WAMR_DIR is not absolute: {wamr}"
+    );
+    for path in [
+        "build-scripts",
+        "core/config.h",
+        "core/iwasm",
+        "core/shared",
+    ] {
+        let path = Path::new(&wamr).join(path);
+        assert!(path.exists(), "WAMR_DIR has no {}", path.display());
+        println!("cargo::rerun-if-changed={}", path.display());
+    }
+    println!("cargo::rerun-if-changed=wamr");
+
+    run(Command::new("cmake")
+        .args(["-S", "wamr", "-B"])
+        .arg(outdir)
+        .arg(format!("-DWAMR_ROOT_DIR={wamr}"))
+        // Also under `cargo test`: a debug interpreter is too slow.
+        .arg("-DCMAKE_BUILD_TYPE=Release")
+        .arg("-DCMAKE_POSITION_INDEPENDENT_CODE=ON"));
+    run(Command::new("cmake")
+        .arg("--build")
+        .arg(outdir)
+        .args(["--parallel", &var("NUM_JOBS")]));
+    println!("cargo::rustc-link-search=native={}", outdir.display());
+    println!("cargo::rustc-link-lib=static=wamr");
+}
+
+fn run(command: &mut Command) {
+    let status = command
+        .status()
+        .unwrap_or_else(|err| panic!("run {command:?}: {err}"));
+    assert!(status.success(), "{command:?} failed");
 }
 
 /// Returns `true` if the clone at `repo` already has `revision`, `false`

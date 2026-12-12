@@ -131,7 +131,7 @@ fn frames(err: &wasmtime::Error, program: &[u8]) -> Vec<String> {
             let offset = u32::try_from(call.func_offset()?).ok()?;
             let function = lines.functions.get(&index)?;
             let line = lines.calls.get(&(index, offset))?;
-            Some(frame(function, *line))
+            Some(frame(function, Some(*line)))
         })
         .collect()
 }

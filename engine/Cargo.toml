@@ -6,6 +6,14 @@ edition = "2024"
 [lints]
 workspace = true
 
+[features]
+default = ["wasmtime"]
+# Run `sgleam wasm` on wasmtime.
+wasmtime = ["dep:wasmtime"]
+# Run `sgleam wasm` on the fast interpreter of WAMR, also when `wasmtime` is
+# on. It needs cmake and the source of WAMR in WAMR_DIR.
+wamr = ["dep:wasmparser"]
+
 [dependencies]
 camino = "1.1.9"
 ecow = "0.2.3"
@@ -47,7 +55,10 @@ ctrlc = "3.4.6"
 stacker = "0.1.23"
 tracing-subscriber = { version = "0.3.18", features = ["fmt"] }
 # Runs a program of the webassembly backend of gleam.
-wasmtime = { version = "48", default-features = false, features = ["cranelift", "gc", "gc-drc", "parallel-compilation", "runtime"] }
+wasmtime = { version = "48", optional = true, default-features = false, features = ["cranelift", "gc", "gc-drc", "parallel-compilation", "runtime"] }
+# Reads the imports and the calls of a program, for WAMR. It is the version of
+# gleam-core.
+wasmparser = { version = "0.245.1", optional = true, default-features = false, features = ["std", "features"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 wat = "1"

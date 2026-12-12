@@ -1,0 +1,231 @@
+//! Finds the line of a call on the stack from the functions alone. The fast
+//! interpreter of WAMR runs a code of its own, and its offsets there have no
+//! way back to the ones of the module, which `gleam.lines` has.
+
+use std::collections::{HashMap, HashSet};
+
+use gleam_core::webassembly::Lines;
+use wasmparser::{Operator, Parser, Payload, TypeRef};
+
+use super::frame;
+
+/// What a call instruction calls.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Target {
+    Function(u32),
+    /// A function that the program computes.
+    Unknown,
+}
+
+/// The calls in the body of a function.
+#[derive(Default)]
+struct Body {
+    /// The calls that keep the function on the stack, with their offsets.
+    calls: Vec<(u32, Target)>,
+    /// The calls that take the function off the stack.
+    tail_calls: Vec<Target>,
+}
+
+/// The calls of a program, with their lines.
+pub(super) struct Calls {
+    bodies: HashMap<u32, Body>,
+    lines: Lines,
+}
+
+impl Calls {
+    /// The calls of `program`, or `None` when it does not have their lines.
+    pub(super) fn of(program: &[u8]) -> Option<Calls> {
+        Some(Calls {
+            lines: Lines::of(program)?,
+            bodies: bodies(program).ok()?,
+        })
+    }
+
+    /// The text of each call in `stack`, the functions on the stack from the
+    /// last one called. The last one called made no call that is known, and a
+    /// function of the runtime has no lines.
+    pub(super) fn frames(&self, stack: &[u32]) -> Vec<String> {
+        stack
+            .iter()
+            .zip(stack.iter().skip(1))
+            .filter_map(|(&callee, &caller)| {
+                let function = self.lines.functions.get(&caller)?;
+                Some(frame(function, self.line(caller, callee)))
+            })
+            .collect()
+    }
+
+    /// The line where `caller` made the call that has `callee` on the stack
+    /// over it, or `None` when more than one line could have made it.
+    fn line(&self, caller: u32, callee: u32) -> Option<u32> {
+        let mut lines = self
+            .bodies
+            .get(&caller)?
+            .calls
+            .iter()
+            .filter(|(_, target)| self.reaches(*target, callee))
+            .map(|(offset, _)| self.lines.calls.get(&(caller, *offset)).copied());
+        let line = lines.next()??;
+        lines.all(|other| other == Some(line)).then_some(line)
+    }
+
+    /// Returns `true` if a call of `target` can put `callee` on the stack in
+    /// the place of `target`, `false` otherwise. A function leaves its place
+    /// to the one that it tail calls.
+    fn reaches(&self, target: Target, callee: u32) -> bool {
+        let mut seen = HashSet::new();
+        let mut pending = vec![target];
+        while let Some(target) = pending.pop() {
+            let Target::Function(function) = target else {
+                return true;
+            };
+            if function == callee {
+                return true;
+            }
+            if seen.insert(function)
+                && let Some(body) = self.bodies.get(&function)
+            {
+                pending.extend(&body.tail_calls);
+            }
+        }
+        false
+    }
+}
+
+/// The calls of each function of `program`, by the index of the function.
+fn bodies(program: &[u8]) -> wasmparser::Result<HashMap<u32, Body>> {
+    let mut bodies = HashMap::new();
+    let mut index = 0;
+    for payload in Parser::new(0).parse_all(program) {
+        match payload? {
+            Payload::ImportSection(imports) => {
+                for import in imports.into_imports() {
+                    if let TypeRef::Func(_) | TypeRef::FuncExact(_) = import?.ty {
+                        index += 1;
+                    }
+                }
+            }
+            Payload::CodeSectionEntry(code) => {
+                let start = code.range().start;
+                let mut body = Body::default();
+                let mut operators = code.get_operators_reader()?;
+                while !operators.eof() {
+                    let (operator, offset) = operators.read_with_offset()?;
+                    let offset = (offset - start) as u32;
+                    match operator {
+                        Operator::Call { function_index } => {
+                            body.calls.push((offset, Target::Function(function_index)))
+                        }
+                        Operator::CallRef { .. } | Operator::CallIndirect { .. } => {
+                            body.calls.push((offset, Target::Unknown));
+                        }
+                        Operator::ReturnCall { function_index } => {
+                            body.tail_calls.push(Target::Function(function_index));
+                        }
+                        Operator::ReturnCallRef { .. } | Operator::ReturnCallIndirect { .. } => {
+                            body.tail_calls.push(Target::Unknown);
+                        }
+                        _ => {}
+                    }
+                }
+                bodies.insert(index, body);
+                index += 1;
+            }
+            _ => {}
+        }
+    }
+    Ok(bodies)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Calls;
+
+    /// The frames of `stack` in a module with `functions`, whose section
+    /// `gleam.lines` gives the name `f` to the function 0 and the line of
+    /// each `(offset, line)` of `calls` to its calls.
+    fn frames(functions: &str, calls: &[(u8, u8)], stack: &[u32]) -> Vec<String> {
+        let calls: String = std::iter::once(format!("\\{:02x}", calls.len()))
+            .chain(
+                calls
+                    .iter()
+                    .map(|(offset, line)| format!("\\00\\{offset:02x}\\{line:02x}")),
+            )
+            .collect();
+        let program = wat::parse_str(format!(
+            r#"(module {functions}
+                (@custom "gleam.lines" "\02\01f\0bsrc/m.gleam" "\01\00\00\01" "{calls}"))"#
+        ))
+        .expect("a valid module");
+        Calls::of(&program)
+            .expect("a module with lines")
+            .frames(stack)
+    }
+
+    #[test]
+    fn the_only_call_of_the_callee_gives_the_line() {
+        let functions = "(func (call 1) (call 2)) (func) (func)";
+        assert_eq!(
+            frames(functions, &[(1, 5), (3, 6)], &[2, 0]),
+            ["at f (m.gleam:6)"]
+        );
+    }
+
+    #[test]
+    fn two_calls_on_one_line_give_the_line() {
+        let functions = "(func (call 1) (call 1)) (func)";
+        assert_eq!(
+            frames(functions, &[(1, 5), (3, 5)], &[1, 0]),
+            ["at f (m.gleam:5)"]
+        );
+    }
+
+    #[test]
+    fn two_calls_on_two_lines_give_no_line() {
+        let functions = "(func (call 1) (call 1)) (func)";
+        assert_eq!(
+            frames(functions, &[(1, 5), (3, 6)], &[1, 0]),
+            ["at f (m.gleam)"]
+        );
+    }
+
+    #[test]
+    fn a_call_with_no_line_gives_no_line() {
+        let functions = "(func (call 1) (call 1)) (func)";
+        assert_eq!(frames(functions, &[(1, 5)], &[1, 0]), ["at f (m.gleam)"]);
+    }
+
+    /// The function 1 tail calls the function 2, through the function 3.
+    #[test]
+    fn a_call_that_reaches_the_callee_by_tail_calls_counts() {
+        let functions = "(func (call 1) (call 2)) (func (return_call 3)) (func)
+            (func (return_call 2))";
+        assert_eq!(
+            frames(functions, &[(1, 5), (3, 6)], &[2, 0]),
+            ["at f (m.gleam)"]
+        );
+        assert_eq!(
+            frames(functions, &[(1, 5), (3, 6)], &[3, 0]),
+            ["at f (m.gleam:5)"]
+        );
+    }
+
+    #[test]
+    fn an_indirect_tail_call_reaches_every_function() {
+        let functions = "(type $t (func)) (func (call 1) (call 2))
+            (func (return_call_ref $t (ref.null $t))) (func)";
+        assert_eq!(
+            frames(functions, &[(1, 5), (3, 6)], &[2, 0]),
+            ["at f (m.gleam)"]
+        );
+    }
+
+    #[test]
+    fn an_indirect_call_reaches_every_function() {
+        let functions = "(type $t (func)) (func (call_ref $t (ref.null $t)) (call 1)) (func)";
+        assert_eq!(
+            frames(functions, &[(3, 5), (5, 6)], &[1, 0]),
+            ["at f (m.gleam)"]
+        );
+    }
+}

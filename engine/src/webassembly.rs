@@ -1,10 +1,18 @@
 //! Runs a program that gleam compiled to WebAssembly. The program calls the
 //! seven WASI functions that `sgleam/wasi` and `gleam/io` import, and
 //! `env.wasm_try`, which `failure.isolate` imports. The engine that answers
-//! them is `wasmtime`.
+//! them is wasmtime, or WAMR with the feature `wamr`.
 
+#[cfg(feature = "wamr")]
+mod calls;
+#[cfg(feature = "wamr")]
+mod wamr;
 mod wasi;
+#[cfg(all(feature = "wasmtime", not(feature = "wamr")))]
 mod wasmtime;
+
+#[cfg(not(any(feature = "wasmtime", feature = "wamr")))]
+compile_error!("a native sgleam needs the feature `wasmtime` or `wamr`");
 
 use std::io::{Read, Write};
 use std::sync::mpsc::{self, RecvTimeoutError};
@@ -15,7 +23,10 @@ use gleam_core::webassembly::LinesFunction;
 
 use crate::error::{SgleamError, show_error};
 use crate::host::{self, check_interrupt};
+#[cfg(feature = "wamr")]
+use wamr as engine;
 use wasi::{WASI, WASI_FUNCTIONS, Wasi};
+#[cfg(all(feature = "wasmtime", not(feature = "wamr")))]
 use wasmtime as engine;
 
 /// The import of `failure.isolate`, which calls a function of the program
@@ -141,12 +152,16 @@ fn tick(on_tick: impl Fn(), until: &mpsc::Receiver<()>) {
     }
 }
 
-/// A call at `line` of `function`, as the JavaScript target shows it.
-fn frame(function: &LinesFunction, line: u32) -> String {
+/// A call at `line` of `function`, as the JavaScript target shows it. An
+/// engine that can't tell the line gives `None`.
+fn frame(function: &LinesFunction, line: Option<u32>) -> String {
     // The path of a module starts at the root of the package, and the user
     // gave the path from `src`.
     let file = function.file.strip_prefix("src/").unwrap_or(&function.file);
-    format!("at {} ({file}:{line})", function.name)
+    match line {
+        Some(line) => format!("at {} ({file}:{line})", function.name),
+        None => format!("at {} ({file})", function.name),
+    }
 }
 
 /// "Stack overflow", followed by the calls that repeat, as on the
@@ -413,6 +428,85 @@ mod tests {
         let (result, out) = run(&wasm_try_module("(unreachable)"), &[], "");
         assert!(matches!(result, Err(SgleamError::UserProgramFailed)));
         assert!(out.starts_with("WebAssembly trap: "), "{out}");
+    }
+
+    /// Each call of `$f` writes a byte and calls `wasm_try` with `$f`, until
+    /// the stack of the host ends.
+    #[test]
+    fn nested_calls_of_wasm_try_overflow_the_stack() {
+        let (result, out) = run(
+            &format!(
+                r#"(module {FD_WRITE}
+                    (import "env" "wasm_try" (func $try (param funcref anyref) (result i32)))
+                    (memory (export "memory") 1)
+                    (data (i32.const 16) ".")
+                    {PRINT}
+                    (func $f (param anyref)
+                      (call $print (i32.const 16) (i32.const 1))
+                      (drop (call $try (ref.func $f) (local.get 0))))
+                    (elem declare func $f)
+                    (func (export "_start") (call $f (ref.null any))))"#
+            ),
+            &[],
+            "",
+        );
+        assert_eq!(result.ok(), Some(0));
+        assert!(out.len() > 500, "{} calls", out.len());
+        assert!(out.bytes().all(|byte| byte == b'.'));
+    }
+
+    #[test]
+    fn an_array_that_does_not_fit_is_out_of_memory() {
+        let (result, out) = run(
+            r#"(module
+                (type $a (array i64))
+                (func (export "_start")
+                  (drop (array.new_default $a (i32.const 0x7fffffff)))))"#,
+            &[],
+            "",
+        );
+        assert!(matches!(result, Err(SgleamError::UserProgramFailed)));
+        assert_eq!(out, "Out of memory\n");
+    }
+
+    /// The start section runs before `_start`, and it has the constants of a
+    /// program.
+    #[test]
+    fn the_start_section_can_write_and_exit() {
+        let (result, out) = run(
+            &format!(
+                r#"(module {FD_WRITE}
+                    (import "wasi_snapshot_preview1" "proc_exit" (func $exit (param i32)))
+                    (memory (export "memory") 1)
+                    (data (i32.const 16) "hello\n")
+                    {PRINT}
+                    (func $start
+                      (call $print (i32.const 16) (i32.const 6))
+                      (call $exit (i32.const 3)))
+                    (start $start)
+                    (func (export "_start") (unreachable)))"#
+            ),
+            &[],
+            "",
+        );
+        assert_eq!(result.ok(), Some(3));
+        assert_eq!(out, "hello\n");
+    }
+
+    #[test]
+    fn a_recursion_without_end_in_the_start_section_overflows_the_stack() {
+        let (result, out) = run(
+            r#"(module
+                (func $forever (param $n i32) (result i32)
+                  (i32.add (i32.const 1) (call $forever (local.get $n))))
+                (func $start (drop (call $forever (i32.const 0))))
+                (start $start)
+                (func (export "_start")))"#,
+            &[],
+            "",
+        );
+        assert!(matches!(result, Err(SgleamError::UserProgramFailed)));
+        assert_eq!(out, "Stack overflow\n");
     }
 
     #[test]

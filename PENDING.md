@@ -42,6 +42,11 @@ What is open, one line each, with where its detail lives.
   the export to LCOV, and the marks in the replay of a simplecode recording
   ("What landed" of `plans/done/007-coverage.md`).
 
+- **WAMR, the line of each call in a stack overflow**: the fast interpreter
+  has no map from its code to the offsets of the module, so a function with
+  calls on two lines shows no line. The map is a change in WAMR ("Options
+  weighed" of `plans/008-wamr.md`).
+
 ## Upstream bugs
 
 - Reproducers that wait for a fix in Gleam or in `gleam_stdlib`, each with
