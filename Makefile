@@ -87,7 +87,7 @@ check:
 	cargo clippy --target $(WASM_TARGET) -p wasm -- -D warnings
 	cargo clippy --target $(WASM_TARGET) -p wasm --features wasm-backend -- -D warnings
 	cargo fmt -- --check
-	cargo run -- format --check lib/sgleam/*.gleam
+	cargo run -- format --check lib/sgleam/*.gleam lib/sgleam/internal/*.gleam
 	deno fmt --check wasm/tests/ wasm/sgleam.ts lib/sgleam/sgleam_ffi.mjs
 
 # `sgleam wasm` on WAMR. Both need cmake and the source of WAMR in WAMR_DIR,

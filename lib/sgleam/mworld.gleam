@@ -3,9 +3,9 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import sgleam/env.{type Env}
 import sgleam/image.{type Image}
+import sgleam/internal/system
 import sgleam/key
 import sgleam/pad
-import sgleam/system
 
 /// A player fixed when the multiplayer world starts.
 pub opaque type Player {

@@ -1,6 +1,6 @@
 import sgleam/image
 import sgleam/stroke
-import sgleam/system
+import sgleam/internal/system
 import sgleam/world
 
 pub fn draw(_state: #(Int, Int)) -> image.Image {

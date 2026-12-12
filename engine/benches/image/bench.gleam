@@ -3,7 +3,7 @@ import gleam/int
 import gleam/list
 import gleam/pair
 import gleam/string
-import sgleam/system
+import sgleam/internal/system
 
 /// Runs `work` for each size in `sizes` and returns a line per size with the
 /// time of one run. The factor is the time over the time of the size before,

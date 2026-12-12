@@ -5,9 +5,9 @@ import gleam/list
 import gleam/result
 import sgleam/color.{type Color}
 import sgleam/font.{type Font, Font}
+import sgleam/internal/system
 import sgleam/math.{atan2, cos, cos_deg, pi, sin, sin_deg, sqrt}
 import sgleam/style.{type Style}
-import sgleam/system
 import sgleam/xplace.{type XPlace, Center, Left, Right}
 import sgleam/yplace.{type YPlace, Bottom, Middle, Top}
 

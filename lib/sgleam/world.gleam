@@ -1,10 +1,10 @@
 import gleam/int
 import sgleam/env.{type Env}
 import sgleam/image.{type Image}
+import sgleam/internal/system
 import sgleam/key
 import sgleam/mworld
 import sgleam/pad
-import sgleam/system
 
 pub opaque type Animation {
   Animation(create_image: fn(Int) -> Image)

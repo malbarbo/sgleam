@@ -201,7 +201,7 @@ fn repl_import() {
     );
     assert_eq!(
         repl_exec(&formatdoc! {r#"
-            import sgleam/system as sys
+            import sgleam/internal/system as sys
             sys.unix_time_ms() > 0"#
         }),
         "True"
@@ -288,7 +288,7 @@ fn repl_import_shadow_debug() {
         &["repl", "-q"],
         Some(&formatdoc! {r#"
             :debug
-            import sgleam/system
+            import sgleam/internal/system
             system.unix_time_ms() > 0"#
         }),
     );
@@ -3558,7 +3558,7 @@ fn world_clamps_the_tick_rate_to_100() {
     let source = indoc! {"
         import sgleam/image
         import sgleam/stroke
-        import sgleam/system
+        import sgleam/internal/system
         import sgleam/world
 
         pub fn smain() {
@@ -4171,7 +4171,7 @@ fn wasm_names_the_missing_function_of_another_module() {
         (
             "wait.gleam",
             indoc! {r#"
-                import sgleam/system
+                import sgleam/internal/system
 
                 pub fn even(n: Int) -> Bool {
                   n == 0 || odd(n - 1)
@@ -4191,7 +4191,7 @@ fn wasm_names_the_missing_function_of_another_module() {
         ),
     ]);
     assert!(
-        err.contains("`main` of `app.gleam` uses `sgleam/system.sleep`, which the"),
+        err.contains("`main` of `app.gleam` uses `sgleam/internal/system.sleep`, which the"),
         "{err}"
     );
 }
@@ -4201,7 +4201,7 @@ fn wasm_names_the_missing_function_of_a_constant() {
     let err = wasm_error(&[(
         "app.gleam",
         indoc! {r#"
-            import sgleam/system
+            import sgleam/internal/system
 
             const wait = system.sleep
 
@@ -4211,7 +4211,7 @@ fn wasm_names_the_missing_function_of_a_constant() {
         "#},
     )]);
     assert!(
-        err.contains("`smain` of `app.gleam` uses `sgleam/system.sleep`, which the"),
+        err.contains("`smain` of `app.gleam` uses `sgleam/internal/system.sleep`, which the"),
         "{err}"
     );
 }

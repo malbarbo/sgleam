@@ -92,11 +92,11 @@ fn completion_after_import_alias() {
 fn completion_after_import_new_module() {
     let mut repl = new_repl();
     assert!(completions_matching(&repl, "system.unix_time_ms").is_empty());
-    run(&mut repl, "import sgleam/system");
+    run(&mut repl, "import sgleam/internal/system");
     let c = completions_matching(&repl, "system.unix_time_ms");
     assert!(
         c.contains(&"system.unix_time_ms".to_string()),
-        "expected system.unix_time_ms after importing sgleam/system, got: {c:?}"
+        "expected system.unix_time_ms after importing sgleam/internal/system, got: {c:?}"
     );
 }
 

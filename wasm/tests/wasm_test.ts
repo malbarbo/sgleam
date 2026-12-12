@@ -678,7 +678,7 @@ Deno.test("format code", async () => {
 
 Deno.test("sleep works with BigInt", async () => {
   const ctx = await newRepl();
-  const r = run(ctx, "import sgleam/system\nsystem.sleep(10)");
+  const r = run(ctx, "import sgleam/internal/system\nsystem.sleep(10)");
   assertEquals(r.result, REPL_OK);
   assertEquals(r.stderr, "", `unexpected stderr: ${r.stderr}`);
   destroy(ctx);
@@ -688,7 +688,7 @@ Deno.test("sleep works with computed BigInt value", async () => {
   const ctx = await newRepl();
   const r = run(
     ctx,
-    "import sgleam/system\nlet ms = 25 + 25\nsystem.sleep(ms)",
+    "import sgleam/internal/system\nlet ms = 25 + 25\nsystem.sleep(ms)",
   );
   assertEquals(r.result, REPL_OK);
   assertEquals(r.stderr, "", `unexpected stderr: ${r.stderr}`);
@@ -697,7 +697,7 @@ Deno.test("sleep works with computed BigInt value", async () => {
 
 Deno.test("sleep works with Number (bigint disabled)", async () => {
   const ctx = await newRepl("", { bigint: false });
-  const r = run(ctx, "import sgleam/system\nsystem.sleep(50)");
+  const r = run(ctx, "import sgleam/internal/system\nsystem.sleep(50)");
   assertEquals(r.result, REPL_OK);
   assertEquals(r.stderr, "", `unexpected stderr: ${r.stderr}`);
   destroy(ctx);
