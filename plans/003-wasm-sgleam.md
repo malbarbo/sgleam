@@ -21,7 +21,7 @@ Checked against the code on 2026-12-11. The commits of the compiler are in the
 | Item | State |
 |---|---|
 | C1, catch a failure | Done (`c1100347b`), with the details of the failure (`a6fd3c307`) |
-| C2, `echo` and `inspect` | Done (`9fada6ff6`, `f3a45dd8f`), with `sgleam/debug` |
+| C2, `echo` and `inspect` | Done (`9fada6ff6`, `f3a45dd8f`), with `sgleam/internal/inspect` |
 | C3, equality and hash per type | Open. A type without constructors is still a JS value |
 | C4, each `assert` in a function | Done (`60bf33ddf`). `check.run` also takes the file, the function and the line (`eccea31c0`) |
 | C5, `libm` functions | Done (`7c1ca8787`), in `gleam/wasm/math` |
@@ -29,14 +29,14 @@ Checked against the code on 2026-12-11. The commits of the compiler are in the
 | C7, trap inside a test | Done another way. The compiler has `stack_overflow = "fail"` (`8fface4a6`), but sgleam does not use it: `failure.isolate` catches the trap through `env.wasm_try` (`faae6a8cd`, `plans/done/006-wasm-stack.md`) |
 | C8, lazy `Dynamic` and reflection | Partly done. `reflect.view` exists (`24efceeb8`), but a list, a tuple or a dict still converts whole |
 | C9, checked `Int` operations | Done (`c502c605e`, `b1cb19643`, `3f26cc42d`) |
-| Start of a program | The `start` option (`cbc728e66`) calls `sgleam/run`, in place of a launcher for each `main`. An `smain` and the tests have a launcher |
-| stdin, arguments, seed and time | Done, in `sgleam/wasi` |
+| Start of a program | The `start` option (`cbc728e66`) calls `sgleam/internal/start`, in place of a launcher for each `main`. An `smain` and the tests have a launcher |
+| stdin, arguments, seed and time | Done, in `sgleam/internal/wasi` |
 | The host | The wasmtime crate in the native binary (`plans/done/004-wasmtime.md`) |
 
 Still open in the package: `eq`, `approx`, `same`, `true` and `false` of
-`sgleam/check`, and the functions of `sgleam/image`, `sgleam/system`,
-`sgleam/world` and `sgleam/mworld` that call the host, exist only on
-JavaScript. Step 6 needs the answer to Q2.
+`sgleam/check`, and the functions of `sgleam/image`,
+`sgleam/internal/system`, `sgleam/world` and `sgleam/mworld` that call the
+host, exist only on JavaScript. Step 6 needs the answer to Q2.
 
 ## Principle
 

@@ -48,8 +48,8 @@ What is open, one line each, with where its detail lives.
   none in `sgleam wasm`, and a failed write to stdout exits with 1 in
   `sgleam run` and with 0 in `sgleam wasm`. One option is `\u{FFFD}` in the
   place of invalid bytes, and a new signature of `smain` that receives a
-  `Result` for an error of reading (`lib/sgleam/wasi.gleam`, `getline` in
-  `engine/src/quickjs.rs`).
+  `Result` for an error of reading (`lib/sgleam/internal/wasi.gleam`,
+  `getline` in `engine/src/quickjs.rs`).
 - **wasm, a false warning**: `sgleam wasm` says "This value is never used" of
   a `check.eq(...)` or a `system.sleep(...)` on a line of its own. Both are
   external functions of JavaScript only, which the analysis for WebAssembly

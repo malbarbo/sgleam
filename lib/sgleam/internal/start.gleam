@@ -5,8 +5,8 @@ import gleam/int
 import gleam/list
 import gleam/option
 import gleam/wasm/failure.{type Asserted, type Failure}
-import sgleam/debug
-import sgleam/wasi
+import sgleam/internal/inspect
+import sgleam/internal/wasi
 
 /// Runs `main`. A failure that `main` does not catch is printed as on the
 /// JavaScript target, and the program exits with 1. A stack overflow is a
@@ -46,7 +46,7 @@ fn show(failure: Failure) -> Nil {
 /// shows them after the message.
 pub fn details(failure: Failure) -> List(#(String, String)) {
   case failure.details {
-    failure.LetAssertValue(value) -> [#("value", debug.show(value))]
+    failure.LetAssertValue(value) -> [#("value", inspect.show(value))]
     failure.BinaryOperator(operator:, left:, right:) -> [
       #("operator", operator),
       #("left", asserted(left)),
@@ -63,7 +63,7 @@ pub fn details(failure: Failure) -> List(#(String, String)) {
 
 fn asserted(expression: Asserted) -> String {
   case expression {
-    failure.Evaluated(value:, ..) -> debug.show(value)
+    failure.Evaluated(value:, ..) -> inspect.show(value)
     failure.Unevaluated -> "not evaluated"
   }
 }

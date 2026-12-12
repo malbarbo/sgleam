@@ -360,9 +360,9 @@ fn webassembly_config() -> WebAssemblyConfig {
         // Each `assert` of the user's code is a check of its own, which a
         // test counts and goes on from.
         assert: function("sgleam/check", "run"),
-        echo: function("sgleam/debug", "print"),
-        inspect: function("sgleam/debug", "show"),
-        start: function("sgleam/run", "start"),
+        echo: function("sgleam/internal/inspect", "print"),
+        inspect: function("sgleam/internal/inspect", "show"),
+        start: function("sgleam/internal/start", "start"),
         ..Default::default()
     }
 }

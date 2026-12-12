@@ -3984,7 +3984,7 @@ fn interrupt_wasm(source: &str) -> (Option<i32>, String) {
 #[test]
 fn wasm_interrupt_stops_the_program() {
     let (code, err) = interrupt_wasm(indoc! {"
-        import sgleam/wasi
+        import sgleam/internal/wasi
 
         pub fn main() {
           wasi.println(\"started\")
@@ -4005,7 +4005,7 @@ fn wasm_interrupt_stops_the_program() {
 #[test]
 fn wasm_interrupt_stops_a_read_of_stdin() {
     let (code, err) = interrupt_wasm(indoc! {"
-        import sgleam/wasi
+        import sgleam/internal/wasi
 
         pub fn main() {
           wasi.println(\"started\")
@@ -4050,7 +4050,7 @@ fn wasm_interrupt_stops_the_message_of_a_failure() {
         dir.path().join("main.gleam"),
         indoc! {"
             import gleam/string
-            import sgleam/wasi
+            import sgleam/internal/wasi
 
             pub fn main() {
               wasi.println(\"started\")

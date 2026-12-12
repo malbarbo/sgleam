@@ -8,8 +8,8 @@ import gleam/string
 import gleam/wasm/failure.{type Failure}
 import gleam/wasm/global
 import sgleam/image.{type Image}
-import sgleam/run
-import sgleam/wasi
+import sgleam/internal/start
+import sgleam/internal/wasi
 
 @external(javascript, "../sgleam/sgleam_ffi.mjs", "check_equal")
 pub fn eq(a: x, b: x) -> Bool
@@ -171,7 +171,7 @@ fn show(kind: String, failure: Failure, running: #(String, String)) -> Nil {
     })
   wasi.println("    " <> kind <> " at " <> location(failure, running))
   wasi.println("      " <> message)
-  list.each(run.details(failure), fn(detail) {
+  list.each(start.details(failure), fn(detail) {
     wasi.println("      " <> detail.0 <> ": " <> detail.1)
   })
 }

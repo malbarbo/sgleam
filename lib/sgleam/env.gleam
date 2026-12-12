@@ -1,5 +1,5 @@
+import sgleam/internal/wasi
 import sgleam/random.{type Generator}
-import sgleam/wasi
 
 /// What the host knows when the program starts.
 pub opaque type Env {

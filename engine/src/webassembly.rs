@@ -1,5 +1,5 @@
 //! Runs a program that gleam compiled to WebAssembly. The program calls the
-//! functions that `sgleam/wasi` imports, and `env.wasm_try`, which
+//! functions that `sgleam/internal/wasi` imports, and `env.wasm_try`, which
 //! `failure.isolate` imports. The engine that answers them is wasmtime, or
 //! WAMR with the feature `wamr`.
 

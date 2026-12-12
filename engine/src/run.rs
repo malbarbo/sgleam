@@ -161,7 +161,7 @@ fn tests_launcher(program: Program) -> Result<String, SgleamError> {
         );
     }
     Ok(format!(
-        "import sgleam/check\nimport sgleam/wasi\nimport {} as program\n\n\
+        "import sgleam/check\nimport sgleam/internal/wasi\nimport {} as program\n\n\
          pub fn main() {{\n  case check.run_tests([\n{tests}  ]) {{\n    \
          True -> Nil\n    False -> wasi.exit(1)\n  }}\n}}\n",
         module.name
@@ -210,7 +210,7 @@ fn smain_launcher(program: Program, argument: &str) -> Result<String, SgleamErro
     // The alias keeps a module of the user's named `string` or `env` apart from
     // the modules of the launcher.
     Ok(format!(
-        "import gleam/string\nimport sgleam/env\nimport sgleam/wasi\n\
+        "import gleam/string\nimport sgleam/env\nimport sgleam/internal/wasi\n\
          import {} as program\n\npub fn main() {{\n  {show}\n}}\n",
         module.name
     ))

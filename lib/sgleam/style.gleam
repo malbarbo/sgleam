@@ -54,8 +54,8 @@ pub const none =
     stroke_dash_array: None,
   )
 
-/// The style with these fields, for `sgleam/debug`, which reads them from a
-/// `Dynamic`.
+/// The style with these fields, for `sgleam/internal/inspect`, which reads
+/// them from a `Dynamic`.
 @internal
 pub fn new(
   fill: Option(Color),

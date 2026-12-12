@@ -9,8 +9,8 @@ import gleam/option.{type Option, None, Some}
 import gleam/string
 import gleam/wasm/reflect.{type Field, Field}
 import sgleam/color.{type Color}
+import sgleam/internal/wasi
 import sgleam/style
-import sgleam/wasi
 
 /// Prints the place of an `echo`, its message, and `value` on stdout, as
 /// the JavaScript target prints them.
