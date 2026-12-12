@@ -278,7 +278,7 @@ fn run() -> Result<(), SgleamError> {
         }
         Command::Repl { file, quiet, .. } => {
             let paths = match file {
-                Some(file) => find_imports(vec![user_module(file)?])?,
+                Some(file) => with_imports(file)?,
                 None => vec![],
             };
             run_interactive(&paths, quiet, options)
@@ -303,21 +303,13 @@ fn run() -> Result<(), SgleamError> {
             let paths = files.into_iter().map(Utf8PathBuf::from).collect();
             Ok(format::run(check, paths)?)
         }
-        Command::Check { file, .. } => {
-            let file = user_module(file)?;
-            let files = find_imports(vec![file])?;
-            Ok(gleam::check(&files)?)
-        }
+        Command::Check { file, .. } => Ok(gleam::check(&with_imports(file)?)?),
         Command::Wasm { file, args } => {
-            let file = user_module(file)?;
-            let files = find_imports(vec![file])?;
-            exit_on_failure(webassembly::run_main(&files, &args)?);
+            exit_on_failure(webassembly::run_main(&with_imports(file)?, &args)?);
             Ok(())
         }
         Command::WasmTest { file } => {
-            let file = user_module(file)?;
-            let files = find_imports(vec![file])?;
-            exit_on_failure(webassembly::run_test(&files)?);
+            exit_on_failure(webassembly::run_test(&with_imports(file)?)?);
             Ok(())
         }
     }
@@ -360,6 +352,11 @@ fn user_module(file: String) -> Result<Utf8PathBuf, SgleamError> {
     Ok(path)
 }
 
+/// The file that a command names, with the files that it imports.
+fn with_imports(file: String) -> Result<Vec<Utf8PathBuf>, SgleamError> {
+    Ok(find_imports(vec![user_module(file)?])?)
+}
+
 fn make_relative_to_current_dir(path: Utf8PathBuf) -> Result<Utf8PathBuf, SgleamError> {
     let current_dir = canonicalise(get_current_dir()?)?;
     canonicalise(path.clone())?
@@ -374,9 +371,7 @@ fn make_relative_to_current_dir(path: Utf8PathBuf) -> Result<Utf8PathBuf, Sgleam
 }
 
 fn run_file(file: String, options: HostOptions, args: Vec<String>) -> Result<(), SgleamError> {
-    let file = user_module(file)?;
-    let files = find_imports(vec![file])?;
-    run_main(&files, options, args)
+    run_main(&with_imports(file)?, options, args)
 }
 
 fn canonicalise(path: Utf8PathBuf) -> Result<Utf8PathBuf, gleam_core::Error> {
