@@ -1,6 +1,7 @@
 //! Runs a program on wasmtime, which compiles it first.
 
 use std::num::NonZeroUsize;
+use std::sync::LazyLock;
 
 use gleam_core::webassembly::Lines;
 use wasmtime::{
@@ -8,8 +9,8 @@ use wasmtime::{
     ThrownException, Trap, UnknownImportError, UpdateDeadline, Val, WasmBacktrace,
 };
 
-use super::wasi::{self, EFAULT, WASI, Wasi, errno, wasi_functions};
-use super::{MAX_FRAMES, Stop, Ticker, WASM_TRY, frame, stopped, unknown_import};
+use super::wasi::{self, EFAULT, SGLEAM, WASI, Wasi, errno, memory_functions};
+use super::{MAX_FRAMES, Stop, Ticker, WASM_TRY, frame, stack_overflow, stopped, unknown_import};
 use crate::error::SgleamError;
 use crate::host::check_interrupt;
 
@@ -48,7 +49,7 @@ fn run_here(program: &[u8], wasi: Wasi) -> Result<i32, SgleamError> {
     });
     let module = Module::new(&engine, program).map_err(other)?;
     let mut linker = Linker::new(&engine);
-    add_functions(&mut linker).map_err(other)?;
+    add_functions(&mut linker, program).map_err(other)?;
     let instance = linker.instantiate_pre(&module).map_err(|err| {
         match err.downcast_ref::<UnknownImportError>() {
             Some(import) => unknown_import(import.module(), import.name()),
@@ -103,7 +104,7 @@ fn stop(err: wasmtime::Error, program: &[u8]) -> Result<Stop, SgleamError> {
     } else if let Some(trap) = err.downcast_ref::<Trap>() {
         match trap {
             Trap::Interrupt => Stop::Interrupted,
-            Trap::StackOverflow => Stop::StackOverflow(frames(&err, program)),
+            Trap::StackOverflow => Stop::StackOverflow(frames(&err, Lines::of(program).as_ref())),
             Trap::AllocationTooLarge => Stop::OutOfMemory,
             trap => Stop::Trap(trap.to_string()),
         }
@@ -116,11 +117,10 @@ fn stop(err: wasmtime::Error, program: &[u8]) -> Result<Stop, SgleamError> {
     })
 }
 
-/// The calls on the stack of `err`, or none when `program` does not have the
-/// lines of its calls.
-fn frames(err: &wasmtime::Error, program: &[u8]) -> Vec<String> {
-    let (Some(backtrace), Some(lines)) = (err.downcast_ref::<WasmBacktrace>(), Lines::of(program))
-    else {
+/// The calls on the stack of `err`, or none without the `lines` of the calls
+/// of the program.
+fn frames(err: &wasmtime::Error, lines: Option<&Lines>) -> Vec<String> {
+    let (Some(backtrace), Some(lines)) = (err.downcast_ref::<WasmBacktrace>(), lines) else {
         return Vec::new();
     };
     backtrace
@@ -138,12 +138,12 @@ fn frames(err: &wasmtime::Error, program: &[u8]) -> Vec<String> {
         .collect()
 }
 
-/// Adds every function that a program can import.
-fn add_functions(linker: &mut Linker<Wasi>) -> wasmtime::Result<()> {
+/// Adds every function that `program` can import.
+fn add_functions(linker: &mut Linker<Wasi>, program: &[u8]) -> wasmtime::Result<()> {
     macro_rules! add {
-        ($($name:ident($($param:ident: $type:ty),*);)*) => {
+        ($($module:ident $name:ident($($param:ident: $type:ty),*);)*) => {
             $(linker.func_wrap(
-                WASI,
+                $module,
                 stringify!($name),
                 |caller: Caller<'_, Wasi>, $($param: $type),*| {
                     call(caller, |memory, wasi| wasi::$name(memory, wasi, $($param),*))
@@ -151,27 +151,41 @@ fn add_functions(linker: &mut Linker<Wasi>) -> wasmtime::Result<()> {
             )?;)*
         };
     }
-    wasi_functions!(add);
+    memory_functions!(add);
     linker.func_wrap(WASI, "proc_exit", |code: i32| -> wasmtime::Result<()> {
         Err(wasmtime::Error::new(Exit(code)))
     })?;
     let (module, name) = WASM_TRY;
-    linker.func_wrap(module, name, wasm_try)?;
+    let program = program.to_vec();
+    let lines = LazyLock::new(move || Lines::of(&program));
+    linker.func_wrap(
+        module,
+        name,
+        move |caller: Caller<'_, Wasi>, f: Option<Func>, x: Option<Rooted<AnyRef>>| {
+            wasm_try(caller, f, x, &lines)
+        },
+    )?;
     Ok(())
 }
 
 /// Calls `f` with `x`, and returns 0, or 1 when a stack overflow ended the
-/// call. Every other error goes on, as an exit, an interrupt or an exception
-/// has to end the call of the program too.
+/// call, whose calls `sgleam.stack_overflow` gives. Every other error goes on,
+/// as an exit, an interrupt or an exception has to end the call of the program
+/// too.
 fn wasm_try(
     mut caller: Caller<'_, Wasi>,
     f: Option<Func>,
     x: Option<Rooted<AnyRef>>,
+    lines: &LazyLock<Option<Lines>, impl FnOnce() -> Option<Lines>>,
 ) -> wasmtime::Result<i32> {
     let f = f.ok_or_else(|| wasmtime::Error::new(Trap::NullReference))?;
     match f.call(&mut caller, &[Val::AnyRef(x)], &mut []) {
         Ok(()) => Ok(0),
-        Err(err) if err.downcast_ref::<Trap>() == Some(&Trap::StackOverflow) => Ok(1),
+        Err(err) if err.downcast_ref::<Trap>() == Some(&Trap::StackOverflow) => {
+            let frames = frames(&err, lines.as_ref());
+            caller.data_mut().stack_overflow = stack_overflow(&frames);
+            Ok(1)
+        }
         Err(err) => Err(err),
     }
 }

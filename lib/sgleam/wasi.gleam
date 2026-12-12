@@ -1,7 +1,7 @@
 //// What a program on the WebAssembly target reads from WASI when it starts,
 //// the arguments, a seed, the time and stdin, and what the run of the
-//// program writes to it. The run calls these functions, and a program does
-//// not.
+//// program writes to it. `stack_overflow` asks the host of sgleam in the same
+//// way. The run calls these functions, and a program does not.
 ////
 //// A call that WASI fails gives what an empty source gives: no arguments, a
 //// seed of 0, the time 0 and no lines.
@@ -115,6 +115,27 @@ fn write_stdout(iovec: Int, address: Int, size: Int) -> Result(Nil, Nil) {
   write_stdout(iovec, address + written, size - written)
 }
 
+/// "Stack overflow" and the calls that repeat in the last stack overflow that
+/// `failure.isolate` caught, one line each.
+pub fn stack_overflow() -> String {
+  {
+    use <- memory.scope
+    use size <- result.try(memory.alloc(4))
+    // With no room for the text, the host only gives its size.
+    use _ <- result.try(
+      succeeded(host_stack_overflow(i32(0), i32(0), i32(size))),
+    )
+    use capacity <- result.try(memory.load_u32(size))
+    use buffer <- result.try(memory.alloc(capacity))
+    use _ <- result.try(
+      succeeded(host_stack_overflow(i32(buffer), i32(capacity), i32(size))),
+    )
+    use bytes <- result.try(memory.read(buffer, capacity))
+    bit_array.to_string(bytes)
+  }
+  |> result.unwrap("Stack overflow")
+}
+
 /// Ends the program with the exit `code`.
 pub fn exit(code: Int) -> Nil {
   proc_exit(i32(code))
@@ -214,6 +235,11 @@ fn fd_read(_fd: I32, _iovecs: I32, _count: I32, _size_read: I32) -> I32 {
 
 @external(webassembly, "wasi_snapshot_preview1", "fd_write")
 fn fd_write(_fd: I32, _iovecs: I32, _count: I32, _size_written: I32) -> I32 {
+  panic as "only on the WebAssembly target"
+}
+
+@external(webassembly, "sgleam", "stack_overflow")
+fn host_stack_overflow(_buffer: I32, _capacity: I32, _size: I32) -> I32 {
   panic as "only on the WebAssembly target"
 }
 

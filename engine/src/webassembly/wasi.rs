@@ -1,4 +1,5 @@
-//! The functions of WASI that a program calls, over the bytes of its memory.
+//! The functions that a program calls over the bytes of its memory: the ones
+//! of WASI, and `sgleam.stack_overflow`, which follows the rules of WASI.
 
 use std::hash::{BuildHasher, Hasher, RandomState};
 use std::io::{ErrorKind, Write};
@@ -8,23 +9,27 @@ use super::Io;
 
 pub(super) const WASI: &str = "wasi_snapshot_preview1";
 
-/// Calls the macro `$each` with the functions of WASI that work over the memory
-/// of the program, by name and parameters. Each engine declares them from this
-/// list, with the function of this module that has the name. `proc_exit` is
-/// not here, as it ends the program in a way of each engine.
-macro_rules! wasi_functions {
+/// The module of the functions that only sgleam has.
+pub(super) const SGLEAM: &str = "sgleam";
+
+/// Calls the macro `$each` with the functions that work over the memory of the
+/// program, by module, name and parameters. Each engine declares them from this
+/// list, with the function of this file that has the name. `proc_exit` is not
+/// here, as it ends the program in a way of each engine.
+macro_rules! memory_functions {
     ($each:ident) => {
         $each! {
-            args_sizes_get(count: i32, size: i32);
-            args_get(pointers: i32, buffer: i32);
-            random_get(buffer: i32, size: i32);
-            clock_time_get(clock: i32, precision: i64, time: i32);
-            fd_read(fd: i32, iovecs: i32, count: i32, size: i32);
-            fd_write(fd: i32, iovecs: i32, count: i32, size: i32);
+            WASI args_sizes_get(count: i32, size: i32);
+            WASI args_get(pointers: i32, buffer: i32);
+            WASI random_get(buffer: i32, size: i32);
+            WASI clock_time_get(clock: i32, precision: i64, time: i32);
+            WASI fd_read(fd: i32, iovecs: i32, count: i32, size: i32);
+            WASI fd_write(fd: i32, iovecs: i32, count: i32, size: i32);
+            SGLEAM stack_overflow(buffer: i32, capacity: i32, size: i32);
         }
     };
 }
-pub(super) use wasi_functions;
+pub(super) use memory_functions;
 
 const SUCCESS: i32 = 0;
 const EBADF: i32 = 8;
@@ -35,11 +40,13 @@ const EIO: i32 = 29;
 /// The name of the program in `argv[0]`.
 const PROGRAM: &str = "program.wasm";
 
-/// What the functions of WASI know of the program that calls them.
+/// What the functions know of the program that calls them.
 pub(super) struct Wasi {
     args: Vec<String>,
     io: Io,
     start: Instant,
+    /// What the last stack overflow that `wasm_try` caught shows.
+    pub(super) stack_overflow: String,
 }
 
 impl Wasi {
@@ -48,6 +55,7 @@ impl Wasi {
             args: args.to_vec(),
             io,
             start: Instant::now(),
+            stack_overflow: String::new(),
         }
     }
 
@@ -222,4 +230,20 @@ pub(super) fn fd_write(
     }
     out.flush().map_err(|_| EIO)?;
     store_u32(memory, size, written)
+}
+
+/// Writes the text of the last stack overflow that `wasm_try` caught at
+/// `buffer`, if it fits in `capacity`, and the size of the text at `size`.
+pub(super) fn stack_overflow(
+    memory: &mut [u8],
+    wasi: &mut Wasi,
+    buffer: i32,
+    capacity: i32,
+    size: i32,
+) -> Result<(), i32> {
+    let text = wasi.stack_overflow.as_bytes();
+    if text.len() <= capacity as u32 as usize {
+        store(memory, buffer, text)?;
+    }
+    store_u32(memory, size, text.len())
 }

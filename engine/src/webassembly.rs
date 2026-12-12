@@ -1,5 +1,5 @@
 //! Runs a program that gleam compiled to WebAssembly. The program calls the
-//! WASI functions that `sgleam/wasi` imports, and `env.wasm_try`, which
+//! functions that `sgleam/wasi` imports, and `env.wasm_try`, which
 //! `failure.isolate` imports. The engine that answers them is wasmtime, or
 //! WAMR with the feature `wamr`.
 
@@ -446,6 +446,55 @@ mod tests {
             "",
         );
         assert_eq!(result.ok(), Some(2));
+    }
+
+    /// `$print_overflow` asks for the size of the text before the text. The
+    /// second overflow takes the place of the first.
+    #[test]
+    fn stack_overflow_gives_the_calls_that_wasm_try_caught() {
+        let (result, out) = run(
+            &format!(
+                r#"(module {FD_WRITE}
+                    (import "env" "wasm_try" (func $try (param funcref anyref) (result i32)))
+                    (import "sgleam" "stack_overflow"
+                      (func $stack_overflow (param i32 i32 i32) (result i32)))
+                    (memory (export "memory") 1)
+                    (data (i32.const 16) "-\n")
+                    {PRINT}
+                    (func $f (param $n i32) (result i32)
+                      (i32.add (i32.const 1) (call $f (local.get $n))))
+                    (func $g (param $n i32) (result i32)
+                      (i32.add (i32.const 1) (call $g (local.get $n))))
+                    (func $call_f (param anyref) (drop (call $f (i32.const 0))))
+                    (func $call_g (param anyref) (drop (call $g (i32.const 0))))
+                    (elem declare func $call_f $call_g)
+                    (func $print_overflow
+                      (drop (call $stack_overflow (i32.const 64) (i32.const 0) (i32.const 32)))
+                      (drop (call $stack_overflow
+                        (i32.const 64) (i32.load (i32.const 32)) (i32.const 32)))
+                      (call $print (i32.const 64) (i32.load (i32.const 32)))
+                      (call $print (i32.const 16) (i32.const 2)))
+                    (func (export "_start")
+                      (call $print_overflow)
+                      (drop (call $try (ref.func $call_f) (ref.null any)))
+                      (call $print_overflow)
+                      (drop (call $try (ref.func $call_g) (ref.null any)))
+                      (call $print_overflow))
+                    (@custom "gleam.lines"
+                      "\03\01f\01g\0bsrc/m.gleam"
+                      "\02\04\00\02\05\01\02"
+                      "\02\04\05\06\05\05\0a"))"#
+            ),
+            &[],
+            "",
+        );
+        assert_eq!(result.ok(), Some(0));
+        assert_eq!(
+            out,
+            "-\n\
+             Stack overflow\n  at f (m.gleam:6)\n  ...-\n\
+             Stack overflow\n  at g (m.gleam:10)\n  ...-\n"
+        );
     }
 
     #[test]

@@ -5,7 +5,7 @@
 
 mod calls;
 
-use std::cell::RefCell;
+use std::cell::{LazyCell, RefCell};
 use std::ffi::{CString, c_char, c_void};
 use std::ptr::{null, null_mut};
 use std::sync::Arc;
@@ -14,8 +14,8 @@ use std::sync::atomic::{AtomicPtr, Ordering};
 
 use wasmparser::{CompositeInnerType, Parser, Payload, RefType, SubType, TypeRef, ValType};
 
-use super::wasi::{self, EFAULT, WASI, Wasi, errno, wasi_functions};
-use super::{MAX_FRAMES, Stop, Ticker, WASM_TRY, stopped, unknown_import};
+use super::wasi::{self, EFAULT, SGLEAM, WASI, Wasi, errno, memory_functions};
+use super::{MAX_FRAMES, Stop, Ticker, WASM_TRY, stack_overflow, stopped, unknown_import};
 use crate::error::SgleamError;
 use crate::host::check_interrupt;
 use calls::Calls;
@@ -145,6 +145,18 @@ struct State {
     /// The functions on the stack when a call last failed, the last one
     /// called first.
     stack: Vec<u32>,
+    /// The calls of the program, read at the first stack overflow.
+    calls: LazyCell<Option<Calls>, Box<dyn FnOnce() -> Option<Calls>>>,
+}
+
+impl State {
+    /// The calls on the stack when a call last failed.
+    fn frames(&self) -> Vec<String> {
+        match &*self.calls {
+            Some(calls) => calls.frames(&self.stack),
+            None => Vec::new(),
+        }
+    }
 }
 
 thread_local! {
@@ -163,10 +175,12 @@ fn with_state<T>(f: impl FnOnce(&mut State) -> T) -> T {
 pub(super) fn run(program: &[u8], wasi: Wasi) -> Result<i32, SgleamError> {
     init()?;
     check_imports(program)?;
+    let bytes = program.to_vec();
     STATE.set(Some(State {
         wasi,
         exit: None,
         stack: Vec::new(),
+        calls: LazyCell::new(Box::new(move || Calls::of(&bytes))),
     }));
     let result = call_start(program);
     let mut state = STATE.take().expect("the state of this call");
@@ -180,7 +194,7 @@ pub(super) fn run(program: &[u8], wasi: Wasi) -> Result<i32, SgleamError> {
     } else {
         match result? {
             None => return Ok(0),
-            Some(exception) => stop(&exception, program, &state.stack),
+            Some(exception) => stop(&exception, || state.frames()),
         }
     };
     stopped(stop, &mut state.wasi)
@@ -232,13 +246,13 @@ impl WasmType for i64 {
 /// The functions that answer the imports of a program.
 fn imports() -> Vec<Import> {
     macro_rules! imports {
-        ($($name:ident($($param:ident: $type:ty),*);)*) => {
+        ($($module:ident $name:ident($($param:ident: $type:ty),*);)*) => {
             vec![$({
                 extern "C" fn $name(exec_env: *mut ExecEnv, $($param: $type),*) -> i32 {
                     call(exec_env, |memory, wasi| wasi::$name(memory, wasi, $($param),*))
                 }
                 Import {
-                    module: WASI,
+                    module: $module,
                     name: stringify!($name),
                     function: $name as *mut c_void,
                     params: &[$(<$type>::TYPE),*],
@@ -247,7 +261,7 @@ fn imports() -> Vec<Import> {
             }),*]
         };
     }
-    let mut imports = wasi_functions!(imports);
+    let mut imports = memory_functions!(imports);
     imports.extend([
         Import {
             module: WASI,
@@ -494,12 +508,11 @@ fn is_stack_overflow(exception: &str) -> bool {
     exception.ends_with("stack overflow")
 }
 
-/// What `exception` says of `program`, which had the functions of `stack` on
+/// What `exception` says of the program, which had the calls of `frames` on
 /// the stack. WAMR has only the text of an exception.
-fn stop(exception: &str, program: &[u8], stack: &[u32]) -> Stop {
+fn stop(exception: &str, frames: impl FnOnce() -> Vec<String>) -> Stop {
     if is_stack_overflow(exception) {
-        let calls = Calls::of(program);
-        return Stop::StackOverflow(calls.map_or_else(Vec::new, |calls| calls.frames(stack)));
+        return Stop::StackOverflow(frames());
     }
     // Such as "create struct object failed".
     if exception.starts_with("create ") && exception.ends_with(" failed") {
@@ -588,8 +601,9 @@ extern "C" fn proc_exit(exec_env: *mut ExecEnv, code: i32) {
 }
 
 /// Calls `f` with `x`, and returns 0, or 1 when a stack overflow ended the
-/// call. Every other exception stays, as it has to end the call of the
-/// program too, and then WAMR does not read the result.
+/// call, whose calls `sgleam.stack_overflow` gives. Every other exception
+/// stays, as it has to end the call of the program too, and then WAMR does not
+/// read the result.
 extern "C" fn wasm_try(exec_env: *mut ExecEnv, f: *mut c_void, x: *mut c_void) -> i32 {
     // SAFETY: WAMR gives the `ExecEnv` of the call, whose instance is alive,
     // and keeps `f` and `x` alive as parameters of a native function. `f` is
@@ -608,6 +622,7 @@ extern "C" fn wasm_try(exec_env: *mut ExecEnv, f: *mut c_void, x: *mut c_void) -
         }
         if exception(instance).is_some_and(|exception| is_stack_overflow(&exception)) {
             wasm_runtime_clear_exception(instance);
+            with_state(|state| state.wasi.stack_overflow = stack_overflow(&state.frames()));
             return 1;
         }
         0
@@ -629,7 +644,7 @@ mod tests {
             "create struct object failed",
             "out of memory",
         ] {
-            let stop = stop(exception, &[], &[]);
+            let stop = stop(exception, Vec::new);
             assert!(matches!(stop, Stop::OutOfMemory), "{exception}: {stop:?}");
         }
     }

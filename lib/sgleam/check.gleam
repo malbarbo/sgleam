@@ -4,6 +4,7 @@ import gleam/int
 import gleam/list
 import gleam/option
 import gleam/result
+import gleam/string
 import gleam/wasm/failure.{type Failure}
 import gleam/wasm/global
 import sgleam/image.{type Image}
@@ -38,8 +39,9 @@ const failures = "sgleam/check/failures"
 
 const errors = "sgleam/check/errors"
 
-/// Runs `assertion`, an `assert` of the user's code at `line` of `function`
-/// in `file`, on the WebAssembly target. In the function of the test that is
+/// Runs `assertion`, an `assert` of the user's code in `function` of `file`,
+/// on the WebAssembly target. The compiler also gives its line, which a
+/// failure already has. In the function of the test that is
 /// running, a true `assert` is a success, a false one is a failure, and a
 /// failure in its expression is an error. The test goes on to the next
 /// `assert` in every case. Anywhere else, a false `assert` stops the function
@@ -48,7 +50,7 @@ const errors = "sgleam/check/errors"
 pub fn run(
   file: String,
   function: String,
-  line: Int,
+  _line: Int,
   assertion: fn() -> Nil,
 ) -> Nil {
   let here = #(user_path(file), function)
@@ -57,12 +59,7 @@ pub fn run(
       case failure.isolate(assertion) {
         Ok(Nil) -> count(successes)
         Error(failure) if failure.kind == failure.StackOverflow -> {
-          // A stack overflow has no location, and the JavaScript target
-          // shows the one of the `assert`, with the message of the engine.
-          let message = option.Some("Maximum call stack size exceeded")
-          let failure =
-            failure.Failure(..failure, file:, function:, line:, message:)
-          show("Error", failure, running)
+          show_stack_overflow()
           count(errors)
         }
         Error(failure) ->
@@ -105,10 +102,8 @@ pub fn run_tests(tests: List(#(String, String, fn() -> Nil))) -> Bool {
         global.set(test_function, dynamic.string(function))
         case failure.isolate(run) {
           Ok(Nil) -> Nil
-          // A stack overflow has no location. The JavaScript target shows
-          // the calls that repeat after this line, which only the host knows.
           Error(failure) if failure.kind == failure.StackOverflow -> {
-            wasi.println("    Stack overflow")
+            show_stack_overflow()
             count(errors)
           }
           Error(failure) -> {
@@ -159,6 +154,13 @@ fn counted(key: String) -> Int {
     decode.run(value, decode.int) |> result.replace_error(Nil)
   })
   |> result.unwrap(0)
+}
+
+/// Shows the calls of a stack overflow, which has no location of its own.
+fn show_stack_overflow() -> Nil {
+  wasi.stack_overflow()
+  |> string.split("\n")
+  |> list.each(fn(line) { wasi.println("    " <> line) })
 }
 
 /// Shows `failure` under the name of `running`, as `kind at` its location.
