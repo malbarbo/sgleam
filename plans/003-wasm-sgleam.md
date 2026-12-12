@@ -844,7 +844,7 @@ no effect on wasm.
    has to show as in the REPL: an image appears in the terminal, and a world
    or an animation runs. Until then `sgleam wasm` prints `Image` for an
    image, and refuses a world or an animation (`smain_launcher` in
-   `engine/src/run.rs`).
+   `engine/src/webassembly_program.rs`).
 
 ## Questions
 

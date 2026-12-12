@@ -22,11 +22,9 @@ use engine::{
     host::{DisplayMode, HostOptions, check_display},
     quickjs::QuickJsEngine,
     repl::Repl,
-    run::{
-        build_webassembly, build_webassembly_tests, run_check, run_main, run_test,
-        run_test_coverage,
-    },
+    run::{run_check, run_main, run_test, run_test_coverage},
     shell::{Shell, Status, welcome_message},
+    webassembly_program::{main_program, tests_program},
 };
 use gleam_core::{
     error::{FileIoAction, FileIoCause, FileKind},
@@ -313,12 +311,12 @@ fn run() -> Result<(), SgleamError> {
         Command::Wasm { file, args } => {
             let file = user_module(file)?;
             let files = find_imports(vec![file])?;
-            run_webassembly(&build_webassembly(&files, &args)?, &args)
+            run_webassembly(&main_program(&files, &args)?, &args)
         }
         Command::WasmTest { file } => {
             let file = user_module(file)?;
             let files = find_imports(vec![file])?;
-            run_webassembly(&build_webassembly_tests(&files)?, &[])
+            run_webassembly(&tests_program(&files)?, &[])
         }
     }
 }

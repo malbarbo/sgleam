@@ -592,7 +592,7 @@ fn copy_files(project: &mut Project, paths: &[Utf8PathBuf]) -> Result<Vec<File>,
 }
 
 /// The user's files compiled for WebAssembly, from which a program is made.
-pub struct WebAssemblyBuild {
+pub(crate) struct WebAssemblyBuild {
     project: Project,
     /// The interface of every module, the stdlib too.
     interfaces: imbl::HashMap<EcoString, ModuleInterface>,

@@ -234,8 +234,11 @@ native binary and in the browser.
 
 - `engine/`: compiles Gleam and runs the JavaScript on QuickJS.
   `engine/tests/` is for what needs a REPL in the test's own process.
-- `engine/src/webassembly.rs`: runs `sgleam wasm` on wasmtime, or on WAMR
-  with the feature `wamr`. `engine/wamr/` builds WAMR.
+- `engine/src/program.rs`: what a file has to run, on any target.
+  `engine/src/run.rs` runs it on JavaScript.
+- `engine/src/webassembly_program.rs`: builds the program of `sgleam wasm`.
+  `engine/src/webassembly.rs` runs it on wasmtime, or on WAMR with the
+  feature `wamr`. `engine/wamr/` builds WAMR.
 - `cli/`: the `sgleam` binary. `cli/tests/integration.rs` has one test per
   file under `cli/tests/inputs` and `cli/tests/images`; `cli/build.rs`
   writes the list, so adding a file is enough. The expected output lives in
