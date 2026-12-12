@@ -3,6 +3,7 @@
 //! `failure.isolate` imports. The engine that answers them is wasmtime, or
 //! WAMR with the feature `wamr`.
 
+mod stack_overflow;
 mod wasi;
 
 #[cfg(feature = "wamr")]
@@ -28,10 +29,9 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use gleam_core::webassembly::LinesFunction;
-
 use crate::error::{SgleamError, show_error};
 use crate::host::{self, check_interrupt};
+use stack_overflow::StackOverflow;
 use wasi::Wasi;
 
 /// The import of `failure.isolate`, which calls a function of the program
@@ -61,8 +61,7 @@ enum Ending {
     /// `proc_exit` with its code, or a return from `_start`, which is 0.
     Exit(i32),
     Interrupted,
-    /// The calls on the stack, the last one first, each as [`frame`] gives it.
-    StackOverflow(Vec<String>),
+    StackOverflow(StackOverflow),
     OutOfMemory,
     UncaughtException,
     Trap(String),
@@ -87,7 +86,7 @@ pub fn run_with(program: &[u8], args: &[String], io: Io) -> Result<u8, SgleamErr
     let failure = match ending {
         Ending::Exit(code) => return Ok(u8::try_from(code).unwrap_or(FAILURE)),
         Ending::Interrupted => return Err(SgleamError::Interrupted),
-        Ending::StackOverflow(frames) => stack_overflow(&frames),
+        Ending::StackOverflow(overflow) => overflow.to_string(),
         Ending::OutOfMemory => "Out of memory".into(),
         Ending::UncaughtException => "Uncaught WebAssembly exception".into(),
         Ending::Trap(trap) => format!("WebAssembly trap: {trap}"),
@@ -151,73 +150,6 @@ fn tick(on_tick: impl Fn(), until: &mpsc::Receiver<()>) {
             std::process::exit(1);
         }
     }
-}
-
-/// A call at `line` of `function`, as the JavaScript target shows it. An
-/// engine that can't tell the line gives `None`.
-fn frame(function: &LinesFunction, line: Option<u32>) -> String {
-    // The path of a module starts at the root of the package, and the user
-    // gave the path from `src`.
-    let file = function.file.strip_prefix("src/").unwrap_or(&function.file);
-    match line {
-        Some(line) => format!("at {} ({file}:{line})", function.name),
-        None => format!("at {} ({file})", function.name),
-    }
-}
-
-/// "Stack overflow", followed by the calls that repeat, as on the
-/// JavaScript target.
-fn stack_overflow(frames: &[String]) -> String {
-    let mut text = String::from("Stack overflow");
-    if !frames.is_empty() {
-        for frame in first_cycle(frames) {
-            text.push_str("\n  ");
-            text.push_str(&frame);
-        }
-        text.push_str("\n  ...");
-    }
-    text
-}
-
-/// How many frames of a stack overflow an engine keeps. A cycle of n calls
-/// shows in 2n of them.
-const MAX_FRAMES: usize = 100;
-
-/// One round of the cycle that repeats until the end of `frames`, at its
-/// smallest rotation, or every frame when no cycle repeats twice. This is
-/// `first_cycle` of `sgleam_ffi.mjs`.
-fn first_cycle(frames: &[String]) -> Vec<String> {
-    for start in 0..frames.len() {
-        for period in 1..=(frames.len() - start) / 2 {
-            let mut rest = frames.iter().skip(start);
-            if rest
-                .clone()
-                .zip(rest.clone().skip(period))
-                .all(|(a, b)| a == b)
-            {
-                let round: Vec<String> = rest.by_ref().take(period).cloned().collect();
-                return smallest_rotation(&round);
-            }
-        }
-    }
-    frames.to_vec()
-}
-
-/// The rotation of `round` that comes first in the order of the text, so the
-/// trace does not depend on the frame where the stack ran out.
-fn smallest_rotation(round: &[String]) -> Vec<String> {
-    (0..round.len())
-        .map(|i| {
-            round
-                .iter()
-                .cycle()
-                .skip(i)
-                .take(round.len())
-                .cloned()
-                .collect::<Vec<_>>()
-        })
-        .min_by_key(|rotation| rotation.join("\n"))
-        .unwrap_or_default()
 }
 
 #[cfg(test)]

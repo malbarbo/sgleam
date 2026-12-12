@@ -9,8 +9,9 @@ use wasmtime::{
     ThrownException, Trap, UnknownImportError, UpdateDeadline, Val, WasmBacktrace,
 };
 
+use super::stack_overflow::{Call, MAX_FRAMES, StackOverflow};
 use super::wasi::{self, EFAULT, SGLEAM, WASI, Wasi, errno, memory_functions};
-use super::{Ending, MAX_FRAMES, Ticker, WASM_TRY, frame, stack_overflow, unknown_import};
+use super::{Ending, Ticker, WASM_TRY, unknown_import};
 use crate::error::SgleamError;
 use crate::host::check_interrupt;
 
@@ -105,7 +106,9 @@ fn ending(err: wasmtime::Error, program: &[u8]) -> Result<Ending, SgleamError> {
     } else if let Some(trap) = err.downcast_ref::<Trap>() {
         match trap {
             Trap::Interrupt => Ending::Interrupted,
-            Trap::StackOverflow => Ending::StackOverflow(frames(&err, Lines::of(program).as_ref())),
+            Trap::StackOverflow => {
+                Ending::StackOverflow(overflow(&err, Lines::of(program).as_ref()))
+            }
             Trap::AllocationTooLarge => Ending::OutOfMemory,
             trap => Ending::Trap(trap.to_string()),
         }
@@ -118,13 +121,13 @@ fn ending(err: wasmtime::Error, program: &[u8]) -> Result<Ending, SgleamError> {
     })
 }
 
-/// The calls on the stack of `err`, or none without the `lines` of the calls
+/// The stack overflow of `err`, with no calls without the `lines` of the calls
 /// of the program.
-fn frames(err: &wasmtime::Error, lines: Option<&Lines>) -> Vec<String> {
+fn overflow(err: &wasmtime::Error, lines: Option<&Lines>) -> StackOverflow {
     let (Some(backtrace), Some(lines)) = (err.downcast_ref::<WasmBacktrace>(), lines) else {
-        return Vec::new();
+        return StackOverflow(Vec::new());
     };
-    backtrace
+    let calls = backtrace
         .frames()
         .iter()
         .filter_map(|call| {
@@ -134,9 +137,10 @@ fn frames(err: &wasmtime::Error, lines: Option<&Lines>) -> Vec<String> {
             let offset = u32::try_from(call.func_offset()?).ok()?;
             let function = lines.functions.get(&index)?;
             let line = lines.calls.get(&(index, offset))?;
-            Some(frame(function, Some(*line)))
+            Some(Call::new(function, Some(*line)))
         })
-        .collect()
+        .collect();
+    StackOverflow(calls)
 }
 
 /// Adds every function that `program` can import.
@@ -183,8 +187,8 @@ fn wasm_try(
     match f.call(&mut caller, &[Val::AnyRef(x)], &mut []) {
         Ok(()) => Ok(0),
         Err(err) if err.downcast_ref::<Trap>() == Some(&Trap::StackOverflow) => {
-            let frames = frames(&err, lines.as_ref());
-            caller.data_mut().stack_overflow = stack_overflow(&frames);
+            let overflow = overflow(&err, lines.as_ref());
+            caller.data_mut().caught(&overflow);
             Ok(1)
         }
         Err(err) => Err(err),

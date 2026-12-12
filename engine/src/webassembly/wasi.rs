@@ -6,6 +6,7 @@ use std::io::{ErrorKind, Write};
 use std::time::{Instant, SystemTime};
 
 use super::Io;
+use super::stack_overflow::StackOverflow;
 
 pub(super) const WASI: &str = "wasi_snapshot_preview1";
 
@@ -46,7 +47,7 @@ pub(super) struct Wasi {
     io: Io,
     start: Instant,
     /// What the last stack overflow that `wasm_try` caught shows.
-    pub(super) stack_overflow: String,
+    stack_overflow: String,
 }
 
 impl Wasi {
@@ -57,6 +58,11 @@ impl Wasi {
             start: Instant::now(),
             stack_overflow: String::new(),
         }
+    }
+
+    /// Keeps `overflow`, which `wasm_try` caught, for `sgleam.stack_overflow`.
+    pub(super) fn caught(&mut self, overflow: &StackOverflow) {
+        self.stack_overflow = overflow.to_string();
     }
 
     /// Writes a line to the stdout of the program. A stdout that is closed

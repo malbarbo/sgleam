@@ -3,7 +3,7 @@
 //! WAMR is built, and `wasm_export.h` and `gc_export.h` of WAMR describe the
 //! functions called here.
 
-mod calls;
+mod call_sites;
 
 use std::cell::{LazyCell, RefCell};
 use std::ffi::{CString, c_char, c_void};
@@ -14,11 +14,12 @@ use std::sync::atomic::{AtomicPtr, Ordering};
 
 use wasmparser::{CompositeInnerType, Parser, Payload, RefType, SubType, TypeRef, ValType};
 
+use super::stack_overflow::{MAX_FRAMES, StackOverflow};
 use super::wasi::{self, EFAULT, SGLEAM, WASI, Wasi, errno, memory_functions};
-use super::{Ending, MAX_FRAMES, Ticker, WASM_TRY, stack_overflow, unknown_import};
+use super::{Ending, Ticker, WASM_TRY, unknown_import};
 use crate::error::SgleamError;
 use crate::host::check_interrupt;
-use calls::Calls;
+use call_sites::CallSites;
 
 /// The stack of a program, which fits more than 400_000 calls of a small
 /// function. Only the part that the calls touch takes memory.
@@ -145,17 +146,17 @@ struct State {
     /// The functions on the stack when a call last failed, the last one
     /// called first.
     stack: Vec<u32>,
-    /// The calls of the program, read at the first stack overflow.
-    calls: LazyCell<Option<Calls>, Box<dyn FnOnce() -> Option<Calls>>>,
+    /// The calls in the code of the program, read at the first stack overflow.
+    call_sites: LazyCell<Option<CallSites>, Box<dyn FnOnce() -> Option<CallSites>>>,
 }
 
 impl State {
-    /// The calls on the stack when a call last failed.
-    fn frames(&self) -> Vec<String> {
-        match &*self.calls {
-            Some(calls) => calls.frames(&self.stack),
+    /// The stack overflow that made a call last fail.
+    fn overflow(&self) -> StackOverflow {
+        StackOverflow(match &*self.call_sites {
+            Some(call_sites) => call_sites.calls(&self.stack),
             None => Vec::new(),
-        }
+        })
     }
 }
 
@@ -180,7 +181,7 @@ pub(super) fn run(program: &[u8], wasi: Wasi) -> Result<(Ending, Wasi), SgleamEr
         wasi,
         exit: None,
         stack: Vec::new(),
-        calls: LazyCell::new(Box::new(move || Calls::of(&bytes))),
+        call_sites: LazyCell::new(Box::new(move || CallSites::of(&bytes))),
     }));
     let result = call_start(program);
     let state = STATE.take().expect("the state of this call");
@@ -194,7 +195,7 @@ pub(super) fn run(program: &[u8], wasi: Wasi) -> Result<(Ending, Wasi), SgleamEr
     } else {
         match result? {
             None => Ending::Exit(0),
-            Some(exception) => ending(&exception, || state.frames()),
+            Some(exception) => ending(&exception, || state.overflow()),
         }
     };
     Ok((ending, state.wasi))
@@ -508,11 +509,11 @@ fn is_stack_overflow(exception: &str) -> bool {
     exception.ends_with("stack overflow")
 }
 
-/// How the program that `exception` stopped ended, with the calls of `frames`
-/// on the stack. WAMR has only the text of an exception.
-fn ending(exception: &str, frames: impl FnOnce() -> Vec<String>) -> Ending {
+/// How the program that `exception` stopped ended, with `overflow` if it is a
+/// stack overflow. WAMR has only the text of an exception.
+fn ending(exception: &str, overflow: impl FnOnce() -> StackOverflow) -> Ending {
     if is_stack_overflow(exception) {
-        return Ending::StackOverflow(frames());
+        return Ending::StackOverflow(overflow());
     }
     // Such as "create struct object failed".
     if exception.starts_with("create ") && exception.ends_with(" failed") {
@@ -622,7 +623,7 @@ extern "C" fn wasm_try(exec_env: *mut ExecEnv, f: *mut c_void, x: *mut c_void) -
         }
         if exception(instance).is_some_and(|exception| is_stack_overflow(&exception)) {
             wasm_runtime_clear_exception(instance);
-            with_state(|state| state.wasi.stack_overflow = stack_overflow(&state.frames()));
+            with_state(|state| state.wasi.caught(&state.overflow()));
             return 1;
         }
         0
@@ -631,7 +632,7 @@ extern "C" fn wasm_try(exec_env: *mut ExecEnv, f: *mut c_void, x: *mut c_void) -
 
 #[cfg(test)]
 mod tests {
-    use super::{Ending, ending};
+    use super::{Ending, StackOverflow, ending};
 
     #[test]
     fn a_failure_to_allocate_is_out_of_memory() {
@@ -644,7 +645,7 @@ mod tests {
             "create struct object failed",
             "out of memory",
         ] {
-            let ending = ending(exception, Vec::new);
+            let ending = ending(exception, || StackOverflow(Vec::new()));
             assert!(
                 matches!(ending, Ending::OutOfMemory),
                 "{exception}: {ending:?}"

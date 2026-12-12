@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 use gleam_core::webassembly::Lines;
 use wasmparser::{Operator, Parser, Payload, TypeRef};
 
-use super::super::frame;
+use super::super::stack_overflow::Call;
 
 /// What a call instruction calls.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -26,31 +26,31 @@ struct Body {
     tail_calls: Vec<Target>,
 }
 
-/// The calls of a program, with their lines.
-pub(super) struct Calls {
+/// The calls in the code of a program, with their lines.
+pub(super) struct CallSites {
     bodies: HashMap<u32, Body>,
     lines: Lines,
 }
 
-impl Calls {
+impl CallSites {
     /// The calls of `program`, or `None` when it does not have their lines.
-    pub(super) fn of(program: &[u8]) -> Option<Calls> {
-        Some(Calls {
+    pub(super) fn of(program: &[u8]) -> Option<CallSites> {
+        Some(CallSites {
             lines: Lines::of(program)?,
             bodies: bodies(program).ok()?,
         })
     }
 
-    /// The text of each call in `stack`, the functions on the stack from the
-    /// last one called. The last one called made no call that is known, and a
+    /// The calls in `stack`, the functions on the stack from the last one
+    /// called. The last one called made no call that is known, and a
     /// function of the runtime has no lines.
-    pub(super) fn frames(&self, stack: &[u32]) -> Vec<String> {
+    pub(super) fn calls(&self, stack: &[u32]) -> Vec<Call> {
         stack
             .iter()
             .zip(stack.iter().skip(1))
             .filter_map(|(&callee, &caller)| {
                 let function = self.lines.functions.get(&caller)?;
-                Some(frame(function, self.line(caller, callee)))
+                Some(Call::new(function, self.line(caller, callee)))
             })
             .collect()
     }
@@ -139,34 +139,37 @@ fn bodies(program: &[u8]) -> wasmparser::Result<HashMap<u32, Body>> {
 
 #[cfg(test)]
 mod tests {
-    use super::Calls;
+    use super::CallSites;
 
-    /// The frames of `stack` in a module with `functions`, whose section
+    /// The text of the calls of `stack` in a module with `functions`, whose section
     /// `gleam.lines` gives the name `f` to the function 0 and the line of
-    /// each `(offset, line)` of `calls` to its calls.
-    fn frames(functions: &str, calls: &[(u8, u8)], stack: &[u32]) -> Vec<String> {
-        let calls: String = std::iter::once(format!("\\{:02x}", calls.len()))
+    /// each `(offset, line)` of `lines` to its calls.
+    fn calls(functions: &str, lines: &[(u8, u8)], stack: &[u32]) -> Vec<String> {
+        let lines: String = std::iter::once(format!("\\{:02x}", lines.len()))
             .chain(
-                calls
+                lines
                     .iter()
                     .map(|(offset, line)| format!("\\00\\{offset:02x}\\{line:02x}")),
             )
             .collect();
         let program = wat::parse_str(format!(
             r#"(module {functions}
-                (@custom "gleam.lines" "\02\01f\0bsrc/m.gleam" "\01\00\00\01" "{calls}"))"#
+                (@custom "gleam.lines" "\02\01f\0bsrc/m.gleam" "\01\00\00\01" "{lines}"))"#
         ))
         .expect("a valid module");
-        Calls::of(&program)
+        CallSites::of(&program)
             .expect("a module with lines")
-            .frames(stack)
+            .calls(stack)
+            .iter()
+            .map(|call| call.to_string())
+            .collect()
     }
 
     #[test]
     fn the_only_call_of_the_callee_gives_the_line() {
         let functions = "(func (call 1) (call 2)) (func) (func)";
         assert_eq!(
-            frames(functions, &[(1, 5), (3, 6)], &[2, 0]),
+            calls(functions, &[(1, 5), (3, 6)], &[2, 0]),
             ["at f (m.gleam:6)"]
         );
     }
@@ -175,7 +178,7 @@ mod tests {
     fn two_calls_on_one_line_give_the_line() {
         let functions = "(func (call 1) (call 1)) (func)";
         assert_eq!(
-            frames(functions, &[(1, 5), (3, 5)], &[1, 0]),
+            calls(functions, &[(1, 5), (3, 5)], &[1, 0]),
             ["at f (m.gleam:5)"]
         );
     }
@@ -184,7 +187,7 @@ mod tests {
     fn two_calls_on_two_lines_give_no_line() {
         let functions = "(func (call 1) (call 1)) (func)";
         assert_eq!(
-            frames(functions, &[(1, 5), (3, 6)], &[1, 0]),
+            calls(functions, &[(1, 5), (3, 6)], &[1, 0]),
             ["at f (m.gleam)"]
         );
     }
@@ -192,7 +195,7 @@ mod tests {
     #[test]
     fn a_call_with_no_line_gives_no_line() {
         let functions = "(func (call 1) (call 1)) (func)";
-        assert_eq!(frames(functions, &[(1, 5)], &[1, 0]), ["at f (m.gleam)"]);
+        assert_eq!(calls(functions, &[(1, 5)], &[1, 0]), ["at f (m.gleam)"]);
     }
 
     /// The function 1 tail calls the function 2, through the function 3.
@@ -201,11 +204,11 @@ mod tests {
         let functions = "(func (call 1) (call 2)) (func (return_call 3)) (func)
             (func (return_call 2))";
         assert_eq!(
-            frames(functions, &[(1, 5), (3, 6)], &[2, 0]),
+            calls(functions, &[(1, 5), (3, 6)], &[2, 0]),
             ["at f (m.gleam)"]
         );
         assert_eq!(
-            frames(functions, &[(1, 5), (3, 6)], &[3, 0]),
+            calls(functions, &[(1, 5), (3, 6)], &[3, 0]),
             ["at f (m.gleam:5)"]
         );
     }
@@ -215,7 +218,7 @@ mod tests {
         let functions = "(type $t (func)) (func (call 1) (call 2))
             (func (return_call_ref $t (ref.null $t))) (func)";
         assert_eq!(
-            frames(functions, &[(1, 5), (3, 6)], &[2, 0]),
+            calls(functions, &[(1, 5), (3, 6)], &[2, 0]),
             ["at f (m.gleam)"]
         );
     }
@@ -224,7 +227,7 @@ mod tests {
     fn an_indirect_call_reaches_every_function() {
         let functions = "(type $t (func)) (func (call_ref $t (ref.null $t)) (call 1)) (func)";
         assert_eq!(
-            frames(functions, &[(3, 5), (5, 6)], &[1, 0]),
+            calls(functions, &[(3, 5), (5, 6)], &[1, 0]),
             ["at f (m.gleam)"]
         );
     }
