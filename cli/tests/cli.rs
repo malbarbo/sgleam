@@ -3264,7 +3264,8 @@ fn test_output_agrees_between_backends() {
         "tests/inputs/check_true_false.gleam",
         "tests/inputs/check_progress.gleam",
     ] {
-        run_sgleam_cmd(&["test", file], None);
+        // The wrapper of the wasm has no report of the coverage.
+        run_sgleam_cmd(&["test", "--no-coverage", file], None);
     }
 }
 
@@ -3347,6 +3348,88 @@ fn passing_tests_exit_with_zero() {
     .status;
 
     assert!(status.success(), "expected a zero exit code, got: {status}");
+}
+
+#[test]
+fn test_runs_the_examples_of_every_file() {
+    let out = out_in_dir(
+        &[
+            (
+                "a.gleam",
+                indoc! {"
+                    import sgleam/check
+
+                    pub fn a_examples() {
+                      check.eq(1 + 1, 2)
+                    }
+                "},
+            ),
+            (
+                "b.gleam",
+                indoc! {"
+                    import sgleam/check
+
+                    pub fn b_examples() {
+                      check.eq(2 + 2, 4)
+                    }
+                "},
+            ),
+        ],
+        &["test", "a.gleam", "b.gleam"],
+        None,
+    );
+
+    assert!(out.contains("  a.gleam/a_examples\n"), "got: {out}");
+    assert!(out.contains("  b.gleam/b_examples\n"), "got: {out}");
+    assert!(out.contains("2 tests, 2 successes"), "got: {out}");
+}
+
+#[test]
+fn test_of_a_file_given_twice_runs_it_once() {
+    let out = out_in_dir(
+        &[(
+            "a.gleam",
+            indoc! {"
+                import sgleam/check
+
+                pub fn a_examples() {
+                  check.eq(1 + 1, 2)
+                }
+            "},
+        )],
+        &["test", "a.gleam", "./a.gleam"],
+        None,
+    );
+
+    assert!(out.contains("1 test, 1 success"), "got: {out}");
+    assert!(
+        out.contains("Every part of the code ran in some example."),
+        "got: {out}"
+    );
+}
+
+/// The build skips a file whose path is not a module name, so a test run
+/// of it would pass with no example run.
+#[test]
+fn test_of_a_file_that_is_not_a_module_fails() {
+    let output = run_in_dir(
+        &[(
+            "dir-1/ok.gleam",
+            indoc! {"
+                import sgleam/check
+
+                pub fn add_examples() {
+                  check.eq(1 + 1, 2)
+                }
+            "},
+        )],
+        &["test", "dir-1/ok.gleam"],
+        None,
+    );
+    let err = String::from_utf8_lossy(&output.stderr);
+
+    assert!(!output.status.success(), "expected a nonzero exit code");
+    assert!(err.contains("not a module"), "got: {err}");
 }
 
 #[test]
@@ -3567,21 +3650,66 @@ fn mworld_of_several_players_fails_with_no_display() {
           })
         }
     "};
-    let dir = tempfile::tempdir().expect("a temporary directory");
-    std::fs::write(dir.path().join("game.gleam"), source).expect("write the module");
-    let out = sgleam()
-        .current_dir(dir.path())
-        .env_remove("DISPLAY")
-        .env_remove("WAYLAND_DISPLAY")
-        .env_remove("WAYLAND_SOCKET")
-        .args(["run", "game.gleam"])
-        .output()
-        .expect("run sgleam");
+    let out = run_without_display("game.gleam", source, &["run", "game.gleam"]);
     assert!(!out.status.success());
     assert_eq!(
         String::from_utf8_lossy(&out.stdout),
         "Error: the game takes at least 2 players, and the terminal shows one, so they need a window each\n"
     );
+}
+
+/// `-d window` does not fall back to the terminal, so sgleam checks for a
+/// window before the program runs, as it does for `-d kitty`.
+#[test]
+#[cfg(target_os = "linux")]
+fn run_with_a_window_and_no_display_says_how_to_use_the_terminal() {
+    let out = run_without_display(
+        "hello.gleam",
+        "pub fn main() { Nil }",
+        &["run", "-d", "window", "hello.gleam"],
+    );
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success());
+    assert!(out.stdout.is_empty());
+    assert!(
+        stderr.contains("This session has no graphical display.")
+            && stderr.contains("Leave out `-d window` to show the images in the terminal"),
+        "{stderr}"
+    );
+}
+
+/// The terminal shows one player only, so several players with `-d window`
+/// get no hint about the terminal.
+#[test]
+#[cfg(target_os = "linux")]
+fn run_with_several_players_and_no_display_says_that_each_needs_a_window() {
+    let out = run_without_display(
+        "hello.gleam",
+        "pub fn main() { Nil }",
+        &["run", "--players", "2", "-d", "window", "hello.gleam"],
+    );
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success());
+    assert!(
+        stderr.contains("Each player needs a window") && !stderr.contains("terminal"),
+        "{stderr}"
+    );
+}
+
+/// The binary run on `name` in a fresh directory, with none of the
+/// variables that name a graphical display.
+#[cfg(target_os = "linux")]
+fn run_without_display(name: &str, source: &str, args: &[&str]) -> std::process::Output {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    std::fs::write(dir.path().join(name), source).expect("write the module");
+    sgleam()
+        .current_dir(dir.path())
+        .env_remove("DISPLAY")
+        .env_remove("WAYLAND_DISPLAY")
+        .env_remove("WAYLAND_SOCKET")
+        .args(args)
+        .output()
+        .expect("run sgleam")
 }
 
 /// A project of its own: the files written into a fresh directory, and the

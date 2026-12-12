@@ -1342,8 +1342,7 @@ dependencies = [
 [[package]]
 name = "dlib"
 version = "0.5.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ab8ecd87370524b461f8557c119c405552c396ed91fc0a8eec68679eab26f94a"
+source = "git+https://github.com/malbarbo/dlib?branch=no-dlopen#bca1995ec6f5f1d066c6727fc33354e5fef7d540"
 dependencies = [
  "libloading",
 ]
@@ -1441,7 +1440,7 @@ checksum = "869b0adbda23651a9c5c0c3d270aac9fcb52e8622a8f2b17e57802d7791962f2"
 
 [[package]]
 name = "engine"
-version = "0.10.0-dev"
+version = "0.11.0-dev"
 dependencies = [
  "camino",
  "ctrlc",
@@ -1464,6 +1463,7 @@ dependencies = [
  "thiserror 2.0.18",
  "tracing",
  "tracing-subscriber",
+ "unicode-width",
  "vec1",
  "wasmtime",
  "wat",
@@ -4403,7 +4403,7 @@ dependencies = [
 
 [[package]]
 name = "sgleam"
-version = "0.10.0-dev"
+version = "0.11.0-dev"
 dependencies = [
  "assert_cmd",
  "bpaf",
@@ -4487,7 +4487,7 @@ checksum = "bbbb5d9659141646ae647b42fe094daf6c6192d1620870b449d9557f748b2daa"
 [[package]]
 name = "sinteract"
 version = "0.1.0"
-source = "git+https://github.com/malbarbo/sinteract.git?branch=master#31f1730e598ffa23693394919020a885e2a12897"
+source = "git+https://github.com/malbarbo/sinteract.git?branch=master#c16b45b7f5be4759003f68ec375bb753d7515ce7"
 dependencies = [
  "base64",
  "capnp",
@@ -5298,7 +5298,7 @@ dependencies = [
 
 [[package]]
 name = "wasm"
-version = "0.10.0-dev"
+version = "0.11.0-dev"
 dependencies = [
  "camino",
  "engine",
@@ -6255,8 +6255,7 @@ dependencies = [
 [[package]]
 name = "x11-dl"
 version = "2.21.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "38735924fedd5314a6e548792904ed8c6de6636285cb9fec04d5b1db85c1516f"
+source = "git+https://github.com/malbarbo/x11-rs?branch=no-dlopen#ed2ec82e266f0f4db033029950b982085bd39d79"
 dependencies = [
  "libc",
  "once_cell",
@@ -6266,8 +6265,7 @@ dependencies = [
 [[package]]
 name = "x11rb"
 version = "0.13.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9993aa5be5a26815fe2c3eacfc1fde061fc1a1f094bf1ad2a18bf9c495dd7414"
+source = "git+https://github.com/malbarbo/x11rb?branch=no-dlopen#eae72f06e4b951b01c01b233d12c35c1290293c1"
 dependencies = [
  "as-raw-xcb-connection",
  "gethostname",
@@ -6281,8 +6279,7 @@ dependencies = [
 [[package]]
 name = "x11rb-protocol"
 version = "0.13.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ea6fc2961e4ef194dcbfe56bb845534d0dc8098940c7e5c012a258bfec6701bd"
+source = "git+https://github.com/malbarbo/x11rb?branch=no-dlopen#eae72f06e4b951b01c01b233d12c35c1290293c1"
 
 [[package]]
 name = "x25519-dalek"

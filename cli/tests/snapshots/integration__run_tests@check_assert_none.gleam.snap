@@ -2,4 +2,10 @@
 source: cli/tests/integration.rs
 ---
 STDOUT
+
+Code that no example ran:
+
+  check_assert_none.gleam:1
+    fn double(x: Int) -> Int {
+    ^^^^^^^^^^^^^^^^^^^^^^^^ no example calls this function
 STDERR

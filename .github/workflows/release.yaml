@@ -22,11 +22,11 @@ jobs:
         include:
           - os: ubuntu-24.04
             target: x86_64-unknown-linux-musl
-            setup: sudo apt-get install musl-tools
+            setup: sudo apt-get install musl-tools xvfb
 
           - os: ubuntu-24.04-arm
             target: aarch64-unknown-linux-musl
-            setup: sudo apt-get install musl-tools
+            setup: sudo apt-get install musl-tools xvfb
 
           - os: windows-2022
             target: x86_64-pc-windows-msvc
@@ -70,6 +70,28 @@ jobs:
         if: matrix.setup != ''
         run: ${{ matrix.setup }}
 
+      # The static libraries of X11 and Wayland go into the Linux binary,
+      # which cannot load them with dlopen. The cache comes from the last run
+      # of ci.yaml on main.
+      - name: Build the static libraries
+        if: contains(matrix.target, 'linux-musl')
+        uses: ./.github/actions/static-libs
+        with:
+          target: ${{ matrix.target }}
+
+      - name: Link the static libraries
+        if: contains(matrix.target, 'linux-musl')
+        # --cfg no_dlopen links X11 and Wayland in winit and softbuffer, and
+        # their build scripts find the libraries through pkg-config.
+        run: |
+          LIBS="$PWD/static-libs/lib"
+          {
+            echo "SGLEAM_STATIC_LIBS=$LIBS"
+            echo "RUSTFLAGS=--cfg no_dlopen"
+            echo "PKG_CONFIG_ALLOW_CROSS=1"
+            echo "PKG_CONFIG_LIBDIR=$LIBS/pkgconfig"
+          } >> "$GITHUB_ENV"
+
       - name: Build release
         run: cargo build --release --target ${{ matrix.target }}
 
@@ -83,10 +105,15 @@ jobs:
             rm sgleam.exe
           else
             ARCHIVE="sgleam-$VERSION-${{ matrix.target }}.tar.gz"
-            rm -rf sgleam
-            cp "target/${{ matrix.target }}/release/sgleam" "sgleam"
-            tar -czvf "$ARCHIVE" "sgleam"
-            rm sgleam
+            mkdir archive
+            cp "target/${{ matrix.target }}/release/sgleam" archive/
+            # The licenses of the static libraries ask for their notices in
+            # every copy of the binary.
+            if ${{ contains(matrix.target, 'linux-musl') }}; then
+              cp -r static-libs/share/licenses archive/
+            fi
+            tar -czvf "$ARCHIVE" -C archive $(ls archive)
+            rm -rf archive
           fi
 
           openssl dgst -r -sha256 -out "$ARCHIVE".sha256 "$ARCHIVE"
@@ -103,6 +130,12 @@ jobs:
               tar -xvzf "$ASSET"
               ./sgleam --version ;;
           esac
+
+      - name: Ensure the binary opens a window
+        if: contains(matrix.target, 'linux-musl')
+        # A window that never closes would hold the job for six hours.
+        timeout-minutes: 2
+        run: xvfb-run -a ./sgleam run -d window cli/tests/inputs/world_on_tick.gleam
 
       - name: Hand the archive to the publish job
         uses: actions/upload-artifact@v7

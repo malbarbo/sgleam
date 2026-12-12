@@ -6,7 +6,7 @@ use gleam_core::{
     ast::{Definition, TypedFunction, UntypedDefinition},
     build::{
         Mode, Module, NullTelemetry, PackageCompiler, StaleTracker, Target,
-        TargetCodegenConfiguration,
+        TargetCodegenConfiguration, module_erlang_name,
     },
     config::{
         PackageConfig, WasmFailure, WasmFloat, WasmFunction, WasmInt, WasmIntOverflow,
@@ -15,7 +15,8 @@ use gleam_core::{
     diagnostic::Diagnostic,
     error::{DefinedModuleOrigin, FileIoAction, FileIoCause, FileKind},
     io::{FileSystemReader, FileSystemWriter, memory::InMemoryFileSystem},
-    parse::parse_module,
+    parse::{Parsed, parse_module},
+    paths::ARTEFACT_DIRECTORY_NAME,
     requirement::Requirement,
     type_::{
         ModuleInterface, Type,
@@ -154,6 +155,24 @@ impl Project {
             .expect("Set modification time of a file in memory")
     }
 
+    /// Writes the source of `module` after a build has compiled it. The build
+    /// keeps a hard link to the source next to the JavaScript, and on a second
+    /// build it asks whether the link is the same file, which the file system
+    /// in memory does not implement, so the link goes. The cache files go too,
+    /// so the module compiles again, whatever the resolution of the clock.
+    pub fn rewrite_source(&mut self, module: &EcoString, content: &str) -> Result<(), Error> {
+        self.write_source(&format!("{module}.gleam"), content);
+        self.fs
+            .delete_file(&Project::out_file(&format!("{module}.gleam")))?;
+        let cache = module_erlang_name(module);
+        for extension in ["cache", "cache_meta"] {
+            self.fs.delete_file(&Project::out_file(&format!(
+                "{ARTEFACT_DIRECTORY_NAME}/{cache}.{extension}"
+            )))?;
+        }
+        Ok(())
+    }
+
     /// Returns the name of the module the file becomes: its path, minus the
     /// `.gleam`.
     pub fn copy_file_to_source(&mut self, input: &Utf8Path) -> Result<EcoString, Error> {
@@ -176,6 +195,15 @@ impl Project {
     pub fn compile(&mut self, repl: bool) -> Result<Vec<Module>, Error> {
         self.compile_with_modules(
             Rc::new(ConsoleWarningEmitter::with_repl(repl)),
+            &mut self.stdlib_modules(),
+            &mut imbl::HashMap::new(),
+        )
+    }
+
+    /// Compiles as `compile` does, and drops the warnings.
+    pub fn compile_quietly(&mut self) -> Result<Vec<Module>, Error> {
+        self.compile_with_modules(
+            Rc::new(VectorWarningEmitterIO::new()),
             &mut self.stdlib_modules(),
             &mut imbl::HashMap::new(),
         )
@@ -480,7 +508,6 @@ fn is_builtin_module(module: &str) -> bool {
 
 /// The files of `paths` and of every module they import, directly or not.
 pub fn find_imports(paths: Vec<Utf8PathBuf>) -> Result<Vec<Utf8PathBuf>, gleam_core::Error> {
-    let warning_emitter = WarningEmitter::new(Rc::new(VectorWarningEmitterIO::new()));
     let mut files: Vec<Utf8PathBuf> = vec![];
     // A path an import led to is only a guess at where the module sits, so it
     // may be missing. The path the caller gave may not be missing.
@@ -500,13 +527,7 @@ pub fn find_imports(paths: Vec<Utf8PathBuf>) -> Result<Vec<Utf8PathBuf>, gleam_c
 
         files.push(path.clone());
 
-        let parsed = parse_module(path.clone(), &src, &warning_emitter).map_err(|error| {
-            gleam_core::Error::Parse {
-                path,
-                src: src.into(),
-                error: error.into(),
-            }
-        })?;
+        let parsed = parse(path, &src)?;
 
         for definition in &parsed.module.definitions {
             let gleam_core::ast::Definition::Import(import) = &definition.definition else {
@@ -524,6 +545,16 @@ pub fn find_imports(paths: Vec<Utf8PathBuf>) -> Result<Vec<Utf8PathBuf>, gleam_c
     Ok(files)
 }
 
+/// Parses `src` and drops its warnings.
+pub fn parse(path: Utf8PathBuf, src: &str) -> Result<Parsed, Error> {
+    let warnings = WarningEmitter::new(Rc::new(VectorWarningEmitterIO::new()));
+    parse_module(path.clone(), src, &warnings).map_err(|error| Error::Parse {
+        path,
+        src: src.into(),
+        error: error.into(),
+    })
+}
+
 /// What a build knows and no one can work out from the paths alone: the module
 /// each path became, in the order the caller gave, and `None` for a path the
 /// build never copied.
@@ -538,6 +569,16 @@ impl Built {
     pub fn module(&self, index: usize) -> Option<&Module> {
         let name = self.names.get(index)?.as_ref()?;
         get_module(&self.modules, name)
+    }
+
+    /// Each module with the path in `paths` that it came from. `paths` are
+    /// the paths of the build, in its order.
+    pub fn with_paths<'a>(&'a self, paths: &'a [Utf8PathBuf]) -> Vec<(&'a Utf8Path, &'a Module)> {
+        paths
+            .iter()
+            .enumerate()
+            .filter_map(|(index, path)| Some((path.as_path(), self.module(index)?)))
+            .collect()
     }
 }
 

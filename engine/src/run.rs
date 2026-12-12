@@ -8,9 +8,10 @@ use gleam_core::{
 };
 
 use crate::{
+    coverage,
     engine::{Engine, MainFunction, SMAIN},
     error::SgleamError,
-    gleam::{Project, copy_files_and_build, fn_type_to_string, get_function},
+    gleam::{Built, Project, copy_files_and_build, fn_type_to_string, get_function},
     host::HostOptions,
     swriteln,
 };
@@ -29,7 +30,7 @@ pub fn run_main(
     let program = paths.first().expect("a path to run");
     let mut project = Project::default();
     let built = copy_files_and_build(&mut project, paths)?;
-    let module = built.module(0).ok_or_else(|| SgleamError::NoModuleToRun {
+    let module = built.module(0).ok_or_else(|| SgleamError::NotAModule {
         path: program.clone(),
     })?;
     run_module(&project, module, program, options, args)
@@ -59,7 +60,7 @@ pub fn build_webassembly(paths: &[Utf8PathBuf], args: &[String]) -> Result<Vec<u
     let program = paths.first().expect("a path to build");
     let mut project = Project::default();
     let built = copy_files_and_build(&mut project, paths)?;
-    let module = built.module(0).ok_or_else(|| SgleamError::NoModuleToRun {
+    let module = built.module(0).ok_or_else(|| SgleamError::NotAModule {
         path: program.clone(),
     })?;
     let name = match entry_point(module, program, Target::WebAssembly, args)? {
@@ -80,7 +81,7 @@ pub fn build_webassembly_tests(paths: &[Utf8PathBuf]) -> Result<Vec<u8>, SgleamE
     let program = paths.first().expect("a path to build");
     let mut project = Project::default();
     let built = copy_files_and_build(&mut project, paths)?;
-    let module = built.module(0).ok_or_else(|| SgleamError::NoModuleToRun {
+    let module = built.module(0).ok_or_else(|| SgleamError::NotAModule {
         path: program.clone(),
     })?;
     let launcher = tests_launcher(module, program)?;
@@ -207,16 +208,114 @@ pub fn run_test(
 ) -> Result<(), SgleamError> {
     let mut project = Project::default();
     let built = copy_files_and_build(&mut project, paths)?;
-    let user_modules: Vec<_> = paths
-        .iter()
-        .enumerate()
-        .filter(|(_, path)| user_files.contains(path))
-        .filter_map(|(index, _)| built.module(index))
-        .map(|module| module.name.as_str())
-        .collect();
+    run_modules_tests(&project, &user_modules(user_files, paths, &built)?, options)
+}
 
-    JsEngine::new(project.fs.clone(), options)?.run_tests(&user_modules)?;
-    Ok(())
+/// Runs the examples of `modules`, which `project` built.
+pub fn run_modules_tests(
+    project: &Project,
+    modules: &[(&Utf8Path, &Module)],
+    options: HostOptions,
+) -> Result<(), SgleamError> {
+    JsEngine::new(project.fs.clone(), options)?.run_tests(&names(modules))
+}
+
+/// The files of a run with coverage, with the regions that ran. They are
+/// empty when the run does not start or Ctrl-C stops it. The error says why
+/// the run measured nothing, as when the marks do not compile and the
+/// examples run without them.
+pub type Coverage = Result<Vec<coverage::File>, SgleamError>;
+
+/// Runs the examples as `run_test` does, with the coverage marks in every
+/// file of `user_files`. The coverage comes back as `run_modules_coverage`
+/// gives it, and empty when the program does not compile.
+pub fn run_test_coverage(
+    user_files: &[Utf8PathBuf],
+    paths: &[Utf8PathBuf],
+    options: HostOptions,
+) -> (Coverage, Result<(), SgleamError>) {
+    let mut project = Project::default();
+    let built = match copy_files_and_build(&mut project, paths) {
+        Ok(built) => built,
+        Err(err) => return (Ok(vec![]), Err(SgleamError::Gleam(err))),
+    };
+    let user_modules = match user_modules(user_files, paths, &built) {
+        Ok(user_modules) => user_modules,
+        Err(err) => return (Ok(vec![]), Err(err)),
+    };
+    run_modules_coverage(&mut project, &user_modules, options)
+}
+
+/// Runs the examples of `modules`, which `project` built, with the coverage
+/// marks. The regions keep what ran also when an example fails or a panic
+/// stops the run. When the marks do not compile, the examples run without
+/// them. `project` ends with the sources the user wrote, but the code that
+/// it built still has the marks until the next compile.
+pub fn run_modules_coverage(
+    project: &mut Project,
+    modules: &[(&Utf8Path, &Module)],
+    options: HostOptions,
+) -> (Coverage, Result<(), SgleamError>) {
+    let compiled = match coverage::compile(project, modules) {
+        Ok(compiled) => compiled,
+        Err(err) => return (Err(err), run_modules_tests(project, modules, options)),
+    };
+    let (coverage, result) = run_marked(project, modules, options, compiled);
+    let restored = coverage::restore(project, modules);
+    (coverage.and_then(|files| restored.map(|()| files)), result)
+}
+
+fn run_marked(
+    project: &Project,
+    modules: &[(&Utf8Path, &Module)],
+    options: HostOptions,
+    mut files: Vec<coverage::File>,
+) -> (Coverage, Result<(), SgleamError>) {
+    let engine = match JsEngine::new(project.fs.clone(), options) {
+        Ok(engine) => engine,
+        Err(err) => return (Ok(vec![]), Err(err)),
+    };
+    let result = engine.run_tests(&names(modules));
+    if matches!(result, Err(SgleamError::Interrupted)) {
+        return (Ok(vec![]), result);
+    }
+    // The context outlives a failed example and a panic, so the marks are
+    // still there to read.
+    let hits = match engine.coverage() {
+        Ok(hits) => hits,
+        Err(err) => return (Err(err), result),
+    };
+    let regions = files.iter_mut().flat_map(|file| file.regions.iter_mut());
+    for (n, region) in regions.enumerate() {
+        region.ran = hits.binary_search(&n).is_ok();
+    }
+    (Ok(files), result)
+}
+
+/// The modules that `user_files` became, with their paths, in the order of
+/// `paths`. A file that did not become a module is an error, since a run
+/// that skips it would pass without running its examples.
+fn user_modules<'a>(
+    user_files: &[Utf8PathBuf],
+    paths: &'a [Utf8PathBuf],
+    built: &'a Built,
+) -> Result<Vec<(&'a Utf8Path, &'a Module)>, SgleamError> {
+    let mut modules = built.with_paths(paths);
+    modules.retain(|(path, _)| user_files.iter().any(|file| file == path));
+    match user_files
+        .iter()
+        .find(|file| !modules.iter().any(|(path, _)| path == file))
+    {
+        Some(file) => Err(SgleamError::NotAModule { path: file.clone() }),
+        None => Ok(modules),
+    }
+}
+
+fn names<'a>(modules: &[(&Utf8Path, &'a Module)]) -> Vec<&'a str> {
+    modules
+        .iter()
+        .map(|(_, module)| module.name.as_str())
+        .collect()
 }
 
 /// The kind of `smain(env: Env)`, the only entry point that receives the

@@ -1,6 +1,5 @@
 ---
 source: cli/tests/integration.rs
-assertion_line: 56
 ---
 STDOUT
 Running tests...
@@ -14,4 +13,6 @@ Running tests...
       at forever (check_assert_stackoverflow.gleam:2)
       ...
 2 tests, 0 successes, 0 failures and 2 errors.
+
+Every part of the code ran in some example.
 STDERR

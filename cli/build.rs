@@ -7,23 +7,85 @@ fn main() {
     println!("cargo:rerun-if-changed=tests/images");
 
     let mut src = String::new();
-    tests(&mut src, "tests/inputs", "run_file", "run", |_| true);
-    tests(&mut src, "tests/inputs", "run_tests", "test", |path| {
-        file_name(path).starts_with("check")
-    });
-    tests(&mut src, "tests/images", "run_images", "run", |_| true);
+    let all: fn(&Path) -> bool = |_| true;
+    let checks: fn(&Path) -> bool = |path| file_name(path).starts_with("check");
     // Most of the library of sgleam calls a JavaScript host, which wasmtime
     // is not. Only env, random, and the colors and styles do without one.
-    tests(&mut src, "tests/inputs", "run_wasm", "wasm", without_host);
-    tests(&mut src, "tests/inputs", "test_wasm", "wasm-test", |path| {
-        file_name(path).starts_with("check") && without_host(path)
-    });
+    let wasm_checks: fn(&Path) -> bool =
+        |path| file_name(path).starts_with("check") && without_host(path);
+    // Each row is the directory, the snapshot, the command, the function of
+    // `integration.rs` that runs the test, and the files to keep. An image is
+    // a whole snapshot of its own: the svg, and nothing around it.
+    #[rustfmt::skip]
+    let rows = [
+        ("tests/inputs", "run_file", "run", "check", all),
+        ("tests/inputs", "run_tests", "test", "check_test", checks),
+        ("tests/images", "run_images", "run", "check_image", all),
+        ("tests/inputs", "run_wasm", "wasm", "check", without_host),
+        ("tests/inputs", "test_wasm", "wasm-test", "check", wasm_checks),
+    ];
+    for (dir, snapshot, command, check, keep) in rows {
+        tests(&mut src, dir, snapshot, command, check, keep);
+    }
 
     let out = env::var("OUT_DIR").expect("OUT_DIR");
     fs::write(Path::new(&out).join("file_tests.rs"), src).expect("write the generated tests");
+
+    static_libs();
 }
 
-fn tests(src: &mut String, dir: &str, snapshot: &str, command: &str, keep: fn(&Path) -> bool) {
+/// Links the archives of `SGLEAM_STATIC_LIBS` into a static musl binary,
+/// which has no dlopen. The forks of dlib, x11-dl and x11rb refer to their
+/// functions under `cfg(no_dlopen)`, and static/flake.nix decides the
+/// archives. Only the binary links them, so `cargo test` does not link under
+/// the cfg.
+fn static_libs() {
+    if env::var_os("CARGO_CFG_NO_DLOPEN").is_none() {
+        return;
+    }
+    assert_eq!(
+        env::var("CARGO_CFG_TARGET_ENV").as_deref(),
+        Ok("musl"),
+        "cfg(no_dlopen) links the musl libraries of SGLEAM_STATIC_LIBS"
+    );
+    println!("cargo:rerun-if-env-changed=SGLEAM_STATIC_LIBS");
+    let dir = env::var("SGLEAM_STATIC_LIBS").expect("cfg(no_dlopen) needs SGLEAM_STATIC_LIBS");
+    // The build script runs in cli/ and the linker in the workspace, so a
+    // relative path would name two directories.
+    assert!(
+        Path::new(&dir).is_absolute(),
+        "SGLEAM_STATIC_LIBS is not absolute: {dir}"
+    );
+    println!("cargo:rerun-if-changed={dir}");
+    // The -lxcb of x11rb looks in this directory.
+    println!("cargo:rustc-link-search=native={dir}");
+    let mut archives: Vec<_> = fs::read_dir(&dir)
+        .unwrap_or_else(|e| panic!("read {dir}: {e}"))
+        .map(|entry| entry.expect("an entry of SGLEAM_STATIC_LIBS").path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "a"))
+        .collect();
+    archives.sort();
+    // The link arguments come after the libc of the target, so the group
+    // names libc again for the libraries. The libgcc of the directory comes
+    // from the compiler of the libraries and has their builtins, such as
+    // __popcountdi2.
+    println!("cargo:rustc-link-arg-bins=-Wl,--start-group");
+    for path in &archives {
+        println!("cargo:rerun-if-changed={}", path.display());
+        println!("cargo:rustc-link-arg-bins={}", path.display());
+    }
+    println!("cargo:rustc-link-arg-bins=-lc");
+    println!("cargo:rustc-link-arg-bins=-Wl,--end-group");
+}
+
+fn tests(
+    src: &mut String,
+    dir: &str,
+    snapshot: &str,
+    command: &str,
+    check: &str,
+    keep: fn(&Path) -> bool,
+) {
     let mut names: Vec<String> = fs::read_dir(dir)
         .unwrap_or_else(|e| panic!("read {dir}: {e}"))
         .map(|entry| entry.expect("a directory entry").path())
@@ -46,12 +108,6 @@ fn tests(src: &mut String, dir: &str, snapshot: &str, command: &str, keep: fn(&P
         if snapshot == "run_images" {
             let _ = writeln!(src, "#[ignore]");
         }
-        // An image is a whole snapshot of its own: the svg, and nothing around it.
-        let check = if snapshot == "run_images" {
-            "check_image"
-        } else {
-            "check"
-        };
         let _ = writeln!(
             src,
             "#[test]\nfn {ident}() {{ {check}(\"{snapshot}\", \"{command}\", \"{dir}/{name}\"); }}"

@@ -15,13 +15,17 @@ const NAME: &str = env!("CARGO_PKG_NAME");
 use bpaf::{Bpaf, Parser};
 use camino::Utf8PathBuf;
 use engine::{
-    error::{SgleamError, show_error},
+    coverage,
+    error::{SgleamError, color_stdout, show_error},
     format,
     gleam::{Project, copy_files_and_build, find_imports},
     host::{DisplayMode, HostOptions, check_display},
     quickjs::QuickJsEngine,
     repl::Repl,
-    run::{build_webassembly, build_webassembly_tests, run_check, run_main, run_test},
+    run::{
+        build_webassembly, build_webassembly_tests, run_check, run_main, run_test,
+        run_test_coverage,
+    },
     shell::{Shell, Status, welcome_message},
 };
 use gleam_core::{
@@ -125,9 +129,12 @@ enum Command {
         number: bool,
         #[bpaf(external(display_arg))]
         display: DisplayMode,
-        /// Gleam file to test.
-        #[bpaf(positional("FILE"))]
-        file: String,
+        /// Do not show the code that no example ran.
+        #[bpaf(long("no-coverage"))]
+        no_coverage: bool,
+        /// Gleam files to test.
+        #[bpaf(positional("FILE"), some("expected a file to test"))]
+        files: Vec<String>,
     },
     /// Format source code (reads stdin if no files given).
     #[bpaf(command)]
@@ -256,7 +263,7 @@ fn run() -> Result<(), SgleamError> {
         },
         _ => HostOptions::default(),
     };
-    check_display(options.display)?;
+    check_display(options)?;
 
     match command {
         Command::Help { command: None } => {
@@ -280,11 +287,19 @@ fn run() -> Result<(), SgleamError> {
         }
         Command::Run { file, args, .. } => run_file(file, options, args),
         Command::Server { file, .. } => run_file(file, options, vec![]),
-        Command::Test { file, .. } => {
-            let file = user_module(file)?;
-            let user_files = vec![file];
+        Command::Test {
+            files, no_coverage, ..
+        } => {
+            let user_files = files
+                .into_iter()
+                .map(user_module)
+                .collect::<Result<Vec<_>, _>>()?;
             let files = find_imports(user_files.clone())?;
-            run_test(&user_files, &files, options)
+            if no_coverage {
+                run_test(&user_files, &files, options)
+            } else {
+                test_coverage(&user_files, &files, options)
+            }
         }
         Command::Format { check, files } => {
             let paths = files.into_iter().map(Utf8PathBuf::from).collect();
@@ -314,6 +329,27 @@ fn run_webassembly(program: &[u8], args: &[String]) -> Result<(), SgleamError> {
         0 => Ok(()),
         code => std::process::exit(code),
     }
+}
+
+/// Runs the examples and then shows the code that no example ran. A run
+/// with no files to show, as one that does not compile or that Ctrl-C
+/// stops, shows nothing. A coverage that failed is an error of its own, and
+/// the exit code comes from the examples alone.
+fn test_coverage(
+    user_files: &[Utf8PathBuf],
+    paths: &[Utf8PathBuf],
+    options: HostOptions,
+) -> Result<(), SgleamError> {
+    let (coverage, result) = run_test_coverage(user_files, paths, options);
+    match coverage {
+        Ok(files) if !files.is_empty() => {
+            let not_run = coverage::not_run(&files);
+            print!("\n{}", coverage::report(&not_run, color_stdout()));
+        }
+        Ok(_) => {}
+        Err(err) => show_error(&err),
+    }
+    result
 }
 
 /// The file a command names, as a path the module name can come from.

@@ -23,4 +23,14 @@ Running tests...
     Error at line 41
       not ready
 4 tests, 0 successes, 0 failures and 4 errors.
+
+Code that no example ran:
+
+  check_assert.gleam:5
+    fn positive(x: Int) -> Int {
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^ no example calls this function
+
+  check_assert.gleam:15, in maybe
+    _ -> Ok(x)
+    ^^^^^^^^^^ no example reaches this clause
 STDERR

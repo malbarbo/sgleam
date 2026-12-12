@@ -49,15 +49,25 @@ pub enum SgleamError {
     #[error("path is a directory")]
     PathIsADirectory { path: Utf8PathBuf },
 
-    /// The first path given did not become a module, either because the build
-    /// turned it down — saying why as it did — or because nothing compiled it.
-    #[error("no module to run")]
-    NoModuleToRun { path: Utf8PathBuf },
+    /// A path to run or to test did not become a module. The build turned it
+    /// down and said why, or nothing compiled it.
+    #[error("not a module")]
+    NotAModule { path: Utf8PathBuf },
 
     /// A display that `-d` names and the terminal does not show, such as
     /// `kitty`.
     #[error("display not supported")]
     DisplayNotSupported { mode: &'static str },
+
+    /// `-d window` in a session where no window opens. `cause` says why, such
+    /// as a session with no graphical display. `several_players` is `true`
+    /// when `--players` asks for more than one, and the terminal shows one
+    /// player only.
+    #[error("no window")]
+    NoWindow {
+        cause: String,
+        several_players: bool,
+    },
 
     /// A failure of the Gleam compiler, shown as the diagnostics it carries,
     /// over the paths the user gave and not the ones the project holds.
@@ -95,6 +105,11 @@ pub enum SgleamError {
     /// statement of whatever was running.
     #[error("interrupted")]
     Interrupted,
+
+    /// A failure to compile the program with the coverage marks, which is a
+    /// bug of sgleam, as the program compiled without them.
+    #[error("coverage compile error")]
+    CoverageCompile,
 
     /// A failure from outside the language: installing the Ctrl-C handler,
     /// starting the repl reader. Shown as it came, as each already names its
@@ -186,8 +201,8 @@ pub fn show_error(err: &SgleamError) {
         )
         .write(&mut buffer),
 
-        SgleamError::NoModuleToRun { path } => error_diagnostic(
-            "no module to run",
+        SgleamError::NotAModule { path } => error_diagnostic(
+            "not a module",
             format!("`{path}` was not compiled into a module."),
             "A module is named after the path of its file, which has to be a `.gleam` file \
              under the current directory."
@@ -212,6 +227,28 @@ pub fn show_error(err: &SgleamError) {
                 .into(),
         )
         .write(&mut buffer),
+        SgleamError::NoWindow {
+            cause,
+            several_players,
+        } => error_diagnostic(
+            "no window",
+            sentence(cause),
+            if *several_players {
+                "Each player needs a window, so run sgleam in a session with a graphical \
+                 display."
+            } else {
+                "Leave out `-d window` to show the images in the terminal, if the terminal \
+                 supports them."
+            }
+            .into(),
+        )
+        .write(&mut buffer),
+        SgleamError::CoverageCompile => error_diagnostic(
+            "coverage failed",
+            "sgleam could not compile the program with the marks that measure coverage.".into(),
+            "This is a bug in sgleam. Please report it together with the program.".into(),
+        )
+        .write(&mut buffer),
         SgleamError::Interrupted => {
             writeln!(buffer, "Interrupted.").expect("write to buffer");
         }
@@ -233,6 +270,17 @@ pub fn show_error(err: &SgleamError) {
 
 /// An error of sgleam itself, in the shape the compiler reports its own.
 /// Nothing here happened at a place in a file, so there is no location.
+/// `text` with a capital letter and one period at the end, for a message
+/// of another crate in the text of a diagnostic.
+fn sentence(text: &str) -> String {
+    let text = text.trim_end().trim_end_matches('.');
+    let mut chars = text.chars();
+    match chars.next() {
+        Some(first) => format!("{}{}.", first.to_uppercase(), chars.as_str()),
+        None => String::new(),
+    }
+}
+
 fn error_diagnostic(title: &str, text: String, hint: String) -> Diagnostic {
     Diagnostic {
         title: title.into(),
