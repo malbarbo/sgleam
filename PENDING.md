@@ -45,7 +45,10 @@ What is open, one line each, with where its detail lives.
 - **WAMR, the line of each call in a stack overflow**: the fast interpreter
   has no map from its code to the offsets of the module, so a function with
   calls on two lines shows no line. The map is a change in WAMR ("Options
-  weighed" of `plans/008-wamr.md`).
+  weighed" of `plans/done/008-wamr.md`).
+- **WAMR, what was left out**: a published source to build from, CI, targets
+  other than x86_64 Linux with glibc, and whether WAMR becomes the default
+  ("What landed" of `plans/done/008-wamr.md`).
 
 ## Upstream bugs
 
@@ -59,9 +62,8 @@ What is open, one line each, with where its detail lives.
 ## Checks
 
 - **wasm, the embedded wasmtime**: the exit code in the `run_wasm` and
-  `test_wasm` snapshots, and a trap and an interrupt in the stripped binaries of
-  `make release` and `make release-min` ("What landed" of
-  `plans/done/004-wasmtime.md`).
+  `test_wasm` snapshots, and a trap and an interrupt in the binary of
+  `make release-min` ("What landed" of `plans/done/004-wasmtime.md`).
 - Crate-wide `#![allow]` in `engine/src/lib.rs`, `engine/build.rs`,
   `cli/src/main.rs` and `wasm/src/lib.rs`: move each to the items that need
   it, with a reason.

@@ -1,6 +1,6 @@
 # Run the WebAssembly backend on WAMR
 
-Status: in progress, from aac2b802c
+Status: done, 2026-12-12, 28719c0c5
 
 Reviewed on 2026-12-11 by two subagents. One checked the sgleam side, with a
 clone that has the features and a simulation of the line algorithm over the
@@ -209,3 +209,36 @@ Nothing is pushed.
 ## Out of scope
 
 Other targets, CI, the browser, the REPL, and WAMR as the default.
+
+## What landed
+
+`sgleam wasm` and `sgleam wasm-test` run on the fast interpreter of WAMR in a
+build with the feature `wamr`, and on wasmtime in any other. WAMR was the
+snapshot of its commit `607975eb`, of which nothing changed.
+
+- With both engines, the tests of the engine and of the CLI pass, with the same
+  snapshots. A stack overflow and a Ctrl-C also work in release binaries
+  without `.eh_frame`, which `make release` removes.
+- Differences from the plan: the types of the imports are checked before WAMR
+  runs, which `/code-review` asked for, `calls.rs` is in `webassembly/wamr/`,
+  and a C-level test of nested `wasm_try` on the main thread stayed in the
+  prototype of the reviewer. The test of the repository runs on a test thread.
+- The interrupt test of 2026-11-14 failed when the binary was not in the file
+  cache. The signal now comes when the program writes.
+
+Measured on 2026-12-12, release builds of `41e1da4e9`, x86_64 Linux, a machine
+with other work, the least of 10 runs of `sgleam wasm`:
+
+| Program | wasmtime | WAMR |
+|---|---|---|
+| hello world | 373 ms | 319 ms |
+| `fib(32)` | 434 ms | 481 ms |
+| sort, dict and join of 200,000 numbers | 2113 ms | 794 ms |
+| size of the binary | 24.1 MB | 15.7 MB |
+
+Most of the 319 ms of a hello world is the compile from Gleam to WebAssembly,
+which no engine changes. The REPL gains from a fast start only if an entry does
+not compile the libraries again.
+
+Left out, in `PENDING.md`: the exact line of each call, a published source of
+WAMR, CI, other targets, and the choice of the default.
