@@ -260,10 +260,14 @@ make test         # cargo test, the deno tests and the wasm CLI tests
 make wasm         # the WASM binary (needs the wasm32-wasip1 target)
 cargo test -p sgleam --test integration   # snapshots of what the binary prints
 cargo test -- --ignored                   # image snapshots, slow
+make check-wamr   # clippy with the feature `wamr`, needs WAMR_DIR
+make test-wamr    # cargo test with the feature `wamr`, needs WAMR_DIR
 ```
 
 `make test-rs` takes about 50 s once the tests are built. Run `make test`
-and the ignored tests at the end of a plan or a wave.
+and the ignored tests at the end of a plan or a wave. `WAMR_DIR` is the
+absolute path of the source of WAMR, a fork whose commits are not published.
+Run the `-wamr` targets after a change in `engine/src/webassembly/`.
 
 ### Conventions in the code
 

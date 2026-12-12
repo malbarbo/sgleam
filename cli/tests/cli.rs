@@ -4090,6 +4090,30 @@ fn wasm_test_example_of_another_target() {
     assert!(err.contains("`b_examples` of `js.gleam`"), "{err}");
 }
 
+// The engine can have a message of its own for a memory that is full, and it
+// would show in the output of the program. The memory takes seconds to fill.
+#[test]
+#[ignore = "slow"]
+fn wasm_out_of_memory_writes_only_that() {
+    let out = out_in_dir(
+        &[(
+            "full.gleam",
+            indoc! {"
+                fn fill(xs: List(Int)) -> Nil {
+                  fill([1, ..xs])
+                }
+
+                pub fn main() {
+                  fill([])
+                }
+            "},
+        )],
+        &["wasm", "full.gleam"],
+        None,
+    );
+    assert_eq!(out, "Out of memory\n");
+}
+
 #[test]
 fn wasm_smain_env_args() {
     let out = out_in_dir(

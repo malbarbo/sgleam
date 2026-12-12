@@ -8,7 +8,8 @@ default-run = "sgleam"
 workspace = true
 
 [dependencies]
-engine = { path = "../engine" }
+# The features below choose its engine for `sgleam wasm`.
+engine = { path = "../engine", default-features = false }
 camino = "1.1.9"
 bpaf = { version = "0.9", features = ["derive", "bright-color"] }
 dirs = "5"
@@ -21,6 +22,10 @@ gleam-core = { git = "https://github.com/malbarbo/gleam.git", branch = "sgleam-w
 libc = "0.2"
 
 [features]
+default = ["wasmtime"]
+# The engine of `sgleam wasm`, as in `engine/Cargo.toml`.
+wasmtime = ["engine/wasmtime"]
+wamr = ["engine/wamr"]
 # Runs each `run_sgleam_cmd` of the CLI tests on the Deno `wasm/sgleam.ts`
 # wrapper as well, and checks that both backends print the same output. It
 # needs the wasm32-wasip1 target and Deno, so CI turns it on only in the Linux

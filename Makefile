@@ -1,7 +1,7 @@
 WASM_TARGET = wasm32-wasip1
 WASM_OPT = wasm-opt -Oz --enable-bulk-memory --enable-mutable-globals --enable-sign-ext --enable-nontrapping-float-to-int
 
-.PHONY: release release-min release-nightly wasm wasm-test wasm-nightly test test-rs test-wasm test-wasm-cli check docs clean
+.PHONY: release release-min release-nightly wasm wasm-test wasm-nightly test test-rs test-wasm test-wasm-cli check check-wamr test-wamr docs clean
 
 NIGHTLY_BIN = target/min-nightly/x86_64-unknown-linux-gnu/release/sgleam
 
@@ -89,6 +89,16 @@ check:
 	cargo fmt -- --check
 	cargo run -- format --check lib/sgleam/*.gleam
 	deno fmt --check wasm/tests/ wasm/sgleam.ts lib/sgleam/sgleam_ffi.mjs
+
+# `sgleam wasm` on WAMR. Both need cmake and the source of WAMR in WAMR_DIR,
+# as an absolute path, so CI does not run them. They name the packages because
+# the crate `wasm` turns wasmtime on.
+WAMR_FLAGS = -p engine -p sgleam --no-default-features --features wamr --target-dir target/wamr
+check-wamr:
+	cargo clippy $(WAMR_FLAGS) --all-targets -- -D warnings
+
+test-wamr:
+	INSTA_UPDATE=no cargo test $(WAMR_FLAGS)
 
 docs:
 	bash docs/build-docs.sh
