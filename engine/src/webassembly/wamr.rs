@@ -14,10 +14,12 @@ use std::sync::atomic::{AtomicPtr, Ordering};
 
 use wasmparser::{CompositeInnerType, Parser, Payload, RefType, SubType, TypeRef, ValType};
 
+use super::Ending;
+use super::imports::{
+    self, Errno, ProgramState, SGLEAM, WASI, WASM_TRY, errno, memory_functions, unknown_import,
+};
 use super::stack_overflow::{MAX_FRAMES, StackOverflow};
 use super::ticker::Ticker;
-use super::wasi::{self, Errno, SGLEAM, WASI, Wasi, errno, memory_functions};
-use super::{Ending, WASM_TRY, unknown_import};
 use crate::error::SgleamError;
 use crate::host::check_interrupt;
 use call_sites::CallSites;
@@ -141,7 +143,7 @@ unsafe extern "C" {
 
 /// What the functions that the program calls know of it.
 struct State {
-    wasi: Wasi,
+    program: ProgramState,
     /// The code that the program gave to `proc_exit`.
     exit: Option<i32>,
     /// The functions on the stack when a call last failed, the last one
@@ -173,13 +175,16 @@ fn with_state<T>(f: impl FnOnce(&mut State) -> T) -> T {
     STATE.with_borrow_mut(|state| f(state.as_mut().expect("a program that runs")))
 }
 
-/// Runs `program`, and returns how it ended, with `wasi` back.
-pub(super) fn run(program: &[u8], wasi: Wasi) -> Result<(Ending, Wasi), SgleamError> {
+/// Runs `program`, and returns how it ended, with `state` back.
+pub(super) fn run(
+    program: &[u8],
+    state: ProgramState,
+) -> Result<(Ending, ProgramState), SgleamError> {
     init()?;
     check_imports(program)?;
     let bytes = program.to_vec();
     STATE.set(Some(State {
-        wasi,
+        program: state,
         exit: None,
         stack: Vec::new(),
         call_sites: LazyCell::new(Box::new(move || CallSites::of(&bytes))),
@@ -199,7 +204,7 @@ pub(super) fn run(program: &[u8], wasi: Wasi) -> Result<(Ending, Wasi), SgleamEr
             Some(exception) => ending(&exception, || state.overflow()),
         }
     };
-    Ok((ending, state.wasi))
+    Ok((ending, state.program))
 }
 
 /// A function that a program can import.
@@ -251,7 +256,7 @@ fn imports() -> Vec<Import> {
         ($($module:ident $name:ident($($param:ident: $type:ty),*);)*) => {
             vec![$({
                 extern "C" fn $name(exec_env: *mut ExecEnv, $($param: $type),*) -> i32 {
-                    call(exec_env, |memory, wasi| wasi::$name(memory, wasi, $($param),*))
+                    call(exec_env, |memory, state| imports::$name(memory, state, $($param),*))
                 }
                 Import {
                     module: $module,
@@ -574,7 +579,10 @@ extern "C" fn sgleam_wamr_record_nothing(_exec_env: *mut ExecEnv) -> bool {
 }
 
 /// Calls a function of WASI with the memory and the state of the program.
-fn call(exec_env: *mut ExecEnv, f: impl FnOnce(&mut [u8], &mut Wasi) -> Result<(), Errno>) -> i32 {
+fn call(
+    exec_env: *mut ExecEnv,
+    f: impl FnOnce(&mut [u8], &mut ProgramState) -> Result<(), Errno>,
+) -> i32 {
     // SAFETY: WAMR gives the `ExecEnv` of the call, whose instance is alive.
     // The memory does not move or grow before the function of WASI returns,
     // as only the program grows it, and nothing else refers to it.
@@ -591,7 +599,7 @@ fn call(exec_env: *mut ExecEnv, f: impl FnOnce(&mut [u8], &mut Wasi) -> Result<(
         }
         std::slice::from_raw_parts_mut(base, size as usize)
     };
-    with_state(|state| errno(f(memory, &mut state.wasi)))
+    with_state(|state| errno(f(memory, &mut state.program)))
 }
 
 /// Keeps the code and ends the program with an exception, which no `catch`
@@ -624,7 +632,7 @@ extern "C" fn wasm_try(exec_env: *mut ExecEnv, f: *mut c_void, x: *mut c_void) -
         }
         if exception(instance).is_some_and(|exception| is_stack_overflow(&exception)) {
             wasm_runtime_clear_exception(instance);
-            with_state(|state| state.wasi.caught(&state.overflow()));
+            with_state(|state| state.program.caught(&state.overflow()));
             return 1;
         }
         0

@@ -3,9 +3,9 @@
 //! `failure.isolate` imports. The engine that answers them is wasmtime, or
 //! WAMR with the feature `wamr`.
 
+mod imports;
 mod stack_overflow;
 mod ticker;
-mod wasi;
 
 #[cfg(feature = "wamr")]
 mod wamr;
@@ -29,13 +29,9 @@ use std::io::{Read, Write};
 
 use crate::error::SgleamError;
 use crate::host;
+use imports::ProgramState;
 use stack_overflow::StackOverflow;
 use ticker::Ticker;
-use wasi::Wasi;
-
-/// The import of `failure.isolate`, which calls a function of the program
-/// and returns 1 when a stack overflow ended the call.
-const WASM_TRY: (&str, &str) = ("env", "wasm_try");
 
 /// The streams of a program.
 pub struct Io {
@@ -81,7 +77,7 @@ pub fn run(program: &[u8], args: &[String]) -> Result<u8, SgleamError> {
 /// only for a program that could not run, or that Ctrl-C stopped.
 pub fn run_with(program: &[u8], args: &[String], io: Io) -> Result<u8, SgleamError> {
     host::init()?;
-    let (ending, mut wasi) = engine::run(program, Wasi::new(args, io))?;
+    let (ending, mut state) = engine::run(program, ProgramState::new(args, io))?;
     let failure = match ending {
         Ending::Exit(code) => return Ok(u8::try_from(code).unwrap_or(FAILURE)),
         Ending::Interrupted => return Err(SgleamError::Interrupted),
@@ -92,17 +88,8 @@ pub fn run_with(program: &[u8], args: &[String], io: Io) -> Result<u8, SgleamErr
     };
     // No one may be reading the stdout, and then an interrupt ends the wait.
     let _ticker = Ticker::start(|| ());
-    wasi.print(&failure);
+    state.print(&failure);
     Ok(FAILURE)
-}
-
-/// An import that sgleam does not provide comes from an `@external` of the
-/// user, so it is an error of the user and not of sgleam.
-fn unknown_import(module: &str, name: &str) -> SgleamError {
-    SgleamError::UnknownImport {
-        module: module.into(),
-        name: name.into(),
-    }
 }
 
 #[cfg(test)]

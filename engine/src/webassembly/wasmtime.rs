@@ -9,10 +9,12 @@ use wasmtime::{
     ThrownException, Trap, UnknownImportError, UpdateDeadline, Val, WasmBacktrace,
 };
 
+use super::Ending;
+use super::imports::{
+    self, Errno, ProgramState, SGLEAM, WASI, WASM_TRY, errno, memory_functions, unknown_import,
+};
 use super::stack_overflow::{Call, MAX_FRAMES, StackOverflow};
 use super::ticker::Ticker;
-use super::wasi::{self, Errno, SGLEAM, WASI, Wasi, errno, memory_functions};
-use super::{Ending, WASM_TRY, unknown_import};
 use crate::error::SgleamError;
 use crate::host::check_interrupt;
 
@@ -38,12 +40,15 @@ impl std::fmt::Display for Exit {
 
 impl std::error::Error for Exit {}
 
-/// Runs `program`, and returns how it ended, with `wasi` back.
-pub(super) fn run(program: &[u8], wasi: Wasi) -> Result<(Ending, Wasi), SgleamError> {
-    stacker::grow(MAX_WASM_STACK + HOST_STACK, || run_here(program, wasi))
+/// Runs `program`, and returns how it ended, with `state` back.
+pub(super) fn run(
+    program: &[u8],
+    state: ProgramState,
+) -> Result<(Ending, ProgramState), SgleamError> {
+    stacker::grow(MAX_WASM_STACK + HOST_STACK, || run_here(program, state))
 }
 
-fn run_here(program: &[u8], wasi: Wasi) -> Result<(Ending, Wasi), SgleamError> {
+fn run_here(program: &[u8], state: ProgramState) -> Result<(Ending, ProgramState), SgleamError> {
     let engine = Engine::new(&config()).map_err(other)?;
     let _ticker = Ticker::start({
         let engine = engine.clone();
@@ -58,7 +63,7 @@ fn run_here(program: &[u8], wasi: Wasi) -> Result<(Ending, Wasi), SgleamError> {
             None => other(err),
         }
     })?;
-    let mut store = Store::new(&engine, wasi);
+    let mut store = Store::new(&engine, state);
     // The callback runs at each tick, so an interrupt that came before the
     // store also stops the program.
     store.set_epoch_deadline(1);
@@ -145,14 +150,14 @@ fn overflow(err: &wasmtime::Error, lines: Option<&Lines>) -> StackOverflow {
 }
 
 /// Adds every function that `program` can import.
-fn add_functions(linker: &mut Linker<Wasi>, program: &[u8]) -> wasmtime::Result<()> {
+fn add_functions(linker: &mut Linker<ProgramState>, program: &[u8]) -> wasmtime::Result<()> {
     macro_rules! add {
         ($($module:ident $name:ident($($param:ident: $type:ty),*);)*) => {
             $(linker.func_wrap(
                 $module,
                 stringify!($name),
-                |caller: Caller<'_, Wasi>, $($param: $type),*| {
-                    call(caller, |memory, wasi| wasi::$name(memory, wasi, $($param),*))
+                |caller: Caller<'_, ProgramState>, $($param: $type),*| {
+                    call(caller, |memory, state| imports::$name(memory, state, $($param),*))
                 },
             )?;)*
         };
@@ -167,7 +172,7 @@ fn add_functions(linker: &mut Linker<Wasi>, program: &[u8]) -> wasmtime::Result<
     linker.func_wrap(
         module,
         name,
-        move |caller: Caller<'_, Wasi>, f: Option<Func>, x: Option<Rooted<AnyRef>>| {
+        move |caller: Caller<'_, ProgramState>, f: Option<Func>, x: Option<Rooted<AnyRef>>| {
             wasm_try(caller, f, x, &lines)
         },
     )?;
@@ -179,7 +184,7 @@ fn add_functions(linker: &mut Linker<Wasi>, program: &[u8]) -> wasmtime::Result<
 /// as an exit, an interrupt or an exception has to end the call of the program
 /// too.
 fn wasm_try(
-    mut caller: Caller<'_, Wasi>,
+    mut caller: Caller<'_, ProgramState>,
     f: Option<Func>,
     x: Option<Rooted<AnyRef>>,
     lines: &LazyLock<Option<Lines>, impl FnOnce() -> Option<Lines>>,
@@ -197,7 +202,9 @@ fn wasm_try(
 }
 
 /// The memory of the program, with the state of the store beside it.
-fn memory<'a>(caller: &'a mut Caller<'_, Wasi>) -> Result<(&'a mut [u8], &'a mut Wasi), Errno> {
+fn memory<'a>(
+    caller: &'a mut Caller<'_, ProgramState>,
+) -> Result<(&'a mut [u8], &'a mut ProgramState), Errno> {
     let memory = caller
         .get_export("memory")
         .and_then(Extern::into_memory)
@@ -207,8 +214,8 @@ fn memory<'a>(caller: &'a mut Caller<'_, Wasi>) -> Result<(&'a mut [u8], &'a mut
 
 /// Calls a function of WASI with the memory and the state of the program.
 fn call(
-    mut caller: Caller<'_, Wasi>,
-    f: impl FnOnce(&mut [u8], &mut Wasi) -> Result<(), Errno>,
+    mut caller: Caller<'_, ProgramState>,
+    f: impl FnOnce(&mut [u8], &mut ProgramState) -> Result<(), Errno>,
 ) -> i32 {
-    errno(memory(&mut caller).and_then(|(memory, wasi)| f(memory, wasi)))
+    errno(memory(&mut caller).and_then(|(memory, state)| f(memory, state)))
 }
