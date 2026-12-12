@@ -68,20 +68,24 @@ enum Ending {
     Trap(String),
 }
 
+/// The code of a program that fails, or that exits with a code that does not
+/// fit in a byte.
+const FAILURE: u8 = 1;
+
 /// Runs `program` with `args` on the streams of the process, and returns the
 /// code that the program exits with.
-pub fn run(program: &[u8], args: &[String]) -> Result<i32, SgleamError> {
+pub fn run(program: &[u8], args: &[String]) -> Result<u8, SgleamError> {
     run_with(program, args, Io::std())
 }
 
 /// Runs `program` with `args` on `io`. A failure of the program goes to the
-/// stdout of `io`, as on the JavaScript target, and the result is
-/// `UserProgramFailed`.
-pub fn run_with(program: &[u8], args: &[String], io: Io) -> Result<i32, SgleamError> {
+/// stdout of `io`, as on the JavaScript target, and the code is 1. An error is
+/// only for a program that could not run, or that Ctrl-C stopped.
+pub fn run_with(program: &[u8], args: &[String], io: Io) -> Result<u8, SgleamError> {
     host::init()?;
     let (ending, mut wasi) = engine::run(program, Wasi::new(args, io))?;
     let failure = match ending {
-        Ending::Exit(code) => return Ok(if (0..=255).contains(&code) { code } else { 1 }),
+        Ending::Exit(code) => return Ok(u8::try_from(code).unwrap_or(FAILURE)),
         Ending::Interrupted => return Err(SgleamError::Interrupted),
         Ending::StackOverflow(frames) => stack_overflow(&frames),
         Ending::OutOfMemory => "Out of memory".into(),
@@ -91,7 +95,7 @@ pub fn run_with(program: &[u8], args: &[String], io: Io) -> Result<i32, SgleamEr
     // No one may be reading the stdout, and then an interrupt ends the wait.
     let _ticker = Ticker::start(|| ());
     wasi.print(&failure);
-    Err(SgleamError::UserProgramFailed)
+    Ok(FAILURE)
 }
 
 /// An import that sgleam does not provide comes from an `@external` of the
@@ -247,7 +251,7 @@ mod tests {
 
     /// Runs the module of `wat` with `args` and `stdin`, and returns the result
     /// with what it wrote to stdout.
-    fn run(wat: &str, args: &[&str], stdin: &str) -> (Result<i32, SgleamError>, String) {
+    fn run(wat: &str, args: &[&str], stdin: &str) -> (Result<u8, SgleamError>, String) {
         let program = wat::parse_str(wat).expect("a valid module");
         let stdout = Output::default();
         let io = Io {
@@ -300,13 +304,29 @@ mod tests {
     }
 
     #[test]
+    fn a_code_that_does_not_fit_in_a_byte_is_1() {
+        for (code, expected) in [("255", 255), ("256", 1), ("-1", 1)] {
+            let (result, _) = run(
+                &format!(
+                    r#"(module
+                        (import "wasi_snapshot_preview1" "proc_exit" (func $exit (param i32)))
+                        (func (export "_start") (call $exit (i32.const {code}))))"#
+                ),
+                &[],
+                "",
+            );
+            assert_eq!(result.ok(), Some(expected), "{code}");
+        }
+    }
+
+    #[test]
     fn a_trap_says_what_happened() {
         let (result, out) = run(
             r#"(module (func (export "_start") (unreachable)))"#,
             &[],
             "",
         );
-        assert!(matches!(result, Err(SgleamError::UserProgramFailed)));
+        assert_eq!(result.ok(), Some(1));
         assert!(out.starts_with("WebAssembly trap: "), "{out}");
     }
 
@@ -378,7 +398,7 @@ mod tests {
             &[],
             "",
         );
-        assert!(matches!(result, Err(SgleamError::UserProgramFailed)));
+        assert_eq!(result.ok(), Some(1));
         assert_eq!(out, "Stack overflow\n");
     }
 
@@ -401,7 +421,7 @@ mod tests {
             &[],
             "",
         );
-        assert!(matches!(result, Err(SgleamError::UserProgramFailed)));
+        assert_eq!(result.ok(), Some(1));
         assert_eq!(
             out,
             "Stack overflow\n  at f (m.gleam:6)\n  at g (m.gleam:10)\n  ...\n"
@@ -502,7 +522,7 @@ mod tests {
     #[test]
     fn another_trap_goes_through_wasm_try() {
         let (result, out) = run(&wasm_try_module("(unreachable)"), &[], "");
-        assert!(matches!(result, Err(SgleamError::UserProgramFailed)));
+        assert_eq!(result.ok(), Some(1));
         assert!(out.starts_with("WebAssembly trap: "), "{out}");
     }
 
@@ -541,7 +561,7 @@ mod tests {
             &[],
             "",
         );
-        assert!(matches!(result, Err(SgleamError::UserProgramFailed)));
+        assert_eq!(result.ok(), Some(1));
         assert_eq!(out, "Out of memory\n");
     }
 
@@ -581,7 +601,7 @@ mod tests {
             &[],
             "",
         );
-        assert!(matches!(result, Err(SgleamError::UserProgramFailed)));
+        assert_eq!(result.ok(), Some(1));
         assert_eq!(out, "Stack overflow\n");
     }
 

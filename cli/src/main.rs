@@ -327,7 +327,7 @@ fn run() -> Result<(), SgleamError> {
 fn run_webassembly(program: &[u8], args: &[String]) -> Result<(), SgleamError> {
     match engine::webassembly::run(program, args)? {
         0 => Ok(()),
-        code => std::process::exit(code),
+        code => std::process::exit(code.into()),
     }
 }
 
