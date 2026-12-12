@@ -24,8 +24,22 @@ What is open, one line each, with where its detail lives.
 
 - **A false warning on wasm**: `sgleam wasm` and `sgleam wasm-test` say
   "Unused value" for a call such as `check.eq(1, 1)`, and the JavaScript target
-  does not. The snapshot of `wasm-test` on `check_eq.gleam` shows it. It is for
-  the review of the fork of the compiler.
+  does not. The snapshot of `wasm-test` on `check_eq.gleam` shows it. The
+  function is an external of JavaScript only, which the analysis for
+  WebAssembly seems to take for pure. It is for the review of the fork of the
+  compiler.
+- **A list of numbers shows as a charlist on JavaScript**: `[70, 85, 90]`
+  prints `charlist.from_string("FUZ")` in the REPL, `smain` and
+  `string.inspect`. `sgleam wasm` prints the list.
+- **Labels with a `$` on JavaScript**: the labels `constructor`, `then` and
+  `prototype` print as `constructor$`, `then$` and `prototype$`. `sgleam wasm`
+  prints them right.
+- **A file named `prelude.gleam`** fails in `sgleam run` with "Could not find
+  export 'isEqual'". `sgleam wasm` runs it.
+- **A constant named as an example**: `pub const c_examples = 1` makes
+  `sgleam test` report "TypeError: not a function".
+- **A `Dynamic` string has no quotes in `sgleam run`**: an `smain` that returns
+  `dynamic.string("a")` prints `a`. The REPL and `sgleam wasm` print `"a"`.
 - **Stack overflow in the browser**: a recursion that is not a tail call and
   goes past about 1,500 to 2,000 levels exhausts the V8 stack, which throws
   `RangeError` from inside the wasm. QuickJS compiled for WASI does not check
@@ -57,10 +71,6 @@ What is open, one line each, with where its detail lives.
   place of invalid bytes, and a new signature of `smain` that receives a
   `Result` for an error of reading (`lib/sgleam/internal/wasi.gleam`,
   `getline` in `engine/src/quickjs.rs`).
-- **wasm, a false warning**: `sgleam wasm` says "This value is never used" of
-  a `check.eq(...)` or a `system.sleep(...)` on a line of its own. Both are
-  external functions of JavaScript only, which the analysis for WebAssembly
-  seems to take for pure. Check it in the review of the compiler.
 - **WAMR, the line of each call in a stack overflow**: the fast interpreter
   has no map from its code to the offsets of the module, so a function with
   calls on two lines shows no line. The map is a change in WAMR ("Options
