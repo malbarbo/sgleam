@@ -8,17 +8,17 @@ What is open, one line each, with where its detail lives.
   expression reaches its value. No plan yet.
 - **wasm, step 5**: `sgleam-builtins`, the externals of `lib/sgleam/`, and
   `plans/001-image.md` rewritten, with the decision to write `image_to_svg`
-  in Gleam or in the host (`WASM.md` on the `wasm-gleam` branch,
+  in Gleam or in the host (`plans/009-wasm-browser-repl.md`,
   `plans/003-wasm-sgleam.md`).
-- **wasm, steps 6 to 9**: the REPL with one instance per entry, `wasm/` on
-  top of `env`, and `rquickjs` out of the browser (`WASM.md`, "Passos", on
-  the `wasm-gleam` branch).
+- **wasm, steps 2 and 6 to 9**: a program that imports the runtime, the REPL
+  with one instance per entry, `wasm/` on top of `env`, and `rquickjs` out of
+  the browser ("Steps" of `plans/009-wasm-browser-repl.md`).
 - **wasm, coverage**: the page shows the coverage of the examples, which only
   QuickJS measures (`run_modules_coverage` in `engine/src/run.rs`). No plan
   says how to measure it on wasm, and step 9 takes QuickJS out of the browser.
 - **wasm, documents**: bring the top of `plans/done/002-wasm-review.md` up to
-  date, and the decision about the native build in `WASM.md` (last item of
-  its "Pendências").
+  date, and the decision about the native build in
+  `plans/009-wasm-browser-repl.md`.
 
 ## Bugs
 
