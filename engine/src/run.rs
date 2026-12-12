@@ -137,7 +137,7 @@ pub fn examples<'a>(
 }
 
 /// The source of the launcher that runs the `examples` of `program` with
-/// `check.run_tests`, and exits with 1 when one does not pass.
+/// `tests.run`, and exits with 1 when one does not pass.
 fn tests_launcher(program: Program) -> Result<String, SgleamError> {
     let module = program.module;
     let mut tests = String::new();
@@ -152,7 +152,7 @@ fn tests_launcher(program: Program) -> Result<String, SgleamError> {
                 "sgleam test",
             ));
         }
-        // A test gives back what its last check gave, which `run_tests` does
+        // A test gives back what its last check gave, which `tests.run` does
         // not take.
         swriteln!(
             &mut tests,
@@ -161,8 +161,8 @@ fn tests_launcher(program: Program) -> Result<String, SgleamError> {
         );
     }
     Ok(format!(
-        "import sgleam/check\nimport sgleam/internal/wasi\nimport {} as program\n\n\
-         pub fn main() {{\n  case check.run_tests([\n{tests}  ]) {{\n    \
+        "import sgleam/internal/tests\nimport sgleam/internal/wasi\nimport {} as program\n\n\
+         pub fn main() {{\n  case tests.run([\n{tests}  ]) {{\n    \
          True -> Nil\n    False -> wasi.exit(1)\n  }}\n}}\n",
         module.name
     ))

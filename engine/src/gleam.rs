@@ -359,7 +359,7 @@ fn webassembly_config() -> WebAssemblyConfig {
         call_lines: true,
         // Each `assert` of the user's code is a check of its own, which a
         // test counts and goes on from.
-        assert: function("sgleam/check", "run"),
+        assert: function("sgleam/internal/tests", "run_assert"),
         echo: function("sgleam/internal/inspect", "print"),
         inspect: function("sgleam/internal/inspect", "show"),
         start: function("sgleam/internal/start", "start"),
@@ -640,7 +640,7 @@ impl WebAssemblyBuild {
             .fs
             .write(&root.join("src").join(format!("{LAUNCHER}.gleam")), source)?;
         // It has the name of the user's package, as the compiler gives to
-        // `check.run` only the `assert`s of the package of the program.
+        // `tests.run_assert` only the `assert`s of the package of the program.
         let launcher = self.project.compile_package(
             &self.project.user_config(),
             root,
