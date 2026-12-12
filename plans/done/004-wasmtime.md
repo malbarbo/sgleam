@@ -1,6 +1,6 @@
 # Embed wasmtime in the native sgleam
 
-Status: reviewed, by three subagents on 2026-11-14
+Status: done, 2026-11-14, 5e2110519
 
 Answer to Q1 of `plans/003-wasm-sgleam.md`. This plan replaces the `wasmtime`
 executable with the `wasmtime` crate in `sgleam wasm` and `sgleam wasm-test`. The
@@ -241,3 +241,24 @@ interrupt ready.
 - The exit code in the snapshots (R17).
 - Ctrl-C during a read of stdin in QuickJS.
 - Leftovers 12 and 15 of the review, which belong to the compiler and the stdlib.
+
+## What landed
+
+The six commits of the plan, from `f21fd9f9a` to `5e2110519` on the
+`wasm-gleam` branch. `sgleam wasm` and `sgleam wasm-test` run on the crate, and
+the tests of the backend run on every `cargo test`.
+
+- `parallel-compilation` is in.
+- The binary grew about 9 MB. Cranelift takes 0.1 s for a hello world and 0.5
+  to 0.9 s for a program of 200 KB (`f21fd9f9a`).
+- `plans/done/006-wasm-stack.md` lowered the stack from 1 GiB to 16 MiB,
+  removed the call counter that "The result" names, and added the import
+  `env.wasm_try`.
+- `plans/done/005-wasm-lines.md` added the calls to the message of a stack
+  overflow. The other traps still show no calls.
+- The note on Ctrl-C during a read of stdin in QuickJS is now in `PENDING.md`.
+
+Left out, and listed in `PENDING.md`: the exit code in the snapshots (R17), and
+a trap and an interrupt in the stripped binaries of `make release` and
+`make release-min`, which no commit says were checked. The `sgleam` environment
+module, the worlds and their options stay in `plans/003-wasm-sgleam.md`.

@@ -53,6 +53,10 @@ What is open, one line each, with where its detail lives.
 
 ## Checks
 
+- **wasm, the embedded wasmtime**: the exit code in the `run_wasm` and
+  `test_wasm` snapshots, and a trap and an interrupt in the stripped binaries of
+  `make release` and `make release-min` ("What landed" of
+  `plans/done/004-wasmtime.md`).
 - Crate-wide `#![allow]` in `engine/src/lib.rs`, `engine/build.rs`,
   `cli/src/main.rs` and `wasm/src/lib.rs`: move each to the items that need
   it, with a reason.

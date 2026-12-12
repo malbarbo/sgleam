@@ -814,7 +814,7 @@ no effect on wasm.
 
 1. Embed wasmtime in native sgleam, or keep the `wasmtime` executable and
    reject images and worlds in `sgleam wasm`? **Embed (2026-11-14). The
-   plan is in `plans/004-wasmtime.md`.**
+   plan is in `plans/done/004-wasmtime.md`.**
 2. Do images on wasm wait for `plans/001-image.md` (host values), or become
    bytes encoded by the package? **Decide in the host step.**
 3. Does the JS host path (`.mjs`, `gleam:js`) stay in the compiler, or go?
