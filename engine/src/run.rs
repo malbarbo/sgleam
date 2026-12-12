@@ -1,28 +1,22 @@
-use std::{fmt::Write, sync::Arc};
+use std::fmt::Write;
 
 use camino::{Utf8Path, Utf8PathBuf};
 
-use gleam_core::{
-    ast::TypedFunction,
-    build::{Module, Origin, Target},
-    type_::{self, Type},
-};
+use gleam_core::build::{Module, Target};
 
 use crate::{
     coverage,
-    engine::{Engine, EntryPoint, MainFunction, SMAIN, SmainKind},
+    engine::{Engine, MainFunction},
     error::SgleamError,
-    gleam::{
-        Built, Project, WebAssemblyBuild, copy_files_and_build, fn_type_to_string, get_function,
-    },
+    gleam::{Project, WebAssemblyBuild, copy_files_and_build, get_function},
     host::HostOptions,
+    program::{
+        EntryPoint, Program, SMAIN, SmainKind, check_examples, entry_point, examples,
+        not_supported, user_modules,
+    },
+    quickjs::QuickJsEngine,
     swriteln,
-    target_support::{QualifiedName, missing_function},
 };
-
-// Running a program is what picks a runtime. Nothing above this module names
-// one.
-use crate::quickjs::QuickJsEngine as JsEngine;
 
 /// `args` are what `smain` finds in its env.
 pub fn run_main(
@@ -35,32 +29,6 @@ pub fn run_main(
     run_module(&project, Program::first(&built)?, options, args)
 }
 
-/// A module to run.
-#[derive(Clone, Copy)]
-pub struct Program<'a> {
-    /// The modules of the user that `module` can import, and `module` too.
-    /// The ones of the library can also be here.
-    pub modules: &'a [Module],
-    pub module: &'a Module,
-    /// The path that the user gave, which names the module in an error.
-    pub path: &'a Utf8Path,
-}
-
-impl<'a> Program<'a> {
-    /// The first file of `built`. The rest are what it imports.
-    fn first(built: &'a Built) -> Result<Program<'a>, SgleamError> {
-        let (path, module) = built.files().next().expect("a path to run");
-        match module {
-            Some(module) => Ok(Program {
-                modules: built.modules(),
-                module,
-                path,
-            }),
-            None => Err(SgleamError::NotAModule { path: path.into() }),
-        }
-    }
-}
-
 /// Runs the `main` or the `smain` of `program`, which `project` built.
 pub fn run_module(
     project: &Project,
@@ -69,7 +37,7 @@ pub fn run_module(
     args: Vec<String>,
 ) -> Result<(), SgleamError> {
     let main = entry_point(program, Target::JavaScript, &args)?;
-    let engine = JsEngine::new(project.fs.clone(), options)?;
+    let engine = QuickJsEngine::new(project.fs.clone(), options)?;
     engine.set_args(args)?;
     engine.run_main(&program.module.name, MainFunction::Program(main))?;
 
@@ -97,32 +65,6 @@ pub fn build_webassembly_tests(paths: &[Utf8PathBuf]) -> Result<Vec<u8>, SgleamE
     let mut build = WebAssemblyBuild::new(paths)?;
     let launcher = tests_launcher(Program::first(build.built())?)?;
     Ok(build.launcher_program(&launcher)?)
-}
-
-/// The `_examples` functions of `module` that a program can import, in the
-/// order of their names. One that takes arguments is an error, since nothing
-/// gives them to it. The error names the module by `path`.
-pub fn examples<'a>(
-    module: &'a Module,
-    path: &Utf8Path,
-) -> Result<Vec<(&'a str, &'a TypedFunction)>, SgleamError> {
-    let mut examples: Vec<_> = module
-        .ast
-        .definitions
-        .functions
-        .iter()
-        .filter(|f| f.publicity.is_importable())
-        .filter_map(|f| Some((f.name.as_ref()?.1.as_str(), f)))
-        .filter(|(name, _)| name.ends_with("_examples"))
-        .collect();
-    examples.sort_unstable_by_key(|(name, _)| *name);
-    match examples.iter().find(|(_, f)| !f.arguments.is_empty()) {
-        Some((name, _)) => Err(SgleamError::ExamplesWithArguments {
-            path: path.into(),
-            name: (*name).into(),
-        }),
-        None => Ok(examples),
-    }
 }
 
 /// The source of the launcher that runs the `examples` of `program` with
@@ -205,58 +147,6 @@ fn smain_launcher(program: Program, argument: &str) -> Result<String, SgleamErro
     ))
 }
 
-/// The error of a `function` of `program` that does not support `target`.
-/// `command` runs the function on the JavaScript target.
-fn not_supported(
-    program: Program,
-    function: &TypedFunction,
-    target: Target,
-    command: &'static str,
-) -> SgleamError {
-    let Program {
-        modules,
-        module,
-        path,
-    } = program;
-    let on_javascript = function.implementations.supports(Target::JavaScript);
-    SgleamError::TargetNotSupported {
-        path: path.into(),
-        function: QualifiedName::of(module, function),
-        missing: missing_function(modules, module, function, target),
-        target,
-        command: on_javascript.then_some(command),
-    }
-}
-
-/// The `main` or the `smain` of `program` on `target`, which receives `args`.
-fn entry_point(
-    program: Program,
-    target: Target,
-    args: &[String],
-) -> Result<EntryPoint, SgleamError> {
-    let Program { module, path, .. } = program;
-    let main = get_main(program, target).map_err(|err| match err {
-        SgleamError::Gleam(gleam_core::Error::ModuleDoesNotHaveMainFunction { module, .. }) => {
-            SgleamError::NoMainFunction {
-                module,
-                path: path.into(),
-            }
-        }
-        SgleamError::Gleam(gleam_core::Error::MainFunctionDoesNotSupportTarget { .. }) => {
-            let main = get_function(module, EntryPoint::Main.name()).expect("a main function");
-            not_supported(program, main, target, "sgleam run")
-        }
-        err => err,
-    })?;
-    if !args.is_empty() && main != EntryPoint::Smain(SmainKind::Env) {
-        return Err(SgleamError::ArgsWithoutEnv {
-            path: path.into(),
-            has_smain: main != EntryPoint::Main,
-        });
-    }
-    Ok(main)
-}
-
 pub fn run_check(paths: &[Utf8PathBuf]) -> Result<(), SgleamError> {
     let mut project = Project::default();
     copy_files_and_build(&mut project, paths)?;
@@ -280,15 +170,7 @@ pub fn run_modules_tests(
     options: HostOptions,
 ) -> Result<(), SgleamError> {
     check_examples(modules)?;
-    JsEngine::new(project.fs.clone(), options)?.run_tests(&names(modules))
-}
-
-/// Finds an invalid example before the first one runs.
-fn check_examples(modules: &[(&Utf8Path, &Module)]) -> Result<(), SgleamError> {
-    for (path, module) in modules {
-        examples(module, path)?;
-    }
-    Ok(())
+    QuickJsEngine::new(project.fs.clone(), options)?.run_tests(&names(modules))
 }
 
 /// The files of a run with coverage, with the regions that ran. They are
@@ -345,7 +227,7 @@ fn run_marked(
     options: HostOptions,
     mut files: Vec<coverage::File>,
 ) -> (Coverage, Result<(), SgleamError>) {
-    let engine = match JsEngine::new(project.fs.clone(), options) {
+    let engine = match QuickJsEngine::new(project.fs.clone(), options) {
         Ok(engine) => engine,
         Err(err) => return (Ok(vec![]), Err(err)),
     };
@@ -366,122 +248,9 @@ fn run_marked(
     (Ok(files), result)
 }
 
-/// The modules that `user_files` became, with their paths, in the order of
-/// `built`. A file that did not become a module is an error, since a run
-/// that skips it would pass without running its examples.
-fn user_modules<'a>(
-    user_files: &[Utf8PathBuf],
-    built: &'a Built,
-) -> Result<Vec<(&'a Utf8Path, &'a Module)>, SgleamError> {
-    let mut modules = built.with_paths();
-    modules.retain(|(path, _)| user_files.iter().any(|file| file == path));
-    match user_files
-        .iter()
-        .find(|file| !modules.iter().any(|(path, _)| path == file))
-    {
-        Some(file) => Err(SgleamError::NotAModule { path: file.clone() }),
-        None => Ok(modules),
-    }
-}
-
 fn names<'a>(modules: &[(&Utf8Path, &'a Module)]) -> Vec<&'a str> {
     modules
         .iter()
         .map(|(_, module)| module.name.as_str())
         .collect()
-}
-
-/// A signature of `smain` that a run accepts.
-pub struct SmainSignature {
-    /// Returns `true` if `smain` with these argument types has this
-    /// signature, `false` otherwise.
-    accepts: fn(&[Arc<Type>]) -> bool,
-    kind: SmainKind,
-    /// How the error for an invalid `smain` shows the signature.
-    pub text: &'static str,
-}
-
-pub const SMAIN_SIGNATURES: &[SmainSignature] = &[
-    SmainSignature {
-        accepts: |args| args.is_empty(),
-        kind: SmainKind::NoArgument,
-        text: "fn() -> a",
-    },
-    SmainSignature {
-        accepts: |args| matches!(args, [arg] if arg.same_as(&type_::string())),
-        kind: SmainKind::Stdin,
-        text: "fn(String) -> a",
-    },
-    SmainSignature {
-        accepts: |args| matches!(args, [arg] if arg.same_as(&type_::list(type_::string()))),
-        kind: SmainKind::StdinLines,
-        text: "fn(List(String)) -> a",
-    },
-    SmainSignature {
-        accepts: |args| {
-            matches!(args, [arg] if arg.named_type_name()
-                .is_some_and(|(module, name)| module == "sgleam/env" && name == "Env"))
-        },
-        kind: SmainKind::Env,
-        text: "fn(Env) -> a",
-    },
-];
-
-fn get_main(program: Program, target: Target) -> Result<EntryPoint, SgleamError> {
-    let smain = match get_smain(program, target) {
-        r @ Ok(_) | r @ Err(SgleamError::InvalidSMain { .. }) => return r,
-        smain => smain,
-    };
-    match program.module.ast.type_info.get_main_function(target) {
-        Ok(_) => Ok(EntryPoint::Main),
-        // Without a `main` to run, the error says what is wrong with the
-        // `smain`, when there is one.
-        Err(
-            gleam_core::Error::ModuleDoesNotHaveMainFunction { .. }
-            | gleam_core::Error::MainFunctionIsPrivate { .. },
-        ) if matches!(
-            smain,
-            Err(SgleamError::PrivateSmain { .. } | SgleamError::TargetNotSupported { .. })
-        ) =>
-        {
-            smain
-        }
-        Err(err) => Err(err.into()),
-    }
-}
-
-fn get_smain(program: Program, target: Target) -> Result<EntryPoint, SgleamError> {
-    let module = program.module;
-    let smain = get_function(module, SMAIN).ok_or_else(|| {
-        gleam_core::Error::ModuleDoesNotHaveMainFunction {
-            module: module.name.clone(),
-            origin: Origin::Src,
-        }
-    })?;
-
-    if !smain.publicity.is_importable() {
-        return Err(SgleamError::PrivateSmain {
-            module: module.name.clone(),
-        });
-    }
-
-    if !smain.implementations.supports(target) {
-        return Err(not_supported(program, smain, target, "sgleam run"));
-    }
-
-    let types = smain
-        .arguments
-        .iter()
-        .map(|arg| arg.type_.clone())
-        .collect::<Vec<_>>();
-    match SMAIN_SIGNATURES
-        .iter()
-        .find(|signature| (signature.accepts)(&types))
-    {
-        Some(signature) => Ok(EntryPoint::Smain(signature.kind)),
-        None => Err(SgleamError::InvalidSMain {
-            module: module.name.clone(),
-            signature: fn_type_to_string(module, &types[..], smain.return_type.clone()).into(),
-        }),
-    }
 }

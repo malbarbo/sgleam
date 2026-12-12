@@ -1,4 +1,5 @@
 use crate::error::SgleamError;
+use crate::program::{EntryPoint, SmainKind};
 
 /// A module written by the repl.
 #[derive(Debug, Clone, PartialEq)]
@@ -25,40 +26,9 @@ pub struct ReplFile {
     pub lines: Vec<u32>,
 }
 
-/// The entry point sgleam adds to gleam's `main`. `run` looks it up by this
-/// name and the launcher imports it by this name.
-pub const SMAIN: &str = "smain";
-
 /// The JavaScript the generated code calls into: the `@external` of a
 /// generated module names it, and the launcher imports from it.
 pub const SGLEAM_FFI: &str = "./sgleam/sgleam_ffi.mjs";
-
-/// What an `smain` receives.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SmainKind {
-    NoArgument,
-    /// The whole stdin.
-    Stdin,
-    StdinLines,
-    /// The env, which has the command-line arguments.
-    Env,
-}
-
-/// The function that a run of a file calls.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EntryPoint {
-    Main,
-    Smain(SmainKind),
-}
-
-impl EntryPoint {
-    pub fn name(self) -> &'static str {
-        match self {
-            EntryPoint::Main => "main",
-            EntryPoint::Smain(_) => SMAIN,
-        }
-    }
-}
 
 /// The function that an engine calls.
 #[derive(Debug, Clone, PartialEq)]

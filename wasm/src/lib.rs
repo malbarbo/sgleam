@@ -8,9 +8,10 @@ use engine::{
     gleam::{Project, get_module},
     host::HostOptions,
     input, panic,
+    program::examples,
     quickjs::QuickJsEngine,
     repl::Repl,
-    run::{examples, run_modules_coverage, run_modules_tests},
+    run::{run_modules_coverage, run_modules_tests},
     shell::{self, Shell},
 };
 use gleam_core::build::Module;
@@ -224,7 +225,7 @@ pub unsafe extern "C" fn run(
         .map_err(error::SgleamError::Gleam)
         .and_then(|modules| {
             let module = get_module(&modules, USER).expect("the module of the page");
-            let program = engine::run::Program {
+            let program = engine::program::Program {
                 modules: &modules,
                 module,
                 path: USER_FILE.into(),

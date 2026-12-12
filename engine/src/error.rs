@@ -8,7 +8,7 @@ use termcolor::{BufferWriter, ColorChoice};
 use thiserror::Error;
 
 use crate::gleam::relocate_to_user_paths;
-use crate::run::SMAIN_SIGNATURES;
+use crate::program::SMAIN_SIGNATURES;
 use crate::target_support::QualifiedName;
 
 #[derive(Debug, Error)]

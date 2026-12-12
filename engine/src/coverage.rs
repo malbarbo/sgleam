@@ -19,9 +19,9 @@ use termcolor::{Buffer, Color, ColorSpec, WriteColor};
 use unicode_width::UnicodeWidthChar;
 
 use crate::{
-    engine::{EntryPoint, SMAIN},
     error::SgleamError,
     gleam::{self, Project},
+    program::{EntryPoint, SMAIN},
     scope::mentioned,
 };
 

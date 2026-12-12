@@ -15,6 +15,7 @@ pub mod input;
 pub mod logger;
 pub mod panic;
 pub mod parser;
+pub mod program;
 pub mod quickjs;
 pub mod repl;
 pub mod run;
