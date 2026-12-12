@@ -4,8 +4,6 @@ What is open, one line each, with where its detail lives.
 
 ## Next
 
-- **Coverage output**: a format that the terminal and simplecode can both
-  show ("Part 2" of `plans/007-coverage.md`).
 - **Step-by-step evaluation**: show, one reduction at a time, how an
   expression reaches its value. No plan yet.
 - **wasm, step 5**: `sgleam-builtins`, the externals of `lib/sgleam/`, and
@@ -38,6 +36,9 @@ What is open, one line each, with where its detail lives.
 - **Live programming**, as in <https://nullprogram.com/blog/2014/12/23/>.
 - **Migration to `sinteract::image`**: only the plan exists, and it depends
   on its own open questions (`plans/001-image.md`).
+- **Coverage, what was left out**: a `:coverage` command in the terminal REPL,
+  the export to LCOV, and the marks in the replay of a simplecode recording
+  ("What landed" of `plans/done/007-coverage.md`).
 
 ## Upstream bugs
 

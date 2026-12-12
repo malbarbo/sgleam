@@ -1,11 +1,12 @@
 # Proposal: code coverage (2026-11-24)
 
-Status: reviewed; part 1 done in 6f38d4c1c..6dab64f27, part 2 open
+Status: done, 2026-11-25, 467e7c5af
 
 The data generation is done, from `6f38d4c1c` to `6dab64f27`, and
 `run_test_coverage` in `engine/src/run.rs` exposes it. The output is the second
-part of this file, "Part 2: the output", and is still only a proposal. Three reviewers read the first version and tested its
-claims, and the "Review" section at the end says what changed.
+part of this file, "Part 2: the output", and is done too; "What landed", at the
+end, says what differs from the text. Three reviewers read the first version and
+tested its claims, and the "Review" section says what changed.
 The student writes the examples for a function and wants to know whether they
 go through all of the code. With coverage on, sgleam runs the examples and
 records which parts of the program ran:
@@ -324,7 +325,7 @@ for the output proposal, which also needs to serve simplecode.
   is the set that the FFI keeps and that the engine reads.
 
 
-# Part 2: the output (proposal, 2026-11-24)
+# Part 2: the output (2026-11-24)
 
 The first part generates a list of regions, each with the span, the kind, the
 function and whether it ran. This part decides what the student sees, in the
@@ -669,3 +670,20 @@ the third evaluated what the student sees. What changed:
   the new section.
 - The argument against LCOV was wrong. It has function and branch records,
   and what it lacks is the column.
+
+## What landed
+
+Both parts, in sgleam from `6f38d4c1c` to `467e7c5af`, released in 0.10.0, and
+in simplecode from `3d5f512` to `ec896d0`.
+
+- `sgleam test` shows the code that no example ran, and `--no-coverage` turns
+  it off.
+- `repl_new` takes `coverage=true`, and `repl_coverage` gives the spans.
+- simplecode sends the key in every Run, with no option to turn it off, and
+  marks the spans in the editor until the first edit.
+- The code after a `use` is a region, which part 1 had left for later.
+
+Left out, and listed in `PENDING.md`: coverage in the terminal REPL, the export
+to LCOV, and the marks in the replay of a recording. Execution counts and
+coverage for `sgleam run` are not planned, for the reasons in the text. The
+wasm external of `sgleam/coverage` belongs to step 5 of the wasm work.
