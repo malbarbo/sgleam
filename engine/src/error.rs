@@ -35,6 +35,11 @@ pub enum SgleamError {
         path: Utf8PathBuf,
     },
 
+    /// A module to run whose `smain` is private, and that has no public
+    /// `main`.
+    #[error("smain function is private")]
+    PrivateSmain { module: EcoString },
+
     /// An `_examples` function that calls a function that the WebAssembly
     /// target does not have.
     #[error("examples do not support the target")]
@@ -165,6 +170,13 @@ pub fn show_error(err: &SgleamError) {
             }
             write_diagnostics(&mut buffer, &mut diags);
         }
+
+        SgleamError::PrivateSmain { module } => error_diagnostic(
+            "Module does not have a public smain function",
+            format!("`{module}` has an smain function, but it is private, so it cannot be run."),
+            format!("Make the `smain` function in the `{module}` module public."),
+        )
+        .write(&mut buffer),
 
         SgleamError::ExamplesNotSupported { path, name } => error_diagnostic(
             "Target not supported",

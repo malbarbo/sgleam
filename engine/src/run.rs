@@ -364,24 +364,26 @@ pub const SMAIN_SIGNATURES: &[SmainSignature] = &[
 ];
 
 fn get_main(module: &Module, target: Target) -> Result<MainFunction, SgleamError> {
-    match get_smain(module, target) {
-        r @ Ok(_) | r @ Err(SgleamError::InvalidSMain { .. }) => r,
-        smain => match module.ast.type_info.get_main_function(target) {
-            Ok(_) => Ok(MainFunction::Main),
-            // The module has an entry point, the `smain` that the target
-            // does not support.
-            Err(gleam_core::Error::ModuleDoesNotHaveMainFunction { .. })
-                if matches!(
-                    smain,
-                    Err(SgleamError::Gleam(
-                        gleam_core::Error::MainFunctionDoesNotSupportTarget { .. }
-                    ))
-                ) =>
-            {
-                smain
-            }
-            Err(err) => Err(err.into()),
-        },
+    let smain = match get_smain(module, target) {
+        r @ Ok(_) | r @ Err(SgleamError::InvalidSMain { .. }) => return r,
+        smain => smain,
+    };
+    match module.ast.type_info.get_main_function(target) {
+        Ok(_) => Ok(MainFunction::Main),
+        // Without a `main` to run, the error says what is wrong with the
+        // `smain`, when there is one.
+        Err(
+            gleam_core::Error::ModuleDoesNotHaveMainFunction { .. }
+            | gleam_core::Error::MainFunctionIsPrivate { .. },
+        ) if matches!(
+            smain,
+            Err(SgleamError::PrivateSmain { .. }
+                | SgleamError::Gleam(gleam_core::Error::MainFunctionDoesNotSupportTarget { .. }))
+        ) =>
+        {
+            smain
+        }
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -392,6 +394,12 @@ fn get_smain(module: &Module, target: Target) -> Result<MainFunction, SgleamErro
             origin: Origin::Src,
         }
     })?;
+
+    if !smain.publicity.is_importable() {
+        return Err(SgleamError::PrivateSmain {
+            module: module.name.clone(),
+        });
+    }
 
     if !smain.implementations.supports(target) {
         return Err(gleam_core::Error::MainFunctionDoesNotSupportTarget {

@@ -1,0 +1,14 @@
+---
+source: cli/tests/integration.rs
+---
+STDOUT
+smain_private_with_main.gleam:7
+"from main"
+STDERR
+warning: Unused private function
+  ┌─ smain_private_with_main.gleam:1:1
+  │
+1 │ fn smain() {
+  │ ^^^^^^^^^^ This private function is never used
+
+Hint: You can safely remove it.

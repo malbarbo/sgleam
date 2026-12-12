@@ -1,0 +1,18 @@
+---
+source: cli/tests/integration.rs
+---
+STDOUT
+STDERR
+warning: Unused private function
+  ┌─ smain_private.gleam:1:1
+  │
+1 │ fn smain() {
+  │ ^^^^^^^^^^ This private function is never used
+
+Hint: You can safely remove it.
+
+error: Module does not have a public smain function
+
+`smain_private` has an smain function, but it is private, so it cannot be run.
+
+Hint: Make the `smain` function in the `smain_private` module public.
