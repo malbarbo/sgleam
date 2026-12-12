@@ -268,8 +268,8 @@ fn no_example_calls(name: &str) -> bool {
 }
 
 /// Rewrites `src` so that each region calls `hit`, `hit_true` or
-/// `hit_false` of `sgleam/coverage` when it starts. A function that no
-/// example calls, as `main`, `smain` and the examples, has no regions. The
+/// `hit_false` of `sgleam/internal/coverage` when it starts. A function that
+/// no example calls, as `main`, `smain` and the examples, has no regions. The
 /// numbers start at `first`, so the files of one program can share a single
 /// set of numbers.
 pub fn rewrite(path: Utf8PathBuf, src: &str, first: usize) -> Result<Rewrite, gleam_core::Error> {
@@ -330,7 +330,10 @@ pub fn rewrite(path: Utf8PathBuf, src: &str, first: usize) -> Result<Rewrite, gl
     source.push_str(&src[last..]);
     // A file that ends in a comment with no line break would swallow the
     // import.
-    source.push_str(&format!("\nimport sgleam/coverage as {}\n", marker.alias));
+    source.push_str(&format!(
+        "\nimport sgleam/internal/coverage as {}\n",
+        marker.alias
+    ));
 
     Ok(Rewrite {
         source,
@@ -338,8 +341,9 @@ pub fn rewrite(path: Utf8PathBuf, src: &str, first: usize) -> Result<Rewrite, gl
     })
 }
 
-/// A name for the import of `sgleam/coverage` that no name in `src` uses, as
-/// a local, a function or a module with that name would hide the import.
+/// A name for the import of `sgleam/internal/coverage` that no name in `src`
+/// uses, as a local, a function or a module with that name would hide the
+/// import.
 fn free_alias(src: &str) -> EcoString {
     let names = mentioned(src);
     let mut alias = EcoString::from("sgleam_coverage");
@@ -636,7 +640,7 @@ mod tests {
         let rewrite = rewrite_ok(src, 0);
         // The rewritten source has to parse, and every line keeps its number.
         gleam::parse("/src/a.gleam".into(), &rewrite.source).expect("parse the rewritten source");
-        let import = "\nimport sgleam/coverage as sgleam_coverage\n";
+        let import = "\nimport sgleam/internal/coverage as sgleam_coverage\n";
         let source = rewrite
             .source
             .strip_suffix(import)
@@ -861,7 +865,7 @@ mod tests {
         let src = "fn f() { 1 } // end";
         assert_eq!(
             rewrite_ok(src, 0).source,
-            "fn f() { sgleam_coverage.hit(0.0) 1 } // end\nimport sgleam/coverage as sgleam_coverage\n"
+            "fn f() { sgleam_coverage.hit(0.0) 1 } // end\nimport sgleam/internal/coverage as sgleam_coverage\n"
         );
     }
 
@@ -870,7 +874,7 @@ mod tests {
         let src = "import sgleam_coverage\nfn f(sgleam_coverage_1) { 1 }";
         assert_eq!(
             rewrite_ok(src, 0).source,
-            "import sgleam_coverage\nfn f(sgleam_coverage_1) { sgleam_coverage_2.hit(0.0) 1 }\nimport sgleam/coverage as sgleam_coverage_2\n"
+            "import sgleam_coverage\nfn f(sgleam_coverage_1) { sgleam_coverage_2.hit(0.0) 1 }\nimport sgleam/internal/coverage as sgleam_coverage_2\n"
         );
     }
 
