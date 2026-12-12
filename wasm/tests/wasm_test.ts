@@ -565,6 +565,20 @@ pub fn add_examples() {
   ctx.exports.repl_destroy(repl);
 });
 
+Deno.test("repl_new runs an internal example", async () => {
+  const source = `import sgleam/check
+
+@internal
+pub fn a_examples() {
+  check.eq(1 + 1, 2)
+}
+`;
+  const ctx = await newRepl(source);
+  const stdout = ctx.stdout.join("");
+  assertEquals(stdout.includes("1 test, 1 success"), true, stdout);
+  destroy(ctx);
+});
+
 Deno.test("a failed check draws its images", async () => {
   const source = `import sgleam/check
 import sgleam/fill

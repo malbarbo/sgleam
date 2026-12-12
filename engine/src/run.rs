@@ -93,17 +93,17 @@ fn webassembly_program<'a>(
     }
 }
 
-/// The source of the launcher that runs each public `_examples` function of
-/// `module` without arguments with `check.run_tests`, in the order of their
-/// names, and exits with 1 when one does not pass. An error names the module
-/// by `path`.
+/// The source of the launcher that runs each `_examples` function of `module`
+/// that it can import and that takes no arguments with `check.run_tests`, in
+/// the order of their names, and exits with 1 when one does not pass. An
+/// error names the module by `path`.
 fn tests_launcher(module: &Module, path: &Utf8Path) -> Result<String, SgleamError> {
     let mut examples: Vec<_> = module
         .ast
         .definitions
         .functions
         .iter()
-        .filter(|f| f.publicity.is_public() && f.arguments.is_empty())
+        .filter(|f| f.publicity.is_importable() && f.arguments.is_empty())
         .filter_map(|f| Some((f.name.as_ref()?.1.as_str(), f)))
         .filter(|(name, _)| name.ends_with("_examples"))
         .collect();

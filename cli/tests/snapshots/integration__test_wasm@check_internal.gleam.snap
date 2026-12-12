@@ -1,0 +1,14 @@
+---
+source: cli/tests/integration.rs
+---
+STDOUT
+Running tests...
+  check_internal.gleam/internal_examples
+    Failure at line 3
+      Assertion failed.
+      operator: ==
+      left: 2
+      right: 3
+  check_internal.gleam/public_examples
+2 tests, 1 success, 1 failure and 0 errors.
+STDERR

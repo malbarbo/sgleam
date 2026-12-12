@@ -189,7 +189,7 @@ fn run_examples_with_coverage(project: &mut Project, module: &Module) -> Option<
 
 fn has_examples(module: &Module) -> bool {
     module.ast.definitions.functions.iter().any(|f| {
-        f.publicity.is_public()
+        f.publicity.is_importable()
             && f.name
                 .as_ref()
                 .map(|(_, name)| name.ends_with("_examples"))
