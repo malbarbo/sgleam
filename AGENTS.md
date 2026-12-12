@@ -268,6 +268,8 @@ make check-wamr   # clippy with the feature `wamr`, needs WAMR_DIR
 make test-wamr    # cargo test with the feature `wamr`, needs WAMR_DIR
 ```
 
+Every build needs the target `wasm32-unknown-unknown`, for which the fork of
+the compiler builds its runtime: `rustup target add wasm32-unknown-unknown`.
 `make test-rs` takes about 50 s once the tests are built. Run `make test`
 and the ignored tests at the end of a plan or a wave. `WAMR_DIR` is the
 absolute path of the source of WAMR, a fork whose commits are not published.
