@@ -4034,12 +4034,14 @@ fn wasm_exits_with_1_after_a_failure() {
     assert!(out.starts_with("Stack overflow\n"), "{out}");
 }
 
-// The program fills the pipe of stdout, which no one reads, so the message of
-// the stack overflow waits. An interrupt that comes before the overflow also
-// ends the program, so a slow machine can only make the test pass.
+// After its first line, the program fills the pipe of stdout, which no one
+// reads any more, so the message of the stack overflow waits. An interrupt
+// that comes before the message also ends the program, so a slow machine can
+// only make the test pass.
 #[cfg(target_os = "linux")]
 #[test]
 fn wasm_interrupt_stops_the_message_of_a_failure() {
+    use std::io::Read;
     use std::process::Stdio;
     use std::time::{Duration, Instant};
 
@@ -4051,7 +4053,8 @@ fn wasm_interrupt_stops_the_message_of_a_failure() {
             import sgleam/wasi
 
             pub fn main() {
-              wasi.println(string.repeat(\"x\", 65_535))
+              wasi.println(\"started\")
+              wasi.println(string.repeat(\"x\", 65_519))
               forever(0)
             }
 
@@ -4069,7 +4072,12 @@ fn wasm_interrupt_stops_the_message_of_a_failure() {
         .stderr(Stdio::null())
         .spawn()
         .expect("run sgleam");
-    std::thread::sleep(Duration::from_secs(3));
+    // Sgleam handles Ctrl-C before the program starts.
+    let mut line = [0; 8];
+    let mut stdout = child.stdout.take().expect("the stdout of sgleam");
+    stdout.read_exact(&mut line).expect("read the first line");
+    assert_eq!(&line, b"started\n");
+    std::thread::sleep(Duration::from_secs(1));
     let waiting = child.try_wait().expect("look at sgleam").is_none();
     assert!(waiting, "the pipe did not fill");
     let id = libc::pid_t::try_from(child.id()).expect("a process id");
