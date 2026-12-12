@@ -526,32 +526,41 @@ pub fn parse(path: Utf8PathBuf, src: &str) -> Result<Parsed, Error> {
 }
 
 /// What a build knows and no one can work out from the paths alone: the module
-/// each path became, in the order the caller gave, and `None` for a path the
-/// build never copied.
+/// each path became.
 pub struct Built {
     modules: Vec<Module>,
-    names: Vec<Option<EcoString>>,
+    files: Vec<File>,
+}
+
+/// A path that a build received.
+struct File {
+    path: Utf8PathBuf,
+    /// The name that the copy gave to the module, or `None` if the path can
+    /// not name one, as the build does not copy it.
+    module: Option<EcoString>,
 }
 
 impl Built {
-    /// The module a given path became, under the name the copy gave it — and
-    /// not a name derived from the path a second time.
-    pub fn module(&self, index: usize) -> Option<&Module> {
-        let name = self.names.get(index)?.as_ref()?;
-        get_module(&self.modules, name)
+    /// The paths of the build, in the order the caller gave, each one with the
+    /// module that it became.
+    pub fn files(&self) -> impl Iterator<Item = (&Utf8Path, Option<&Module>)> {
+        self.files.iter().map(|file| {
+            let module = file.module.as_ref();
+            (
+                file.path.as_path(),
+                module.and_then(|name| get_module(&self.modules, name)),
+            )
+        })
     }
 
     pub fn modules(&self) -> &[Module] {
         &self.modules
     }
 
-    /// Each module with the path in `paths` that it came from. `paths` are
-    /// the paths of the build, in its order.
-    pub fn with_paths<'a>(&'a self, paths: &'a [Utf8PathBuf]) -> Vec<(&'a Utf8Path, &'a Module)> {
-        paths
-            .iter()
-            .enumerate()
-            .filter_map(|(index, path)| Some((path.as_path(), self.module(index)?)))
+    /// Each path that became a module, with the module.
+    pub fn with_paths(&self) -> Vec<(&Utf8Path, &Module)> {
+        self.files()
+            .filter_map(|(path, module)| Some((path, module?)))
             .collect()
     }
 }
@@ -560,24 +569,24 @@ pub fn copy_files_and_build(
     project: &mut Project,
     paths: &[Utf8PathBuf],
 ) -> Result<Built, gleam_core::Error> {
-    let names = copy_files(project, paths)?;
+    let files = copy_files(project, paths)?;
     let mut modules = project.compile(false)?;
     modules.retain(|module| !is_builtin_module(&module.name));
-    Ok(Built { modules, names })
+    Ok(Built { modules, files })
 }
 
-/// Copies each file of `paths` to `project`, and returns the modules they
-/// become, as `Built` keeps them.
-fn copy_files(
-    project: &mut Project,
-    paths: &[Utf8PathBuf],
-) -> Result<Vec<Option<EcoString>>, Error> {
+/// Copies each file of `paths` to `project`.
+fn copy_files(project: &mut Project, paths: &[Utf8PathBuf]) -> Result<Vec<File>, Error> {
     paths
         .iter()
         .map(|path| {
-            validate_path(path)
+            let module = validate_path(path)
                 .then(|| project.copy_file_to_source(path))
-                .transpose()
+                .transpose()?;
+            Ok(File {
+                path: path.clone(),
+                module,
+            })
         })
         .collect()
 }
@@ -595,7 +604,7 @@ pub struct WebAssemblyBuild {
 impl WebAssemblyBuild {
     pub fn new(paths: &[Utf8PathBuf]) -> Result<WebAssemblyBuild, Error> {
         let (mut project, mut modules) = Project::new(Backend::WebAssembly);
-        let names = copy_files(&mut project, paths)?;
+        let files = copy_files(&mut project, paths)?;
         let mut interfaces = project.stdlib_modules();
         modules.extend(project.compile_with_modules(
             Rc::new(ConsoleWarningEmitter::with_repl(false)),
@@ -605,18 +614,12 @@ impl WebAssemblyBuild {
         Ok(WebAssemblyBuild {
             project,
             interfaces,
-            built: Built { modules, names },
+            built: Built { modules, files },
         })
     }
 
-    /// Every module of the build, as `built` keeps them.
-    pub fn modules(&self) -> &[Module] {
-        self.built.modules()
-    }
-
-    /// The module that the path at `index` became.
-    pub fn module(&self, index: usize) -> Option<&Module> {
-        self.built.module(index)
+    pub fn built(&self) -> &Built {
+        &self.built
     }
 
     /// The program that runs the `main` of `module`.

@@ -414,7 +414,7 @@ fn run_interactive(
 
     let mut project = Project::default();
     let built = copy_files_and_build(&mut project, paths)?;
-    let module = built.module(0);
+    let module = built.files().next().and_then(|(_, module)| module);
 
     let engine = QuickJsEngine::new(project.fs.clone(), options)?;
     let mut shell = Shell::new(Repl::new(project, module, engine));

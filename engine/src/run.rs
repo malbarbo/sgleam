@@ -30,19 +30,9 @@ pub fn run_main(
     options: HostOptions,
     args: Vec<String>,
 ) -> Result<(), SgleamError> {
-    // The first path is the program, and the rest are what it imports.
-    let program = paths.first().expect("a path to run");
     let mut project = Project::default();
     let built = copy_files_and_build(&mut project, paths)?;
-    let module = built.module(0).ok_or_else(|| SgleamError::NotAModule {
-        path: program.clone(),
-    })?;
-    let program = Program {
-        modules: built.modules(),
-        module,
-        path: program,
-    };
-    run_module(&project, program, options, args)
+    run_module(&project, Program::first(&built)?, options, args)
 }
 
 /// A module to run.
@@ -54,6 +44,21 @@ pub struct Program<'a> {
     pub module: &'a Module,
     /// The path that the user gave, which names the module in an error.
     pub path: &'a Utf8Path,
+}
+
+impl<'a> Program<'a> {
+    /// The first file of `built`. The rest are what it imports.
+    fn first(built: &'a Built) -> Result<Program<'a>, SgleamError> {
+        let (path, module) = built.files().next().expect("a path to run");
+        match module {
+            Some(module) => Ok(Program {
+                modules: built.modules(),
+                module,
+                path,
+            }),
+            None => Err(SgleamError::NotAModule { path: path.into() }),
+        }
+    }
 }
 
 /// Runs the `main` or the `smain` of `program`, which `project` built.
@@ -76,7 +81,7 @@ pub fn run_module(
 /// takes them.
 pub fn build_webassembly(paths: &[Utf8PathBuf], args: &[String]) -> Result<Vec<u8>, SgleamError> {
     let mut build = WebAssemblyBuild::new(paths)?;
-    let program = webassembly_program(&build, paths)?;
+    let program = Program::first(build.built())?;
     Ok(match entry_point(program, Target::WebAssembly, args)? {
         EntryPoint::Smain(kind) => {
             let launcher = smain_launcher(program, smain_argument(kind))?;
@@ -90,24 +95,8 @@ pub fn build_webassembly(paths: &[Utf8PathBuf], args: &[String]) -> Result<Vec<u
 /// of `paths`, as `run_test` runs them on JavaScript.
 pub fn build_webassembly_tests(paths: &[Utf8PathBuf]) -> Result<Vec<u8>, SgleamError> {
     let mut build = WebAssemblyBuild::new(paths)?;
-    let launcher = tests_launcher(webassembly_program(&build, paths)?)?;
+    let launcher = tests_launcher(Program::first(build.built())?)?;
     Ok(build.launcher_program(&launcher)?)
-}
-
-/// The program of the first of `paths`.
-fn webassembly_program<'a>(
-    build: &'a WebAssemblyBuild,
-    paths: &'a [Utf8PathBuf],
-) -> Result<Program<'a>, SgleamError> {
-    let path = paths.first().expect("a path to build");
-    match build.module(0) {
-        Some(module) => Ok(Program {
-            modules: build.modules(),
-            module,
-            path,
-        }),
-        None => Err(SgleamError::NotAModule { path: path.clone() }),
-    }
 }
 
 /// The `_examples` functions of `module` that a program can import, in the
@@ -281,7 +270,7 @@ pub fn run_test(
 ) -> Result<(), SgleamError> {
     let mut project = Project::default();
     let built = copy_files_and_build(&mut project, paths)?;
-    run_modules_tests(&project, &user_modules(user_files, paths, &built)?, options)
+    run_modules_tests(&project, &user_modules(user_files, &built)?, options)
 }
 
 /// Runs the examples of `modules`, which `project` built.
@@ -321,7 +310,7 @@ pub fn run_test_coverage(
         Ok(built) => built,
         Err(err) => return (Ok(vec![]), Err(SgleamError::Gleam(err))),
     };
-    let user_modules = match user_modules(user_files, paths, &built) {
+    let user_modules = match user_modules(user_files, &built) {
         Ok(user_modules) => user_modules,
         Err(err) => return (Ok(vec![]), Err(err)),
     };
@@ -378,14 +367,13 @@ fn run_marked(
 }
 
 /// The modules that `user_files` became, with their paths, in the order of
-/// `paths`. A file that did not become a module is an error, since a run
+/// `built`. A file that did not become a module is an error, since a run
 /// that skips it would pass without running its examples.
 fn user_modules<'a>(
     user_files: &[Utf8PathBuf],
-    paths: &'a [Utf8PathBuf],
     built: &'a Built,
 ) -> Result<Vec<(&'a Utf8Path, &'a Module)>, SgleamError> {
-    let mut modules = built.with_paths(paths);
+    let mut modules = built.with_paths();
     modules.retain(|(path, _)| user_files.iter().any(|file| file == path));
     match user_files
         .iter()
