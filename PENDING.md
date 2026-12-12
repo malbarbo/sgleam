@@ -13,6 +13,9 @@ What is open, one line each, with where its detail lives.
 - **wasm, steps 6 to 9**: the REPL with one instance per entry, `wasm/` on
   top of `env`, and `rquickjs` out of the browser (`WASM.md`, "Passos", on
   the `wasm-gleam` branch).
+- **wasm, coverage**: the page shows the coverage of the examples, which only
+  QuickJS measures (`run_modules_coverage` in `engine/src/run.rs`). No plan
+  says how to measure it on wasm, and step 9 takes QuickJS out of the browser.
 - **wasm, documents**: bring the top of `plans/done/002-wasm-review.md` up to
   date, and the decision about the native build in `WASM.md` (last item of
   its "Pendências").
