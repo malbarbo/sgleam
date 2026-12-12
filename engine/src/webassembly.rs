@@ -329,6 +329,32 @@ mod tests {
         }
     }
 
+    /// The program writes before the call that has the wrong type, so an
+    /// engine that only looks at the call fails here.
+    #[test]
+    fn an_import_with_another_type_does_not_run() {
+        for import in [
+            r#"(import "wasi_snapshot_preview1" "random_get" (func (param i64 i32) (result i32)))"#,
+            r#"(import "wasi_snapshot_preview1" "random_get" (func (param i32 i32)))"#,
+            r#"(import "env" "wasm_try" (func (param externref externref) (result i32)))"#,
+            r#"(import "env" "wasm_try" (global i32))"#,
+        ] {
+            let (result, out) = run(
+                &format!(
+                    r#"(module {FD_WRITE}
+                        {import}
+                        (memory (export "memory") 1)
+                        {PRINT}
+                        (func (export "_start") (call $print (i32.const 16) (i32.const 1))))"#
+                ),
+                &[],
+                "",
+            );
+            assert!(matches!(result, Err(SgleamError::Other(_))), "{import}");
+            assert_eq!(out, "", "{import}");
+        }
+    }
+
     /// More than the 88_000 calls of the JavaScript target.
     #[test]
     fn four_hundred_thousand_nested_calls_fit_in_the_stack() {

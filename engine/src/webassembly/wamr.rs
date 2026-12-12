@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicPtr, Ordering};
 
-use wasmparser::{Parser, Payload};
+use wasmparser::{CompositeInnerType, Parser, Payload, RefType, TypeRef, ValType};
 
 use super::calls::Calls;
 use super::wasi::{self, EFAULT, WASI, WASI_FUNCTIONS, Wasi, errno};
@@ -246,16 +246,51 @@ fn failed(message: &str) -> SgleamError {
     SgleamError::Other(message.into())
 }
 
-/// WAMR runs a program with an import that no one answers, until it calls the
-/// import.
+/// The parameters and the results of a function that `check_import` accepts.
+fn import_type(name: &str) -> (&'static [ValType], &'static [ValType]) {
+    use ValType::{I32, I64};
+    match name {
+        "proc_exit" => (&[I32], &[]),
+        "args_sizes_get" | "args_get" | "random_get" => (&[I32, I32], &[I32]),
+        "clock_time_get" => (&[I32, I64, I32], &[I32]),
+        "fd_read" | "fd_write" => (&[I32, I32, I32, I32], &[I32]),
+        "wasm_try" => (&[ValType::FUNCREF, ValType::Ref(RefType::ANYREF)], &[I32]),
+        name => unreachable!("the import {name}"),
+    }
+}
+
+/// WAMR runs a program with an import that no one answers, or that has
+/// another type, until it calls the import. It also takes any two references
+/// for the ones of `wasm_try`.
 fn check_imports(program: &[u8]) -> Result<(), SgleamError> {
+    let invalid = |err: wasmparser::BinaryReaderError| failed(&err.to_string());
+    let mut types = Vec::new();
     for payload in Parser::new(0).parse_all(program) {
-        let payload = payload.map_err(|err| failed(&err.to_string()))?;
-        if let Payload::ImportSection(imports) = payload {
-            for import in imports.into_imports() {
-                let import = import.map_err(|err| failed(&err.to_string()))?;
-                check_import(import.module, import.name)?;
+        match payload.map_err(invalid)? {
+            Payload::TypeSection(groups) => {
+                for group in groups {
+                    types.extend(group.map_err(invalid)?.into_types());
+                }
             }
+            Payload::ImportSection(imports) => {
+                for import in imports.into_imports() {
+                    let import = import.map_err(invalid)?;
+                    check_import(import.module, import.name)?;
+                    let (params, results) = import_type(import.name);
+                    let same_type = matches!(import.ty, TypeRef::Func(index)
+                    if types.get(index as usize).is_some_and(|ty| {
+                        matches!(&ty.composite_type.inner, CompositeInnerType::Func(ty)
+                            if ty.params() == params && ty.results() == results)
+                    }));
+                    if !same_type {
+                        return Err(failed(&format!(
+                            "the import `{}` of `{}` has another type",
+                            import.name, import.module
+                        )));
+                    }
+                }
+            }
+            _ => {}
         }
     }
     Ok(())
