@@ -22,6 +22,10 @@ What is open, one line each, with where its detail lives.
 
 ## Bugs
 
+- **A false warning on wasm**: `sgleam wasm` and `sgleam wasm-test` say
+  "Unused value" for a call such as `check.eq(1, 1)`, and the JavaScript target
+  does not. The snapshot of `wasm-test` on `check_eq.gleam` shows it. It is for
+  the review of the fork of the compiler.
 - **Stack overflow in the browser**: a recursion that is not a tail call and
   goes past about 1,500 to 2,000 levels exhausts the V8 stack, which throws
   `RangeError` from inside the wasm. QuickJS compiled for WASI does not check

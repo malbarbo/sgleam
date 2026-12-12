@@ -1,0 +1,38 @@
+---
+source: cli/tests/integration.rs
+---
+STDOUT
+STDERR
+warning: Unused private function
+  ┌─ check_eq.gleam:3:1
+  │
+3 │ fn ignore_examples() {
+  │ ^^^^^^^^^^^^^^^^^^^^ This private function is never used
+
+Hint: You can safely remove it.
+
+warning: Unused value
+  ┌─ check_eq.gleam:8:3
+  │
+8 │   check.eq("string" <> "examples", "stringexamples")
+  │   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ This value is never used
+
+This expression computes a value without any side effects, but then the
+value isn't used at all. You might want to assign it to a variable, or
+delete the expression entirely if it's not needed.
+
+warning: Unused value
+   ┌─ check_eq.gleam:13:3
+   │
+13 │   check.eq(4 + 2 * 5, 14)
+   │   ^^^^^^^^^^^^^^^^^^^^^^^ This value is never used
+
+This expression computes a value without any side effects, but then the
+value isn't used at all. You might want to assign it to a variable, or
+delete the expression entirely if it's not needed.
+
+error: Target not supported
+
+`arithmetic_examples` of `check_eq.gleam` uses `sgleam/check.eq`, which the WebAssembly target does not have.
+
+Hint: Use `assert`, or run it with `sgleam test`.

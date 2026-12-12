@@ -1,0 +1,40 @@
+---
+source: cli/tests/integration.rs
+---
+STDOUT
+STDERR
+warning: Unused value
+  ┌─ check_true_false.gleam:4:3
+  │
+4 │   check.true(2 == 1 + 1)
+  │   ^^^^^^^^^^^^^^^^^^^^^^ This value is never used
+
+This expression computes a value without any side effects, but then the
+value isn't used at all. You might want to assign it to a variable, or
+delete the expression entirely if it's not needed.
+
+warning: Unused value
+  ┌─ check_true_false.gleam:5:3
+  │
+5 │   check.true(2 == 1 + 1 + 1)
+  │   ^^^^^^^^^^^^^^^^^^^^^^^^^^ This value is never used
+
+This expression computes a value without any side effects, but then the
+value isn't used at all. You might want to assign it to a variable, or
+delete the expression entirely if it's not needed.
+
+warning: Unused value
+  ┌─ check_true_false.gleam:6:3
+  │
+6 │   check.false(2 == 1 + 1)
+  │   ^^^^^^^^^^^^^^^^^^^^^^^ This value is never used
+
+This expression computes a value without any side effects, but then the
+value isn't used at all. You might want to assign it to a variable, or
+delete the expression entirely if it's not needed.
+
+error: Target not supported
+
+`and_examples` of `check_true_false.gleam` uses `sgleam/check.true`, which the WebAssembly target does not have.
+
+Hint: Use `assert`, or run it with `sgleam test`.

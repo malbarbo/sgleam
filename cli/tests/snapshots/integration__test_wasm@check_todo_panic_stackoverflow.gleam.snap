@@ -1,0 +1,34 @@
+---
+source: cli/tests/integration.rs
+---
+STDOUT
+STDERR
+warning: Todo found
+  ┌─ check_todo_panic_stackoverflow.gleam:5:10
+  │
+5 │     0 -> todo
+  │          ^^^^ This code is incomplete
+
+This code will crash if it is run. Be sure to finish it before
+running your program.
+
+Hint: I think its type is `Int`.
+
+
+warning: Todo found
+  ┌─ check_todo_panic_stackoverflow.gleam:6:10
+  │
+6 │     1 -> todo as "not implemented"
+  │          ^^^^^^^^^^^^^^^^^^^^^^^^^ This code is incomplete
+
+This code will crash if it is run. Be sure to finish it before
+running your program.
+
+Hint: I think its type is `Int`.
+
+
+error: Target not supported
+
+`f_examples` of `check_todo_panic_stackoverflow.gleam` uses `sgleam/check.eq`, which the WebAssembly target does not have.
+
+Hint: Use `assert`, or run it with `sgleam test`.

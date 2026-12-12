@@ -1,0 +1,41 @@
+---
+source: cli/tests/integration.rs
+---
+STDOUT
+STDERR
+warning: Unused value
+  ┌─ check_true_false.gleam:4:3
+  │
+4 │   check.true(2 == 1 + 1)
+  │   ^^^^^^^^^^^^^^^^^^^^^^ This value is never used
+
+This expression computes a value without any side effects, but then the
+value isn't used at all. You might want to assign it to a variable, or
+delete the expression entirely if it's not needed.
+
+warning: Unused value
+  ┌─ check_true_false.gleam:5:3
+  │
+5 │   check.true(2 == 1 + 1 + 1)
+  │   ^^^^^^^^^^^^^^^^^^^^^^^^^^ This value is never used
+
+This expression computes a value without any side effects, but then the
+value isn't used at all. You might want to assign it to a variable, or
+delete the expression entirely if it's not needed.
+
+warning: Unused value
+  ┌─ check_true_false.gleam:6:3
+  │
+6 │   check.false(2 == 1 + 1)
+  │   ^^^^^^^^^^^^^^^^^^^^^^^ This value is never used
+
+This expression computes a value without any side effects, but then the
+value isn't used at all. You might want to assign it to a variable, or
+delete the expression entirely if it's not needed.
+
+error: Module does not have a main function
+
+`check_true_false` does not have a main function so the module can not be
+run.
+
+Hint: Add a public `main` function to `check_true_false.gleam`.

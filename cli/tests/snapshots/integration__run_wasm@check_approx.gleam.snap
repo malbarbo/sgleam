@@ -1,0 +1,30 @@
+---
+source: cli/tests/integration.rs
+---
+STDOUT
+STDERR
+warning: Unused value
+  ┌─ check_approx.gleam:4:3
+  │
+4 │   check.approx(1.2, 1.1, 0.1)
+  │   ^^^^^^^^^^^^^^^^^^^^^^^^^^^ This value is never used
+
+This expression computes a value without any side effects, but then the
+value isn't used at all. You might want to assign it to a variable, or
+delete the expression entirely if it's not needed.
+
+warning: Unused value
+  ┌─ check_approx.gleam:5:3
+  │
+5 │   check.approx(1.2, 1.1, 0.01)
+  │   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ This value is never used
+
+This expression computes a value without any side effects, but then the
+value isn't used at all. You might want to assign it to a variable, or
+delete the expression entirely if it's not needed.
+
+error: Module does not have a main function
+
+`check_approx` does not have a main function so the module can not be run.
+
+Hint: Add a public `main` function to `check_approx.gleam`.

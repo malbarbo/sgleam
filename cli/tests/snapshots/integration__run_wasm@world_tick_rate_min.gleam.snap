@@ -1,0 +1,10 @@
+---
+source: cli/tests/integration.rs
+---
+STDOUT
+STDERR
+error: Target not supported
+
+`smain` of `world_tick_rate_min.gleam` uses `sgleam/internal/system.unix_time_ms`, which the WebAssembly target does not have.
+
+Hint: Run it with `sgleam run`.

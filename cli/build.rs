@@ -9,24 +9,20 @@ fn main() {
     let mut src = String::new();
     let all: fn(&Path) -> bool = |_| true;
     let checks: fn(&Path) -> bool = |path| file_name(path).starts_with("check");
-    // Most of the library of sgleam calls a JavaScript host, which the
-    // webassembly backend has not. Only env, random, and the colors and
-    // styles do without one.
-    let wasm_checks: fn(&Path) -> bool =
-        |path| file_name(path).starts_with("check") && without_host(path);
     // Each row is the directory, the snapshot, the arguments before the file,
     // the function of `integration.rs` that runs the test, and the files to
     // keep. With `-d none` a world opens no display, and prints the word
     // `Image` for each frame. The webassembly backend opens no display and
-    // takes no `-d`. An image is a whole snapshot of its own: the svg, and
-    // nothing around it.
+    // takes no `-d`. Most of the library of sgleam does not support it yet, and
+    // a file that needs it shows the error that says so. An image is a whole
+    // snapshot of its own: the svg, and nothing around it.
     #[rustfmt::skip]
     let rows = [
         ("tests/inputs", "run_file", "run -d none", "check", all),
         ("tests/inputs", "run_tests", "test -d none", "check_test", checks),
         ("tests/images", "run_images", "run -d none", "check_image", all),
-        ("tests/inputs", "run_wasm", "wasm", "check", without_host),
-        ("tests/inputs", "test_wasm", "wasm-test", "check", wasm_checks),
+        ("tests/inputs", "run_wasm", "wasm", "check", all),
+        ("tests/inputs", "test_wasm", "wasm-test", "check", checks),
     ];
     for (dir, snapshot, args, check, keep) in rows {
         tests(&mut src, dir, snapshot, args, check, keep);
@@ -117,21 +113,6 @@ fn tests(
             "#[test]\nfn {ident}() {{ {check}(\"{snapshot}\", \"{args}\", \"{dir}/{name}\"); }}"
         );
     }
-}
-
-/// Returns `true` if the file at `path` imports only the modules of sgleam
-/// that do without a host, `false` otherwise.
-fn without_host(path: &Path) -> bool {
-    fs::read_to_string(path)
-        .unwrap_or_else(|e| panic!("read {}: {e}", path.display()))
-        .lines()
-        .filter_map(|line| line.strip_prefix("import sgleam/"))
-        .all(|module| {
-            matches!(
-                module.split(['.', ' ']).next(),
-                Some("env" | "random" | "color" | "fill" | "stroke" | "style")
-            )
-        })
 }
 
 fn file_name(path: &Path) -> &str {

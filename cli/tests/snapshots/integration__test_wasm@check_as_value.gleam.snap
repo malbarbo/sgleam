@@ -1,0 +1,20 @@
+---
+source: cli/tests/integration.rs
+---
+STDOUT
+STDERR
+warning: Unused value
+  ┌─ check_as_value.gleam:7:3
+  │
+7 │   eq(1, 1)
+  │   ^^^^^^^^ This value is never used
+
+This expression computes a value without any side effects, but then the
+value isn't used at all. You might want to assign it to a variable, or
+delete the expression entirely if it's not needed.
+
+error: Target not supported
+
+`argument_examples` of `check_as_value.gleam` uses `sgleam/check.true`, which the WebAssembly target does not have.
+
+Hint: Use `assert`, or run it with `sgleam test`.

@@ -1,0 +1,10 @@
+---
+source: cli/tests/integration.rs
+---
+STDOUT
+STDERR
+error: Target not supported
+
+`smain` of `bitmap_data_uri_invalid.gleam` uses `sgleam/image.bitmap_data_uri`, which the WebAssembly target does not have.
+
+Hint: Run it with `sgleam run`.

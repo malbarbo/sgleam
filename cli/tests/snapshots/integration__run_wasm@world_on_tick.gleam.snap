@@ -1,0 +1,10 @@
+---
+source: cli/tests/integration.rs
+---
+STDOUT
+STDERR
+error: Target not supported
+
+`smain` of `world_on_tick.gleam` uses `sgleam/image.circle`, which the WebAssembly target does not have.
+
+Hint: Run it with `sgleam run`.

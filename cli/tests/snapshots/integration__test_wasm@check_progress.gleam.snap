@@ -1,0 +1,10 @@
+---
+source: cli/tests/integration.rs
+---
+STDOUT
+STDERR
+error: Target not supported
+
+`first_examples` of `check_progress.gleam` uses `sgleam/check.eq`, which the WebAssembly target does not have.
+
+Hint: Use `assert`, or run it with `sgleam test`.
