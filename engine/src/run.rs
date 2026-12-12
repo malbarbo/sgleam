@@ -10,7 +10,7 @@ use gleam_core::{
 
 use crate::{
     coverage,
-    engine::{Engine, MainFunction, SMAIN},
+    engine::{Engine, EntryPoint, MainFunction, SMAIN, SmainKind},
     error::SgleamError,
     gleam::{
         Built, Project, WebAssemblyBuild, copy_files_and_build, fn_type_to_string, get_function,
@@ -66,7 +66,7 @@ pub fn run_module(
     let main = entry_point(program, Target::JavaScript, &args)?;
     let engine = JsEngine::new(project.fs.clone(), options)?;
     engine.set_args(args)?;
-    engine.run_main(&program.module.name, main)?;
+    engine.run_main(&program.module.name, MainFunction::Program(main))?;
 
     Ok(())
 }
@@ -78,11 +78,11 @@ pub fn build_webassembly(paths: &[Utf8PathBuf], args: &[String]) -> Result<Vec<u
     let mut build = WebAssemblyBuild::new(paths)?;
     let program = webassembly_program(&build, paths)?;
     Ok(match entry_point(program, Target::WebAssembly, args)? {
-        MainFunction::Smain { kind } => {
+        EntryPoint::Smain(kind) => {
             let launcher = smain_launcher(program, smain_argument(kind))?;
             build.launcher_program(&launcher)?
         }
-        _ => build.program(program.module)?,
+        EntryPoint::Main => build.program(program.module)?,
     })
 }
 
@@ -171,12 +171,12 @@ fn tests_launcher(program: Program) -> Result<String, SgleamError> {
 /// The argument, as a Gleam expression, that `try_main` passes to an `smain`
 /// of `kind`. The program reads stdin and the env from WASI when it starts,
 /// as `try_main` reads them.
-fn smain_argument(kind: &str) -> &'static str {
+fn smain_argument(kind: SmainKind) -> &'static str {
     match kind {
-        SMAIN_STDIN => "string.join(wasi.stdin_lines(), \"\\n\")",
-        SMAIN_STDIN_LINES => "wasi.stdin_lines()",
-        SMAIN_ENV => "env.from_host()",
-        _ => "",
+        SmainKind::NoArgument => "",
+        SmainKind::Stdin => "string.join(wasi.stdin_lines(), \"\\n\")",
+        SmainKind::StdinLines => "wasi.stdin_lines()",
+        SmainKind::Env => "env.from_host()",
     }
 }
 
@@ -244,7 +244,7 @@ fn entry_point(
     program: Program,
     target: Target,
     args: &[String],
-) -> Result<MainFunction, SgleamError> {
+) -> Result<EntryPoint, SgleamError> {
     let Program { module, path, .. } = program;
     let main = get_main(program, target).map_err(|err| match err {
         SgleamError::Gleam(gleam_core::Error::ModuleDoesNotHaveMainFunction { module, .. }) => {
@@ -254,15 +254,15 @@ fn entry_point(
             }
         }
         SgleamError::Gleam(gleam_core::Error::MainFunctionDoesNotSupportTarget { .. }) => {
-            let main = get_function(module, MainFunction::Main.name()).expect("a main function");
+            let main = get_function(module, EntryPoint::Main.name()).expect("a main function");
             not_supported(program, main, target, "sgleam run")
         }
         err => err,
     })?;
-    if !args.is_empty() && main != (MainFunction::Smain { kind: SMAIN_ENV }) {
+    if !args.is_empty() && main != EntryPoint::Smain(SmainKind::Env) {
         return Err(SgleamError::ArgsWithoutEnv {
             path: path.into(),
-            has_smain: main != MainFunction::Main,
+            has_smain: main != EntryPoint::Main,
         });
     }
     Ok(main)
@@ -403,22 +403,12 @@ fn names<'a>(modules: &[(&Utf8Path, &'a Module)]) -> Vec<&'a str> {
         .collect()
 }
 
-/// The kind of `smain(env: Env)`, the only entry point that receives the
-/// command-line arguments.
-const SMAIN_ENV: &str = "SmainEnv";
-
-const SMAIN_STDIN: &str = "SmainStdin";
-
-const SMAIN_STDIN_LINES: &str = "SmainStdinLines";
-
 /// A signature of `smain` that a run accepts.
 pub struct SmainSignature {
     /// Returns `true` if `smain` with these argument types has this
     /// signature, `false` otherwise.
     accepts: fn(&[Arc<Type>]) -> bool,
-    /// The name the launcher knows the signature by. `try_main` hands the
-    /// arguments for it.
-    kind: &'static str,
+    kind: SmainKind,
     /// How the error for an invalid `smain` shows the signature.
     pub text: &'static str,
 }
@@ -426,17 +416,17 @@ pub struct SmainSignature {
 pub const SMAIN_SIGNATURES: &[SmainSignature] = &[
     SmainSignature {
         accepts: |args| args.is_empty(),
-        kind: "Smain",
+        kind: SmainKind::NoArgument,
         text: "fn() -> a",
     },
     SmainSignature {
         accepts: |args| matches!(args, [arg] if arg.same_as(&type_::string())),
-        kind: SMAIN_STDIN,
+        kind: SmainKind::Stdin,
         text: "fn(String) -> a",
     },
     SmainSignature {
         accepts: |args| matches!(args, [arg] if arg.same_as(&type_::list(type_::string()))),
-        kind: SMAIN_STDIN_LINES,
+        kind: SmainKind::StdinLines,
         text: "fn(List(String)) -> a",
     },
     SmainSignature {
@@ -444,18 +434,18 @@ pub const SMAIN_SIGNATURES: &[SmainSignature] = &[
             matches!(args, [arg] if arg.named_type_name()
                 .is_some_and(|(module, name)| module == "sgleam/env" && name == "Env"))
         },
-        kind: SMAIN_ENV,
+        kind: SmainKind::Env,
         text: "fn(Env) -> a",
     },
 ];
 
-fn get_main(program: Program, target: Target) -> Result<MainFunction, SgleamError> {
+fn get_main(program: Program, target: Target) -> Result<EntryPoint, SgleamError> {
     let smain = match get_smain(program, target) {
         r @ Ok(_) | r @ Err(SgleamError::InvalidSMain { .. }) => return r,
         smain => smain,
     };
     match program.module.ast.type_info.get_main_function(target) {
-        Ok(_) => Ok(MainFunction::Main),
+        Ok(_) => Ok(EntryPoint::Main),
         // Without a `main` to run, the error says what is wrong with the
         // `smain`, when there is one.
         Err(
@@ -472,7 +462,7 @@ fn get_main(program: Program, target: Target) -> Result<MainFunction, SgleamErro
     }
 }
 
-fn get_smain(program: Program, target: Target) -> Result<MainFunction, SgleamError> {
+fn get_smain(program: Program, target: Target) -> Result<EntryPoint, SgleamError> {
     let module = program.module;
     let smain = get_function(module, SMAIN).ok_or_else(|| {
         gleam_core::Error::ModuleDoesNotHaveMainFunction {
@@ -500,9 +490,7 @@ fn get_smain(program: Program, target: Target) -> Result<MainFunction, SgleamErr
         .iter()
         .find(|signature| (signature.accepts)(&types))
     {
-        Some(signature) => Ok(MainFunction::Smain {
-            kind: signature.kind,
-        }),
+        Some(signature) => Ok(EntryPoint::Smain(signature.kind)),
         None => Err(SgleamError::InvalidSMain {
             module: module.name.clone(),
             signature: fn_type_to_string(module, &types[..], smain.return_type.clone()).into(),

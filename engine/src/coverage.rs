@@ -19,7 +19,7 @@ use termcolor::{Buffer, Color, ColorSpec, WriteColor};
 use unicode_width::UnicodeWidthChar;
 
 use crate::{
-    engine::{MainFunction, SMAIN},
+    engine::{EntryPoint, SMAIN},
     error::SgleamError,
     gleam::{self, Project},
     scope::mentioned,
@@ -264,7 +264,7 @@ fn under(text: &str, mark: char) -> String {
 /// Returns `true` if an example never calls the function `name`, `false`
 /// otherwise. Such a function would always show as not run.
 fn no_example_calls(name: &str) -> bool {
-    name == MainFunction::Main.name() || name == SMAIN || name.ends_with("_examples")
+    name == EntryPoint::Main.name() || name == SMAIN || name.ends_with("_examples")
 }
 
 /// Rewrites `src` so that each region calls `hit`, `hit_true` or

@@ -677,7 +677,7 @@ impl<E: Engine> Repl<E> {
         let start = std::time::Instant::now();
         let result = self.engine.run_main(
             &module.name,
-            MainFunction::ReplMain {
+            MainFunction::Repl {
                 name: self.repl_main.clone(),
                 files: std::mem::take(&mut self.pending_files),
             },

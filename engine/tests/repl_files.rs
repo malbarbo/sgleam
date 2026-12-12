@@ -23,7 +23,7 @@ struct Recorder {
 
 impl Engine for Recorder {
     fn run_main(&self, _module: &str, main: MainFunction) -> Result<(), SgleamError> {
-        if let MainFunction::ReplMain { files, .. } = main {
+        if let MainFunction::Repl { files, .. } = main {
             self.handed.borrow_mut().extend(files);
         }
         Ok(())

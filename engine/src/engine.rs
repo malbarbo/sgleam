@@ -33,43 +33,71 @@ pub const SMAIN: &str = "smain";
 /// generated module names it, and the launcher imports from it.
 pub const SGLEAM_FFI: &str = "./sgleam/sgleam_ffi.mjs";
 
+/// What an `smain` receives.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SmainKind {
+    NoArgument,
+    /// The whole stdin.
+    Stdin,
+    StdinLines,
+    /// The env, which has the command-line arguments.
+    Env,
+}
+
+/// The function that a run of a file calls.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EntryPoint {
+    Main,
+    Smain(SmainKind),
+}
+
+impl EntryPoint {
+    pub fn name(self) -> &'static str {
+        match self {
+            EntryPoint::Main => "main",
+            EntryPoint::Smain(_) => SMAIN,
+        }
+    }
+}
+
+/// The function that an engine calls.
 #[derive(Debug, Clone, PartialEq)]
 pub enum MainFunction {
-    Main,
+    Program(EntryPoint),
     /// The repl's entry point, and the new files it wrote.
-    ReplMain {
+    Repl {
         name: String,
         files: Vec<ReplFile>,
-    },
-    /// An `smain`. `kind` names its row of `SMAIN_SIGNATURES`.
-    Smain {
-        kind: &'static str,
     },
 }
 
 impl MainFunction {
     pub fn name(&self) -> &str {
         match self {
-            MainFunction::Main => "main",
-            MainFunction::ReplMain { name, .. } => name,
-            MainFunction::Smain { .. } => SMAIN,
+            MainFunction::Program(entry_point) => entry_point.name(),
+            MainFunction::Repl { name, .. } => name,
         }
     }
 
-    /// The name the launcher knows this entry point by. It says what the
-    /// program is handed, and the launcher hands it.
+    /// The name that `try_main` knows this entry point by. It says what the
+    /// program is handed, and `try_main` hands it.
     pub fn kind(&self) -> &'static str {
         match self {
-            MainFunction::Main => "Main",
-            MainFunction::ReplMain { .. } => "ReplMain",
-            MainFunction::Smain { kind } => kind,
+            MainFunction::Program(EntryPoint::Main) => "Main",
+            MainFunction::Program(EntryPoint::Smain(kind)) => match kind {
+                SmainKind::NoArgument => "Smain",
+                SmainKind::Stdin => "SmainStdin",
+                SmainKind::StdinLines => "SmainStdinLines",
+                SmainKind::Env => "SmainEnv",
+            },
+            MainFunction::Repl { .. } => "ReplMain",
         }
     }
 
     /// Returns `true` if the run prints what the entry point gives back. Only
     /// an `smain` is written to be read that way; the repl prints its own.
     pub fn show_output(&self) -> bool {
-        !matches!(self, MainFunction::Main | MainFunction::ReplMain { .. })
+        matches!(self, MainFunction::Program(EntryPoint::Smain(_)))
     }
 }
 

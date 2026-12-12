@@ -148,7 +148,7 @@ fn run_main(
     // every run, and not one file as the compiler makes it, so an input that
     // reaches into a module that ran nothing still finds the lines.
     let repl_files = match &main {
-        MainFunction::ReplMain { files, .. } => files
+        MainFunction::Repl { files, .. } => files
             .iter()
             .map(|file| {
                 let lines = file
@@ -161,7 +161,7 @@ fn run_main(
             })
             .collect::<Vec<_>>()
             .join(", "),
-        _ => String::new(),
+        MainFunction::Program(_) => String::new(),
     };
     let code = formatdoc! {r#"
         import {{ try_main }} from "{SGLEAM_FFI}";
