@@ -1479,7 +1479,7 @@ checksum = "877a4ace8713b0bcf2a4e7eec82529c029f1d0619886d18145fea96c3ffe5c0f"
 [[package]]
 name = "erlang-generation"
 version = "1.0.0"
-source = "git+https://github.com/malbarbo/gleam.git?branch=sgleam-wasm#eccea31c0f0a2ee49f08112086064941e079f2f2"
+source = "git+https://github.com/malbarbo/gleam.git?branch=sgleam-wasm#b8af5d10eae158299a697452a3d707c1b2fb2434"
 dependencies = [
  "ecow",
  "erlang-term-format",
@@ -1493,7 +1493,7 @@ dependencies = [
 [[package]]
 name = "erlang-term-format"
 version = "1.0.0"
-source = "git+https://github.com/malbarbo/gleam.git?branch=sgleam-wasm#eccea31c0f0a2ee49f08112086064941e079f2f2"
+source = "git+https://github.com/malbarbo/gleam.git?branch=sgleam-wasm#b8af5d10eae158299a697452a3d707c1b2fb2434"
 dependencies = [
  "num-bigint 0.5.1",
  "num-traits",
@@ -1916,7 +1916,7 @@ checksum = "fc148d4ddd3930c52f9e5ae79b89805c6f07e9ff417e7b083e0348cea60a5aba"
 [[package]]
 name = "gleam-core"
 version = "1.19.1"
-source = "git+https://github.com/malbarbo/gleam.git?branch=sgleam-wasm#eccea31c0f0a2ee49f08112086064941e079f2f2"
+source = "git+https://github.com/malbarbo/gleam.git?branch=sgleam-wasm#b8af5d10eae158299a697452a3d707c1b2fb2434"
 dependencies = [
  "age",
  "askama",
@@ -1976,7 +1976,7 @@ dependencies = [
 [[package]]
 name = "gleam-format"
 version = "1.19.1"
-source = "git+https://github.com/malbarbo/gleam.git?branch=sgleam-wasm#eccea31c0f0a2ee49f08112086064941e079f2f2"
+source = "git+https://github.com/malbarbo/gleam.git?branch=sgleam-wasm#b8af5d10eae158299a697452a3d707c1b2fb2434"
 dependencies = [
  "camino",
  "ecow",
@@ -2061,7 +2061,7 @@ checksum = "e17592d60ebacc7d5e169f4663c5f84f9161cc90328abcfe8456f41e4dfcb284"
 [[package]]
 name = "hexpm"
 version = "1.19.1"
-source = "git+https://github.com/malbarbo/gleam.git?branch=sgleam-wasm#eccea31c0f0a2ee49f08112086064941e079f2f2"
+source = "git+https://github.com/malbarbo/gleam.git?branch=sgleam-wasm#b8af5d10eae158299a697452a3d707c1b2fb2434"
 dependencies = [
  "base16",
  "bytes",
@@ -3550,7 +3550,7 @@ dependencies = [
 [[package]]
 name = "pretty-arena"
 version = "1.0.0"
-source = "git+https://github.com/malbarbo/gleam.git?branch=sgleam-wasm#eccea31c0f0a2ee49f08112086064941e079f2f2"
+source = "git+https://github.com/malbarbo/gleam.git?branch=sgleam-wasm#b8af5d10eae158299a697452a3d707c1b2fb2434"
 dependencies = [
  "ecow",
  "imbl",
@@ -4622,7 +4622,7 @@ dependencies = [
 [[package]]
 name = "src-span"
 version = "1.0.0"
-source = "git+https://github.com/malbarbo/gleam.git?branch=sgleam-wasm#eccea31c0f0a2ee49f08112086064941e079f2f2"
+source = "git+https://github.com/malbarbo/gleam.git?branch=sgleam-wasm#b8af5d10eae158299a697452a3d707c1b2fb2434"
 dependencies = [
  "gen-lsp-types",
  "serde",

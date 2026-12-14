@@ -51,7 +51,7 @@ pub fn main() {
     create_tar(
         &outdir,
         "gleam-stdlib.tar",
-        "665358d4e2310ecf14866811aee7f648c4d08300",
+        "d1bd221eefe5899427ea30ba4e978d2dce84f32f",
     );
 }
 

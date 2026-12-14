@@ -15,7 +15,7 @@ use gleam_core::{
     },
     diagnostic::Diagnostic,
     error::{DefinedModuleOrigin, FileIoAction, FileIoCause, FileKind},
-    io::{FileSystemReader, FileSystemWriter, memory::InMemoryFileSystem},
+    io::{FileSystemReader, FileSystemWriter, Stdio, memory::InMemoryFileSystem},
     parse::{Parsed, parse_module},
     paths::ARTEFACT_DIRECTORY_NAME,
     requirement::Requirement,
@@ -638,14 +638,16 @@ impl WebAssemblyBuild {
     /// The program that runs the `main` of `module`.
     pub fn program(&self, module: &Module) -> Result<Vec<u8>, Error> {
         let out = Project::out();
-        WebAssembly::new(out, webassembly_config()).programs(
-            &self.project.fs,
+        let fs = &self.project.fs;
+        // The executor runs `wasm-opt`, which the configuration does not ask
+        // for, so the one of the file system in memory, which runs nothing,
+        // is enough.
+        WebAssembly::new(out, webassembly_config(), fs, Stdio::Null).programs(
+            fs,
             std::slice::from_ref(module),
             &self.built.modules,
         )?;
-        self.project
-            .fs
-            .read_bytes(&out.join(format!("{}.wasm", module.name)))
+        fs.read_bytes(&out.join(format!("{}.wasm", module.name)))
     }
 
     /// The program that runs the `main` of a launcher with `source`, which
