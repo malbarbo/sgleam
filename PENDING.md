@@ -22,12 +22,6 @@ What is open, one line each, with where its detail lives.
 
 ## Bugs
 
-- **A false warning on wasm**: `sgleam wasm` and `sgleam wasm-test` say
-  "Unused value" for a call such as `check.eq(1, 1)`, and the JavaScript target
-  does not. The snapshot of `wasm-test` on `check_eq.gleam` shows it. The
-  function is an external of JavaScript only, which the analysis for
-  WebAssembly seems to take for pure. It is for the review of the fork of the
-  compiler.
 - **A list of numbers shows as a charlist on JavaScript**: `[70, 85, 90]`
   prints `charlist.from_string("FUZ")` in the REPL, `smain` and
   `string.inspect`. `sgleam wasm` prints the list.
