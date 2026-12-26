@@ -3320,6 +3320,18 @@ fn test_output_agrees_between_backends() {
     }
 }
 
+/// A REPL whose file does not compile exits with 1, where an input that
+/// fails leaves the exit code at 0.
+#[cfg(feature = "wasm-backend")]
+#[test]
+fn repl_of_a_file_that_does_not_compile_agrees_between_backends() {
+    let (_, err) = run_sgleam_cmd(
+        &["repl", "-q", "tests/inputs/import_unknown.gleam"],
+        Some("1"),
+    );
+    assert!(err.contains("error: Unknown module"), "got: {err}");
+}
+
 #[cfg(feature = "wasm-backend")]
 #[test]
 fn check_output_agrees_between_backends() {
@@ -3892,13 +3904,10 @@ fn run_sgleam_cmd(args: &[&str], input: Option<&str>) -> (String, String) {
             normalize(&wasm.stderr),
             "stderr: native vs wasm differ for args {args:?}"
         );
-        // The wrapper ends the repl with 1 after an entry that failed.
-        if args.first() != Some(&"repl") {
-            assert_eq!(
-                native.code, wasm.code,
-                "exit code: native vs wasm differ for args {args:?}"
-            );
-        }
+        assert_eq!(
+            native.code, wasm.code,
+            "exit code: native vs wasm differ for args {args:?}"
+        );
     }
     (native.stdout, native.stderr)
 }

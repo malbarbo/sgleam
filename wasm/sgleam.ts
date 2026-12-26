@@ -12,8 +12,6 @@ import {
 } from "./tests/abi.ts";
 import { makeWasi } from "./tests/wasi.ts";
 
-const REPL_OK = 0;
-const REPL_ERROR = 1;
 const REPL_QUIT = 2;
 
 const encoder = new TextEncoder();
@@ -176,24 +174,22 @@ function writeWelcome(exports: WasmExports) {
   writeOut(1, `Welcome to ${ver}.\nType ctrl-d or ":quit" to exit.\n`);
 }
 
+// Runs each input until one quits. An input that fails is the user's to read,
+// and the session goes on, so it does not change the exit code, as in the
+// native REPL.
 function runReplStatements(
   ctx: WasmCtx,
   repl: number,
   input: string,
-): number {
+) {
   const statements = splitStatements(ctx, repl, input);
-  let lastStatus = REPL_OK;
   for (const stmt of statements) {
     ctx.setStdinCursor(stmt.endOffset);
     const [ptr, len] = encodeString(ctx.exports, stmt.text);
     const status = ctx.exports.repl_run(repl, ptr, len);
     ctx.exports.string_deallocate(ptr, len);
-    if (status === REPL_QUIT) {
-      return REPL_QUIT;
-    }
-    if (status === REPL_ERROR) lastStatus = REPL_ERROR;
+    if (status === REPL_QUIT) return;
   }
-  return lastStatus;
 }
 
 async function loadSource(file: string | null): Promise<string> {
@@ -221,9 +217,9 @@ async function runRepl(opts: {
   const repl = newRepl(exports, source, opts.number);
   if (repl === 0) return 1;
 
-  const status = runReplStatements(ctx, repl, stdin);
+  runReplStatements(ctx, repl, stdin);
   exports.repl_destroy(repl);
-  return status === REPL_ERROR ? 1 : 0;
+  return 0;
 }
 
 async function runFile(opts: {
