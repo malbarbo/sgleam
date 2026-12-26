@@ -51,6 +51,10 @@ What is open, one line each, with where its detail lives.
   `(ref) -> ()` without checking its type, and `check_program` in
   `engine/src/webassembly/wamr.rs` can not see the type of the funcref that
   the program passes at run time.
+- **`wasm/sgleam.ts test` exits 0** when an example fails, where the native
+  binary exits 1, and `run_wasm` in `cli/tests/cli.rs` does not compare the
+  exit codes of the two backends. A `test` export that gives the code is a
+  change to the ABI, so it waits for a decision.
 
 ## Waiting for a decision
 
@@ -98,3 +102,8 @@ What is open, one line each, with where its detail lives.
 - The default features of the dependencies of `engine/Cargo.toml`, such as
   those of `thiserror`, `flate2`, `imbl` and `tar`: turn off the ones sgleam
   does not use.
+- `wasm_interrupt_stops_the_message_of_a_failure` in `cli/tests/cli.rs`
+  sleeps 1 s and passes too when the Ctrl-C comes before the program blocks
+  on the message of the failure, so it may not test what its name says.
+- `interrupt_wasm` in `cli/tests/cli.rs` reads the first line with no
+  deadline, so a program that never prints it hangs the test.
