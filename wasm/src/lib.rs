@@ -106,10 +106,12 @@ pub struct Session {
     coverage: Option<String>,
 }
 
-fn default_repl() -> Result<Repl<QuickJsEngine>, error::SgleamError> {
-    let project = Project::default();
+fn new_repl(
+    project: Project,
+    module: Option<&Module>,
+) -> Result<Repl<QuickJsEngine>, error::SgleamError> {
     let engine = QuickJsEngine::new(project.fs.clone(), HostOptions)?;
-    Ok(Repl::new(project, None, engine))
+    Ok(Repl::new(project, module, engine))
 }
 
 fn leak_session(
@@ -141,7 +143,7 @@ pub unsafe extern "C" fn repl_new(
     let coverage = configure(config_ptr, config_len);
 
     if source.trim().is_empty() {
-        return leak_session(default_repl(), None);
+        return leak_session(new_repl(Project::default(), None), None);
     }
 
     let mut project = Project::default();
@@ -169,9 +171,7 @@ pub unsafe extern "C" fn repl_new(
         }
         _ => None,
     };
-    let repl = QuickJsEngine::new(project.fs.clone(), HostOptions)
-        .map(|engine| Repl::new(project, module, engine));
-    leak_session(repl, not_run)
+    leak_session(new_repl(project, module), not_run)
 }
 
 /// Runs the examples of `module` with the coverage marks, and returns the
