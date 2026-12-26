@@ -1109,21 +1109,30 @@ pub fn star_polygonf(
     side_count < 3 || step_count < 1 || gcd(side_count, step_count) != 1,
     empty,
   )
+  polygon_vertices(side_length, side_count, step_count)
+  |> points_to_path(style)
+  |> fix_position
+}
+
+/// The vertices of the regular polygon of `side_count` sides of
+/// `side_length` around the origin, visited `step_count` vertices apart.
+fn polygon_vertices(
+  side_length: Float,
+  side_count: Int,
+  step_count: Int,
+) -> List(Pointf) {
   let side_countf = int.to_float(side_count)
   let radius = positive(side_length) /. { 2.0 *. sin_deg(180.0 /. side_countf) }
   let alpha = case int.is_even(side_count) {
     True -> 90.0 +. 180.0 /. side_countf
     False -> -90.0
   }
-
   int.range(0, side_count, [], fn(acc, i) {
     let theta =
       alpha +. 360.0 *. int.to_float(i * step_count % side_count) /. side_countf
     [Pointf(radius *. cos_deg(theta), radius *. sin_deg(theta)), ..acc]
   })
   |> list.reverse
-  |> points_to_path(style)
-  |> fix_position
 }
 
 pub fn star_polygon(
@@ -1204,24 +1213,13 @@ pub fn pulled_regular_polygonf(
   style: Style,
 ) -> Image {
   use <- bool.guard(side_count < 3, empty)
-  let side_countf = int.to_float(side_count)
-  let radius = positive(side_length) /. { 2.0 *. sin_deg(180.0 /. side_countf) }
-  let alpha = case int.is_even(side_count) {
-    True -> 90.0 +. 180.0 /. side_countf
-    False -> -90.0
-  }
-  let vertices =
-    int.range(0, side_count, [], fn(acc, i) {
-      let theta = alpha +. 360.0 *. int.to_float(i) /. side_countf
-      [Pointf(radius *. cos_deg(theta), radius *. sin_deg(theta)), ..acc]
-    })
-    |> list.reverse
-  case vertices {
-    [first, ..] -> {
+  case polygon_vertices(side_length, side_count, 1) {
+    [first, ..] as vertices -> {
       let edges = pulled_edges(vertices, first, pull, angle)
       path(style, [MoveTo(first), ..edges], True) |> fix_position
     }
-    _ -> empty
+    // The guard leaves at least 3 vertices.
+    [] -> empty
   }
 }
 
