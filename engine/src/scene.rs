@@ -512,9 +512,9 @@ enum Command {
     Quad((f64, f64), (f64, f64)),
     Cubic((f64, f64), (f64, f64), (f64, f64)),
     Arc {
-        rx: f32,
-        ry: f32,
-        rotation: f32,
+        rx: f64,
+        ry: f64,
+        rotation: f64,
         large_arc: bool,
         sweep: bool,
         end: (f64, f64),
@@ -594,7 +594,7 @@ impl Shape {
                     } else {
                         Sweep::Counterclockwise
                     };
-                    builder.arc_to(rx, ry, rotation, size, sweep, x, y)
+                    builder.arc_to(rx as f32, ry as f32, rotation as f32, size, sweep, x, y)
                 }
             };
         }
@@ -647,9 +647,9 @@ fn command(cmd: &Object) -> Result<Command> {
         "QuadTo" => Command::Quad(at("control")?, at("end")?),
         "CubicTo" => Command::Cubic(at("c1")?, at("c2")?, at("end")?),
         "ArcTo" => Command::Arc {
-            rx: float(cmd, "rx")? as f32,
-            ry: float(cmd, "ry")? as f32,
-            rotation: float(cmd, "rotation")? as f32,
+            rx: float(cmd, "rx")?,
+            ry: float(cmd, "ry")?,
+            rotation: float(cmd, "rotation")?,
             large_arc: cmd.get("large_arc")?,
             sweep: cmd.get("sweep")?,
             end: at("end")?,
@@ -664,33 +664,38 @@ fn command(cmd: &Object) -> Result<Command> {
 pub fn path_box<'js>(commands: Object<'js>) -> Result<List<(f64, f64, f64, f64)>> {
     let mut path = BezPath::new();
     for cmd in list::<Object>(commands)? {
-        let at = |name: &str| -> Result<Point> {
-            let p: Object = cmd.get(name)?;
-            Ok(Point::new(p.get("x")?, p.get("y")?))
-        };
-        let kind = class(&cmd)?;
-        let end = at(match kind.as_str() {
-            "MoveTo" | "LineTo" => "0",
-            _ => "end",
-        })?;
+        let cmd = command(&cmd)?;
+        let (Command::Move(end)
+        | Command::Line(end)
+        | Command::Quad(_, end)
+        | Command::Cubic(_, _, end)
+        | Command::Arc { end, .. }) = cmd;
+        let end = Point::from(end);
         // The first command, a move, starts the path.
         let Some(from) = path.elements().last().and_then(|el| el.end_point()) else {
             path.move_to(end);
             continue;
         };
-        match kind.as_str() {
-            "MoveTo" => path.move_to(end),
-            "LineTo" => path.line_to(end),
-            "QuadTo" => path.quad_to(at("control")?, end),
-            "CubicTo" => path.curve_to(at("c1")?, at("c2")?, end),
-            "ArcTo" => {
+        match cmd {
+            Command::Move(_) => path.move_to(end),
+            Command::Line(_) => path.line_to(end),
+            Command::Quad(control, _) => path.quad_to(Point::from(control), end),
+            Command::Cubic(c1, c2, _) => path.curve_to(Point::from(c1), Point::from(c2), end),
+            Command::Arc {
+                rx,
+                ry,
+                rotation,
+                large_arc,
+                sweep,
+                ..
+            } => {
                 let arc = SvgArc {
                     from,
                     to: end,
-                    radii: Vec2::new(cmd.get("rx")?, cmd.get("ry")?),
-                    x_rotation: cmd.get::<_, f64>("rotation")?.to_radians(),
-                    large_arc: cmd.get("large_arc")?,
-                    sweep: cmd.get("sweep")?,
+                    radii: Vec2::new(rx, ry),
+                    x_rotation: rotation.to_radians(),
+                    large_arc,
+                    sweep,
                 };
                 match kurbo::Arc::from_svg_arc(&arc) {
                     Some(arc) => {
@@ -699,9 +704,6 @@ pub fn path_box<'js>(commands: Object<'js>) -> Result<List<(f64, f64, f64, f64)>
                     }
                     None => path.line_to(end),
                 }
-            }
-            other => {
-                return Err(type_error(cmd.ctx(), &format!("cannot measure a {other}")));
             }
         }
     }
