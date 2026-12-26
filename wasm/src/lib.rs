@@ -81,7 +81,12 @@ fn new_string(ptr: *mut u8, len: usize) -> String {
 fn to_cstr(s: String) -> *mut std::ffi::c_char {
     match CString::new(s) {
         Ok(cstr) => cstr.into_raw(),
-        Err(_) => std::ptr::null_mut(),
+        Err(_) => {
+            show_error(&error::SgleamError::Other(
+                "the text holds a NUL byte, which the page cannot read".into(),
+            ));
+            std::ptr::null_mut()
+        }
     }
 }
 

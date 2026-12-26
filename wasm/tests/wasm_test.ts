@@ -692,6 +692,16 @@ Deno.test("format code", async () => {
   );
 });
 
+Deno.test("format says why it gives null for a code with a NUL", async () => {
+  const ctx = await loadWasm();
+  const [ptr, len] = encodeString(ctx.exports, 'pub const a = "x\0"\n');
+  const resultPtr = ctx.exports.format(ptr, len);
+  ctx.exports.string_deallocate(ptr, len);
+  assertEquals(resultPtr, 0);
+  const stderr = ctx.stderr.join("");
+  assertEquals(stderr.includes("NUL"), true, stderr);
+});
+
 Deno.test("sleep works with BigInt", async () => {
   const ctx = await newRepl();
   const r = run(ctx, "import sgleam/internal/system\nsystem.sleep(10)");
