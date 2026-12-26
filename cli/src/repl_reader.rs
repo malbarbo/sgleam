@@ -479,6 +479,15 @@ fn open_line(after: &str, indent: usize) -> Cmd {
 
 /// Tab indents when only whitespace comes before the caret, and completes
 /// otherwise.
+/// The text of the caret's line before the caret, and whether that line is a
+/// continuation line, one after the first of the input.
+fn before_caret<'a>(ctx: &'a EventContext) -> (&'a str, bool) {
+    let line = ctx.line();
+    let pos = ctx.pos();
+    let line_start = line[..pos].rfind('\n').map_or(0, |i| i + 1);
+    (&line[line_start..pos], line_start > 0)
+}
+
 struct TabHandler;
 
 impl ConditionalEventHandler for TabHandler {
@@ -489,11 +498,8 @@ impl ConditionalEventHandler for TabHandler {
         _positive: bool,
         ctx: &EventContext,
     ) -> Option<Cmd> {
-        let line = ctx.line();
-        let pos = ctx.pos();
-        let before = &line[..pos];
-        let line_start = before.rfind('\n').map_or(0, |i| i + 1);
-        if before[line_start..].chars().all(|c| c.is_whitespace()) {
+        let (before, _) = before_caret(ctx);
+        if before.chars().all(char::is_whitespace) {
             Some(Cmd::Insert(1, "  ".into()))
         } else {
             Some(Cmd::Complete)
@@ -513,12 +519,9 @@ impl ConditionalEventHandler for SmartBackspace {
         _positive: bool,
         ctx: &EventContext,
     ) -> Option<Cmd> {
-        let line = ctx.line();
-        let pos = ctx.pos();
-        let line_start = line[..pos].rfind('\n').map_or(0, |i| i + 1);
-        let current_line = &line[line_start..pos];
-        if line_start > 0 && current_line.len() > 1 && current_line.bytes().all(|b| b == b' ') {
-            let spaces = current_line.len();
+        let (before, continuation) = before_caret(ctx);
+        if continuation && before.len() > 1 && before.bytes().all(|b| b == b' ') {
+            let spaces = before.len();
             let remove = if spaces.is_multiple_of(2) { 2 } else { 1 };
             Some(Cmd::Kill(Movement::BackwardChar(remove)))
         } else {
@@ -540,11 +543,8 @@ impl ConditionalEventHandler for AutoDedent {
         _positive: bool,
         ctx: &EventContext,
     ) -> Option<Cmd> {
-        let line = ctx.line();
-        let pos = ctx.pos();
-        let line_start = line[..pos].rfind('\n').map_or(0, |i| i + 1);
-        let current_line = &line[line_start..pos];
-        if line_start > 0 && current_line.len() >= 2 && current_line.bytes().all(|b| b == b' ') {
+        let (before, continuation) = before_caret(ctx);
+        if continuation && before.len() >= 2 && before.bytes().all(|b| b == b' ') {
             Some(Cmd::Replace(Movement::BackwardChar(2), Some(self.0.into())))
         } else {
             None
