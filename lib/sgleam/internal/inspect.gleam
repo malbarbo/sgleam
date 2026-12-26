@@ -119,10 +119,10 @@ fn to_style(value: Dynamic) -> style.Style {
   style.new(
     to_option(f1.value, to_color),
     to_option(f2.value, to_float),
-    to_option(f3.value, to_string),
+    to_option(f3.value, to_fill_rule),
     to_option(f4.value, to_color),
-    to_option(f5.value, to_string),
-    to_option(f6.value, to_string),
+    to_option(f5.value, to_line_cap),
+    to_option(f6.value, to_line_join),
     to_option(f7.value, to_float),
     to_option(f8.value, to_float),
     to_option(f9.value, fn(value) { list.map(items(value), to_float) }),
@@ -147,7 +147,34 @@ fn to_float(value: Dynamic) -> Float {
   x
 }
 
-fn to_string(value: Dynamic) -> String {
-  let assert reflect.String(text) = reflect.view(value)
-  text
+fn to_fill_rule(value: Dynamic) -> style.FillRule {
+  case constructor(value) {
+    "NonZero" -> style.NonZero
+    "EvenOdd" -> style.EvenOdd
+    other -> panic as { "not a FillRule: " <> other }
+  }
+}
+
+fn to_line_cap(value: Dynamic) -> style.LineCap {
+  case constructor(value) {
+    "CapButt" -> style.CapButt
+    "CapRound" -> style.CapRound
+    "CapSquare" -> style.CapSquare
+    other -> panic as { "not a LineCap: " <> other }
+  }
+}
+
+fn to_line_join(value: Dynamic) -> style.LineJoin {
+  case constructor(value) {
+    "JoinBevel" -> style.JoinBevel
+    "JoinMiter" -> style.JoinMiter
+    "JoinRound" -> style.JoinRound
+    other -> panic as { "not a LineJoin: " <> other }
+  }
+}
+
+/// The name of the constructor of `value`, a record with no fields.
+fn constructor(value: Dynamic) -> String {
+  let assert reflect.Record(constructor:, fields: [], ..) = reflect.view(value)
+  constructor
 }

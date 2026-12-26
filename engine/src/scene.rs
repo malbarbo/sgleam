@@ -810,6 +810,12 @@ struct Style {
 impl Style {
     /// Reads `style`, a `Style` of `sgleam/style`.
     fn read(style: &Object) -> Result<Self> {
+        let bad = |field: &str, other: &str| {
+            type_error(
+                style.ctx(),
+                &format!("the {field} of a style cannot be a {other}"),
+            )
+        };
         let color_at = |name| -> Result<Option<Color>> {
             some::<Object>(style, name)?.map(|c| color(&c)).transpose()
         };
@@ -823,24 +829,36 @@ impl Style {
         Ok(Style {
             fill: color_at("fill")?,
             fill_opacity: some::<f64>(style, "fill_opacity")?.map_or(1.0, |v| v as f32),
-            fill_rule: match some::<String>(style, "fill_rule")?.as_deref() {
-                Some("evenodd") => FillRule::EvenOdd,
-                _ => FillRule::NonZero,
+            fill_rule: match some::<Object>(style, "fill_rule")? {
+                None => FillRule::NonZero,
+                Some(rule) => match class(&rule)?.as_str() {
+                    "NonZero" => FillRule::NonZero,
+                    "EvenOdd" => FillRule::EvenOdd,
+                    other => return Err(bad("fill_rule", other)),
+                },
             },
             stroke: color_at("stroke")?,
             stroke_width: some::<f64>(style, "stroke_width")?.map(|v| v as f32),
             stroke_opacity: some::<f64>(style, "stroke_opacity")?.map_or(1.0, |v| v as f32),
             dash,
-            line_cap: some::<String>(style, "stroke_linecap")?.map(|cap| match cap.as_str() {
-                "round" => LineCap::Round,
-                "square" => LineCap::Square,
-                _ => LineCap::Butt,
-            }),
-            line_join: some::<String>(style, "stroke_linejoin")?.map(|join| match join.as_str() {
-                "round" => LineJoin::Round,
-                "bevel" => LineJoin::Bevel,
-                _ => LineJoin::default(),
-            }),
+            line_cap: match some::<Object>(style, "stroke_linecap")? {
+                None => None,
+                Some(cap) => Some(match class(&cap)?.as_str() {
+                    "CapButt" => LineCap::Butt,
+                    "CapRound" => LineCap::Round,
+                    "CapSquare" => LineCap::Square,
+                    other => return Err(bad("stroke_linecap", other)),
+                }),
+            },
+            line_join: match some::<Object>(style, "stroke_linejoin")? {
+                None => None,
+                Some(join) => Some(match class(&join)?.as_str() {
+                    "JoinBevel" => LineJoin::Bevel,
+                    "JoinMiter" => LineJoin::default(),
+                    "JoinRound" => LineJoin::Round,
+                    other => return Err(bad("stroke_linejoin", other)),
+                }),
+            },
         })
     }
 

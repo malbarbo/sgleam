@@ -10,14 +10,39 @@ pub opaque type Style {
   Style(
     fill: Option(Color),
     fill_opacity: Option(Float),
-    fill_rule: Option(String),
+    fill_rule: Option(FillRule),
     stroke: Option(Color),
-    stroke_linecap: Option(String),
-    stroke_linejoin: Option(String),
+    stroke_linecap: Option(LineCap),
+    stroke_linejoin: Option(LineJoin),
     stroke_width: Option(Float),
     stroke_opacity: Option(Float),
     stroke_dash_array: Option(List(Float)),
   )
+}
+
+/// How a fill decides which points are inside a path that crosses itself.
+@internal
+pub type FillRule {
+  NonZero
+  EvenOdd
+}
+
+/// The shape of the ends of an outline. The prefixes keep the names of the
+/// constructors apart from those of `LineJoin`, as a module has one
+/// constructor of each name.
+@internal
+pub type LineCap {
+  CapButt
+  CapRound
+  CapSquare
+}
+
+/// The shape of the corners of an outline.
+@internal
+pub type LineJoin {
+  JoinBevel
+  JoinMiter
+  JoinRound
 }
 
 /// The attributes of every style in `styles`. Of two styles that set the
@@ -60,10 +85,10 @@ pub const none =
 pub fn new(
   fill: Option(Color),
   fill_opacity: Option(Float),
-  fill_rule: Option(String),
+  fill_rule: Option(FillRule),
   stroke: Option(Color),
-  stroke_linecap: Option(String),
-  stroke_linejoin: Option(String),
+  stroke_linecap: Option(LineCap),
+  stroke_linejoin: Option(LineJoin),
   stroke_width: Option(Float),
   stroke_opacity: Option(Float),
   stroke_dash_array: Option(List(Float)),
@@ -90,10 +115,27 @@ pub fn to_source(style: Style) -> String {
       option.map(style.fill_opacity, fn(v) {
         "fill." <> number_call("opacity", v)
       }),
-      option.map(style.fill_rule, fn(rule) { "fill.rule_" <> rule }),
+      option.map(style.fill_rule, fn(rule) {
+        case rule {
+          NonZero -> "fill.rule_nonzero"
+          EvenOdd -> "fill.rule_evenodd"
+        }
+      }),
       option.map(style.stroke, fn(c) { "stroke." <> color.name(c) }),
-      option.map(style.stroke_linecap, fn(cap) { "stroke.linecap_" <> cap }),
-      option.map(style.stroke_linejoin, fn(join) { "stroke.linejoin_" <> join }),
+      option.map(style.stroke_linecap, fn(cap) {
+        case cap {
+          CapButt -> "stroke.linecap_butt"
+          CapRound -> "stroke.linecap_round"
+          CapSquare -> "stroke.linecap_square"
+        }
+      }),
+      option.map(style.stroke_linejoin, fn(join) {
+        case join {
+          JoinBevel -> "stroke.linejoin_bevel"
+          JoinMiter -> "stroke.linejoin_miter"
+          JoinRound -> "stroke.linejoin_round"
+        }
+      }),
       option.map(style.stroke_width, fn(v) {
         "stroke." <> number_call("width", v)
       }),
@@ -221,9 +263,9 @@ fn positive(n: Float) -> Float {
 // * Fill
 // **************************
 
-pub const fill_rule_nonzero = Style(..none, fill_rule: Some("nonzero"))
+pub const fill_rule_nonzero = Style(..none, fill_rule: Some(NonZero))
 
-pub const fill_rule_evenodd = Style(..none, fill_rule: Some("evenodd"))
+pub const fill_rule_evenodd = Style(..none, fill_rule: Some(EvenOdd))
 
 pub fn fill_rgb(red: Int, green: Int, blue: Int) -> Style {
   Style(..none, fill: Some(color.rgb(red, green, blue)))
@@ -536,17 +578,17 @@ pub const fill_yellowgreen = Style(..none, fill: Some(color.yellowgreen))
 // * Stroke
 // **************************
 
-pub const stroke_linecap_butt = Style(..none, stroke_linecap: Some("butt"))
+pub const stroke_linecap_butt = Style(..none, stroke_linecap: Some(CapButt))
 
-pub const stroke_linecap_round = Style(..none, stroke_linecap: Some("round"))
+pub const stroke_linecap_round = Style(..none, stroke_linecap: Some(CapRound))
 
-pub const stroke_linecap_square = Style(..none, stroke_linecap: Some("square"))
+pub const stroke_linecap_square = Style(..none, stroke_linecap: Some(CapSquare))
 
-pub const stroke_linejoin_bevel = Style(..none, stroke_linejoin: Some("bevel"))
+pub const stroke_linejoin_bevel = Style(..none, stroke_linejoin: Some(JoinBevel))
 
-pub const stroke_linejoin_miter = Style(..none, stroke_linejoin: Some("miter"))
+pub const stroke_linejoin_miter = Style(..none, stroke_linejoin: Some(JoinMiter))
 
-pub const stroke_linejoin_round = Style(..none, stroke_linejoin: Some("round"))
+pub const stroke_linejoin_round = Style(..none, stroke_linejoin: Some(JoinRound))
 
 pub fn stroke_rgb(red: Int, green: Int, blue: Int) -> Style {
   Style(..none, stroke: Some(color.rgb(red, green, blue)))
