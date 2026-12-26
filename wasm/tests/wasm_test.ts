@@ -593,6 +593,22 @@ Deno.test("repl_new refuses an example with arguments", async () => {
   }
 });
 
+Deno.test("repl_new shows the interrupt that stops the examples", async () => {
+  const source = `pub fn f() { f() }
+
+pub fn f_examples() {
+  f()
+}
+`;
+  for (const config of ["", "coverage=true"]) {
+    const ctx = await loadWasm({ interruptAfter: 100 });
+    const repl = withSource(ctx.exports, source, config, ctx.exports.repl_new);
+    const stderr = ctx.stderr.join("");
+    assertEquals(stderr.includes("Interrupted"), true, `${config}: ${stderr}`);
+    ctx.exports.repl_destroy(repl);
+  }
+});
+
 Deno.test("a failed check draws its images", async () => {
   const source = `import sgleam/check
 import sgleam/fill

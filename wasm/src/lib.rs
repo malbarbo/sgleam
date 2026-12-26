@@ -154,8 +154,11 @@ pub unsafe extern "C" fn repl_new(
             if coverage {
                 run_examples_with_coverage(&mut project, module)
             } else {
-                let _ =
-                    run_modules_tests(&project, &[(Utf8Path::new(USER_FILE), module)], HostOptions);
+                if let Err(err) =
+                    run_modules_tests(&project, &[(Utf8Path::new(USER_FILE), module)], HostOptions)
+                {
+                    show_error(&err);
+                }
                 None
             }
         }
@@ -170,8 +173,11 @@ pub unsafe extern "C" fn repl_new(
 /// regions that did not run, as `repl_coverage` gives them. Returns `None`
 /// if it measured nothing.
 fn run_examples_with_coverage(project: &mut Project, module: &Module) -> Option<String> {
-    let (coverage, _) =
+    let (coverage, result) =
         run_modules_coverage(project, &[(Utf8Path::new(USER_FILE), module)], HostOptions);
+    if let Err(err) = &result {
+        show_error(err);
+    }
     let files = coverage.inspect_err(show_error).ok()?;
     if files.is_empty() {
         return None;
