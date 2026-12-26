@@ -1,6 +1,7 @@
 import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
+import gleam/result
 import sgleam/env.{type Env}
 import sgleam/image.{type Image}
 import sgleam/internal/system
@@ -417,12 +418,12 @@ fn player_input(
   input: input,
   event: fn(Player, input) -> RuntimeEvent,
 ) -> RuntimeEvent {
-  case int.parse(index) {
-    Ok(index) ->
-      case find_player(players, index) {
-        Some(player) -> event(player, input)
-        None -> NoEvent
-      }
+  let found = {
+    use index <- result.try(int.parse(index))
+    list.find(players, fn(player) { player.index == index })
+  }
+  case found {
+    Ok(player) -> event(player, input)
     Error(_) -> NoEvent
   }
 }
@@ -436,13 +437,6 @@ fn pad_event(
   case pad.from_string(input) {
     Some(input) -> player_input(players, player, input, event)
     None -> NoEvent
-  }
-}
-
-fn find_player(players: List(Player), index: Int) -> Option(Player) {
-  case list.find(players, fn(player) { player.index == index }) {
-    Ok(player) -> Some(player)
-    Error(_) -> None
   }
 }
 
