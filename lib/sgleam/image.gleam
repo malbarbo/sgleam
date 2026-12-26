@@ -1892,11 +1892,7 @@ pub fn place_linef(
   y2: Float,
   style: Style,
 ) -> Image {
-  place(
-    scene,
-    path(style, [MoveTo(Pointf(x1, y1)), LineTo(Pointf(x2, y2))], False),
-    origin,
-  )
+  place(scene, line_path(x1, y1, x2, y2, style), origin)
 }
 
 pub fn place_line(
@@ -1941,16 +1937,9 @@ pub fn place_curvef(
   pull2: Float,
   style: Style,
 ) -> Image {
-  let #(c1, c2) = curve_controls(x1, y1, angle1, pull1, x2, y2, angle2, pull2)
-  place(
-    scene,
-    path(
-      style,
-      [MoveTo(Pointf(x1, y1)), CubicTo(c1, c2, Pointf(x2, y2))],
-      False,
-    ),
-    origin,
-  )
+  let curve =
+    curve_path(x1, y1, angle1, pull1, x2, y2, angle2, pull2, style, False)
+  place(scene, curve, origin)
 }
 
 pub fn place_curve(
@@ -2028,12 +2017,7 @@ pub fn add_linef(
   y2: Float,
   style: Style,
 ) -> Image {
-  combination(
-    img,
-    origin,
-    path(style, [MoveTo(Pointf(x1, y1)), LineTo(Pointf(x2, y2))], False),
-    origin,
-  )
+  combination(img, origin, line_path(x1, y1, x2, y2, style), origin)
 }
 
 pub fn add_line(
@@ -2074,17 +2058,9 @@ pub fn add_curvef(
   pull2: Float,
   style: Style,
 ) -> Image {
-  let #(c1, c2) = curve_controls(x1, y1, angle1, pull1, x2, y2, angle2, pull2)
-  combination(
-    img,
-    origin,
-    path(
-      style,
-      [MoveTo(Pointf(x1, y1)), CubicTo(c1, c2, Pointf(x2, y2))],
-      False,
-    ),
-    origin,
-  )
+  let curve =
+    curve_path(x1, y1, angle1, pull1, x2, y2, angle2, pull2, style, False)
+  combination(img, origin, curve, origin)
 }
 
 pub fn add_curve(
@@ -2125,13 +2101,9 @@ pub fn add_solid_curvef(
   pull2: Float,
   style: Style,
 ) -> Image {
-  let #(c1, c2) = curve_controls(x1, y1, angle1, pull1, x2, y2, angle2, pull2)
-  combination(
-    img,
-    origin,
-    path(style, [MoveTo(Pointf(x1, y1)), CubicTo(c1, c2, Pointf(x2, y2))], True),
-    origin,
-  )
+  let curve =
+    curve_path(x1, y1, angle1, pull1, x2, y2, angle2, pull2, style, True)
+  combination(img, origin, curve, origin)
 }
 
 pub fn add_solid_curve(
@@ -2187,6 +2159,35 @@ pub fn add_wedge(
     int.to_float(angle),
     style,
   )
+}
+
+/// The path of the line from (`x1`, `y1`) to (`x2`, `y2`).
+fn line_path(
+  x1: Float,
+  y1: Float,
+  x2: Float,
+  y2: Float,
+  style: Style,
+) -> Image {
+  path(style, [MoveTo(Pointf(x1, y1)), LineTo(Pointf(x2, y2))], False)
+}
+
+/// The path of the curve from (`x1`, `y1`) to (`x2`, `y2`) that leaves and
+/// arrives at the angles and pulls given, closed when `closed` is `True`.
+fn curve_path(
+  x1: Float,
+  y1: Float,
+  angle1: Float,
+  pull1: Float,
+  x2: Float,
+  y2: Float,
+  angle2: Float,
+  pull2: Float,
+  style: Style,
+  closed: Bool,
+) -> Image {
+  let #(c1, c2) = curve_controls(x1, y1, angle1, pull1, x2, y2, angle2, pull2)
+  path(style, [MoveTo(Pointf(x1, y1)), CubicTo(c1, c2, Pointf(x2, y2))], closed)
 }
 
 fn curve_controls(
