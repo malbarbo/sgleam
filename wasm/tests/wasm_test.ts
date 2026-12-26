@@ -1111,10 +1111,9 @@ Deno.test("panic handler intercepts Rust panics", async () => {
   }
   const stderr = ctx.stderr.join("");
   assertEquals(
-    stderr.includes("Fatal compiler bug") ||
-      stderr.includes("assertion failed"),
+    stderr.includes("This is a bug in sgleam, sorry!"),
     true,
-    `expected formatted panic message in stderr, got: ${stderr}`,
+    `expected the panic handler's message in stderr, got: ${stderr}`,
   );
   destroy(ctx);
 });
