@@ -213,6 +213,37 @@ fn has_examples(module: &Module) -> bool {
     }
 }
 
+/// Compiles `code` as `user.gleam`, as the commands of the CLI compile a
+/// file, and gives the project with its modules.
+#[cfg(feature = "wasm-backend")]
+fn compile_user(
+    code_ptr: *mut u8,
+    code_len: usize,
+    config_ptr: *mut u8,
+    config_len: usize,
+) -> Result<(Project, Vec<Module>), error::SgleamError> {
+    let source = new_string(code_ptr, code_len);
+    configure(config_ptr, config_len);
+
+    let mut project = Project::default();
+    project.write_source(USER_FILE, &source);
+    let modules = project.compile(false).map_err(error::SgleamError::Gleam)?;
+    Ok((project, modules))
+}
+
+/// The exit code of a command: 0 if `result` is `Ok`, 1 after showing the
+/// error otherwise.
+#[cfg(feature = "wasm-backend")]
+fn exit_code(result: Result<(), error::SgleamError>) -> u32 {
+    match result {
+        Ok(()) => 0,
+        Err(err) => {
+            show_error(&err);
+            1
+        }
+    }
+}
+
 /// Runs the `main` or the `smain` of `code`, as `sgleam run` does. Returns 0
 /// if the program ran to the end, 1 otherwise. Only the `wasm/sgleam.ts`
 /// wrapper calls it. The page never does.
@@ -225,16 +256,8 @@ pub unsafe extern "C" fn run(
     config_len: usize,
 ) -> u32 {
     init();
-
-    let source = new_string(code_ptr, code_len);
-    configure(config_ptr, config_len);
-
-    let mut project = Project::default();
-    project.write_source(USER_FILE, &source);
-    let result = project
-        .compile(false)
-        .map_err(error::SgleamError::Gleam)
-        .and_then(|modules| {
+    exit_code(
+        compile_user(code_ptr, code_len, config_ptr, config_len).and_then(|(project, modules)| {
             let module = get_module(&modules, USER).expect("the module of the page");
             let program = engine::program::Program {
                 modules: &modules,
@@ -242,14 +265,28 @@ pub unsafe extern "C" fn run(
                 path: USER_FILE.into(),
             };
             engine::run::run_module(&project, program, HostOptions, vec![])
-        });
-    match result {
-        Ok(()) => 0,
-        Err(err) => {
-            show_error(&err);
-            1
-        }
-    }
+        }),
+    )
+}
+
+/// Runs the examples of `code`, as `sgleam test --no-coverage` does. Returns
+/// 0 if every example passed, 1 otherwise. Only the `wasm/sgleam.ts` wrapper
+/// calls it. The page runs the examples through `repl_new`.
+#[cfg(feature = "wasm-backend")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn test(
+    code_ptr: *mut u8,
+    code_len: usize,
+    config_ptr: *mut u8,
+    config_len: usize,
+) -> u32 {
+    init();
+    exit_code(
+        compile_user(code_ptr, code_len, config_ptr, config_len).and_then(|(project, modules)| {
+            let module = get_module(&modules, USER).expect("the module of the page");
+            run_modules_tests(&project, &[(Utf8Path::new(USER_FILE), module)], HostOptions)
+        }),
+    )
 }
 
 #[unsafe(no_mangle)]

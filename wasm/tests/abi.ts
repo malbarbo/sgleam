@@ -9,8 +9,14 @@ export interface WasmExports {
     config_ptr: number,
     config_len: number,
   ): number;
-  // Only the binary with the feature `wasm-backend` has it.
+  // Only the binary with the feature `wasm-backend` has `run` and `test`.
   run?(
+    code_ptr: number,
+    code_len: number,
+    config_ptr: number,
+    config_len: number,
+  ): number;
+  test?(
     code_ptr: number,
     code_len: number,
     config_ptr: number,
@@ -86,12 +92,22 @@ export function withSource(
   return result;
 }
 
-// The `run` export, which only `make wasm-test` builds.
-export function runExport(exports: WasmExports): Entry {
-  if (!exports.run) {
+// An export that only `make wasm-test` builds.
+function backendExport(entry: Entry | undefined, name: string): Entry {
+  if (!entry) {
     throw new Error(
-      "the binary has no `run` export: build it with `make wasm-test`",
+      `the binary has no \`${name}\` export: build it with \`make wasm-test\``,
     );
   }
-  return exports.run;
+  return entry;
+}
+
+// The `run` export.
+export function runExport(exports: WasmExports): Entry {
+  return backendExport(exports.run, "run");
+}
+
+// The `test` export.
+export function testExport(exports: WasmExports): Entry {
+  return backendExport(exports.test, "test");
 }

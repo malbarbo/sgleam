@@ -43,8 +43,8 @@ wasm:
 	cargo build -p wasm --target $(WASM_TARGET) --profile release-small
 	$(WASM_OPT) $(WASM_BIN) -o $(WASM_BIN)
 
-# Like wasm, plus the `wasm-backend` feature, which adds the `run` export that
-# the dual run and wasm/bench use. Used by test-wasm-cli, never by a release
+# Like wasm, plus the `wasm-backend` feature, which adds the `run` and `test`
+# exports that the dual run and wasm/bench use. Used by test-wasm-cli, never by a release
 # build. A target dir of its own keeps it from replacing the binary of wasm.
 WASM_TEST_DIR = target/wasm-test
 WASM_TEST_BIN = $(WASM_TEST_DIR)/$(WASM_TARGET)/release-small/sgleam.wasm

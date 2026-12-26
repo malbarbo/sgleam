@@ -8,9 +8,10 @@ name = "sgleam"
 crate-type = ["cdylib"]
 
 [features]
-# Adds the `run` export, which `wasm/sgleam.ts` and `wasm/bench` call. The
-# dual-run tests of `cli/tests/cli.rs` go through `wasm/sgleam.ts`. The page
-# uses `repl_new`, so the production binary leaves `run` out. The feature of
+# Adds the `run` export, which `wasm/sgleam.ts` and `wasm/bench` call, and the
+# `test` export, which `wasm/sgleam.ts` calls. The dual-run tests of
+# `cli/tests/cli.rs` go through `wasm/sgleam.ts`. The page uses `repl_new`, so
+# the production binary leaves both out. The feature of
 # the same name in the `cli` crate turns on those tests.
 wasm-backend = []
 

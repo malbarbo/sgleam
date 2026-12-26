@@ -667,7 +667,11 @@ fn repl_input_stops_at_a_runtime_error() {
 /// out of the module.
 #[test]
 fn repl_stack_overflow_shows_the_frames() {
-    let (out, err) = run_native(
+    let Ran {
+        stdout: out,
+        stderr: err,
+        ..
+    } = run_native(
         &["repl", "-q"],
         Some(indoc! {"
             pub fn f(x: Int) -> Int { 1 + f(x + 1) }
@@ -2742,14 +2746,15 @@ fn repl_user_module_error_keeps_the_location() {
     // Native only: the wasm backend loads a file by its base name, so the
     // backends disagree on the very path this test is about.
     let input = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/inputs/user.gleam");
-    let (out, _) = run_native(
+    let out = run_native(
         &["repl", "-q", input],
         Some(&formatdoc! { "
             boom()
             panic as \"here\"
             "
         }),
-    );
+    )
+    .stdout;
     assert_eq!(
         out,
         indoc! {"
@@ -3307,6 +3312,8 @@ fn test_output_agrees_between_backends() {
         "tests/inputs/check_approx.gleam",
         "tests/inputs/check_true_false.gleam",
         "tests/inputs/check_progress.gleam",
+        // The ones above fail, and the exit code of a run that passes is 0.
+        "tests/inputs/check_all_pass.gleam",
     ] {
         // The wrapper of the wasm has no report of the coverage.
         run_sgleam_cmd(&["test", "--no-coverage", file], None);
@@ -3799,25 +3806,43 @@ fn out_in_dir(files: &[(&str, &str)], args: &[&str], input: Option<&str>) -> Str
     String::from_utf8_lossy(&run_in_dir(files, args, input).stdout).into_owned()
 }
 
-fn run_native(args: &[&str], input: Option<&str>) -> (String, String) {
+/// What a backend printed on stdout and stderr, with the paths and the ends
+/// of line of every platform alike, and the code it exited with.
+struct Ran {
+    stdout: String,
+    stderr: String,
+    /// Only the run on both backends compares it.
+    #[cfg(feature = "wasm-backend")]
+    code: Option<i32>,
+}
+
+impl Ran {
+    fn new(output: &std::process::Output) -> Ran {
+        let text = |bytes: &[u8]| {
+            String::from_utf8_lossy(bytes)
+                .replace('\\', "/")
+                .replace("\r\n", "\n")
+        };
+        Ran {
+            stdout: text(&output.stdout),
+            stderr: text(&output.stderr),
+            #[cfg(feature = "wasm-backend")]
+            code: output.status.code(),
+        }
+    }
+}
+
+fn run_native(args: &[&str], input: Option<&str>) -> Ran {
     let mut cmd = sgleam();
     cmd.args(args);
     if let Some(input) = input {
         cmd.write_stdin(format!("{input}\n"));
     }
-    let output = cmd.output().expect("run sgleam");
-    (
-        String::from_utf8_lossy(&output.stdout)
-            .replace('\\', "/")
-            .replace("\r\n", "\n"),
-        String::from_utf8_lossy(&output.stderr)
-            .replace('\\', "/")
-            .replace("\r\n", "\n"),
-    )
+    Ran::new(&cmd.output().expect("run sgleam"))
 }
 
 #[cfg(feature = "wasm-backend")]
-fn run_wasm(args: &[&str], input: Option<&str>) -> (String, String) {
+fn run_wasm(args: &[&str], input: Option<&str>) -> Ran {
     let project_root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("..")
         .canonicalize()
@@ -3842,15 +3867,7 @@ fn run_wasm(args: &[&str], input: Option<&str>) -> (String, String) {
             .write_all(format!("{input}\n").as_bytes())
             .expect("write stdin");
     }
-    let output = child.wait_with_output().expect("wait deno");
-    (
-        String::from_utf8_lossy(&output.stdout)
-            .replace('\\', "/")
-            .replace("\r\n", "\n"),
-        String::from_utf8_lossy(&output.stderr)
-            .replace('\\', "/")
-            .replace("\r\n", "\n"),
-    )
+    Ran::new(&child.wait_with_output().expect("wait deno"))
 }
 
 fn run_sgleam_cmd(args: &[&str], input: Option<&str>) -> (String, String) {
@@ -3866,17 +3883,24 @@ fn run_sgleam_cmd(args: &[&str], input: Option<&str>) -> (String, String) {
             normalize_durations(&normalize_warning_locations(&s))
         };
         assert_eq!(
-            normalize(&native.0),
-            normalize(&wasm.0),
+            normalize(&native.stdout),
+            normalize(&wasm.stdout),
             "stdout: native vs wasm differ for args {args:?}"
         );
         assert_eq!(
-            normalize(&native.1),
-            normalize(&wasm.1),
+            normalize(&native.stderr),
+            normalize(&wasm.stderr),
             "stderr: native vs wasm differ for args {args:?}"
         );
+        // The wrapper ends the repl with 1 after an entry that failed.
+        if args.first() != Some(&"repl") {
+            assert_eq!(
+                native.code, wasm.code,
+                "exit code: native vs wasm differ for args {args:?}"
+            );
+        }
     }
-    native
+    (native.stdout, native.stderr)
 }
 
 /// The wasm library is given source and not a path, so everything it compiles
@@ -3962,7 +3986,8 @@ fn normalize_durations(s: &str) -> String {
 }
 
 fn run_sgleam_cmd_native_only(args: &[&str], input: Option<&str>) -> (String, String) {
-    run_native(args, input)
+    let ran = run_native(args, input);
+    (ran.stdout, ran.stderr)
 }
 
 #[test]

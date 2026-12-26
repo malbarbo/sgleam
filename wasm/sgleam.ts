@@ -6,6 +6,7 @@ import {
   encodeString,
   runExport,
   takeCstr,
+  testExport,
   type WasmExports,
   withSource,
 } from "./tests/abi.ts";
@@ -243,16 +244,28 @@ async function runFile(opts: {
   );
 }
 
-// `test` and `check` need no export of their own: `repl_new` compiles, prints
-// the diagnostics, and runs the `_examples` of the module it loaded — which is
-// the whole of both commands. It runs them for `check` too, so a file with
-// examples is not one this can be asked to check.
-async function runCompiled(
-  command: "test" | "check",
-  file: string,
-): Promise<number> {
+// `test` has an export of its own, which gives the exit code: `repl_new`
+// shows a failed example and still gives a session. `check` goes through
+// `repl_new`, which compiles and prints the diagnostics. It runs the
+// `_examples` too, so a file with examples is not one this can be asked to
+// check.
+async function runTest(opts: {
+  number: boolean;
+  file: string;
+}): Promise<number> {
+  const source = await loadSource(opts.file);
+  const ctx = await loadWasm(["sgleam", "test", opts.file], "");
+  return withSource(
+    ctx.exports,
+    source,
+    config(opts.number),
+    testExport(ctx.exports),
+  );
+}
+
+async function runCheck(file: string): Promise<number> {
   const source = await loadSource(file);
-  const ctx = await loadWasm(["sgleam", command, file], "");
+  const ctx = await loadWasm(["sgleam", "check", file], "");
   const repl = newRepl(ctx.exports, source, false);
   if (repl === 0) return 1;
   ctx.exports.repl_destroy(repl);
@@ -365,7 +378,9 @@ async function main(): Promise<number> {
         writeOut(2, `error: \`${parsed.command}\` requires a FILE argument\n`);
         return 1;
       }
-      return await runCompiled(parsed.command, parsed.file);
+      return parsed.command === "test"
+        ? await runTest({ number: parsed.number, file: parsed.file })
+        : await runCheck(parsed.file);
     case "unknown":
       writeOut(2, `error: unknown argument: ${parsed.arg}\n`);
       return 1;

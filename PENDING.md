@@ -51,10 +51,6 @@ What is open, one line each, with where its detail lives.
   `(ref) -> ()` without checking its type, and `check_program` in
   `engine/src/webassembly/wamr.rs` can not see the type of the funcref that
   the program passes at run time.
-- **`wasm/sgleam.ts test` exits 0** when an example fails, where the native
-  binary exits 1, and `run_wasm` in `cli/tests/cli.rs` does not compare the
-  exit codes of the two backends. A `test` export that gives the code is a
-  change to the ABI, so it waits for a decision.
 
 ## Waiting for a decision
 
