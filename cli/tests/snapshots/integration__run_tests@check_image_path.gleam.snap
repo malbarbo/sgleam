@@ -1,0 +1,10 @@
+---
+source: cli/tests/integration.rs
+---
+STDOUT
+Running tests...
+  check_image_path.gleam/path_without_move_examples
+3 tests, 3 successes, 0 failures and 0 errors.
+
+Every part of the code ran in some example.
+STDERR

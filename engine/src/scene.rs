@@ -680,8 +680,7 @@ pub fn path_box<'js>(commands: Object<'js>) -> Result<List<(f64, f64, f64, f64)>
             "MoveTo" | "LineTo" => "0",
             _ => "end",
         })?;
-        // A path that starts with a segment other than a move starts at the
-        // end of that segment.
+        // The first command, a move, starts the path.
         let Some(from) = path.elements().last().and_then(|el| el.end_point()) else {
             path.move_to(end);
             continue;

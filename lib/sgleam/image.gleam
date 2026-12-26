@@ -374,7 +374,7 @@ fn box(img: Image) -> #(Pointf, Pointf) {
 }
 
 /// The box of what `img` draws, or `Error(Nil)` when `img` is made only of
-/// paths with no commands. A part with nothing in it adds nothing to the box of a
+/// paths that do not start with a move. A part with nothing in it adds nothing to the box of a
 /// combination, wherever a translation left it.
 fn drawn_box(img: Image) -> Result(#(Pointf, Pointf), Nil) {
   case img {
@@ -394,14 +394,15 @@ fn drawn_box(img: Image) -> Result(#(Pointf, Pointf), Nil) {
 }
 
 /// The path of `commands`. The node keeps the box of the path, so the box
-/// does not cost a call to sinteract each time.
+/// does not cost a call to sinteract each time. A path that does not start
+/// with a move draws nothing, as in svg, and has no box.
 fn path(style: Style, commands: List(PathCmd), closed: Bool) -> Image {
   let drawn = case commands {
-    [] -> Error(Nil)
-    _ -> {
+    [MoveTo(_), ..] -> {
       let #(min_x, min_y, max_x, max_y) = commands_box(commands)
       Ok(#(Pointf(min_x, min_y), Pointf(max_x, max_y)))
     }
+    _ -> Error(Nil)
   }
   Path(drawn:, style:, commands:, closed:)
 }
