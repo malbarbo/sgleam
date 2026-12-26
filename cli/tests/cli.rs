@@ -4022,6 +4022,28 @@ fn interrupt(child: &std::process::Child) {
     let _ = unsafe { libc::kill(id, libc::SIGINT) };
 }
 
+/// Waits up to `limit` for `child` to end. Past it, kills `child` and gives
+/// `None`, so a test that waits for an end fails instead of hanging.
+#[cfg(unix)]
+fn wait_or_kill(
+    child: &mut std::process::Child,
+    limit: std::time::Duration,
+) -> Option<std::process::ExitStatus> {
+    let end = std::time::Instant::now() + limit;
+    loop {
+        match child.try_wait().expect("look at sgleam") {
+            None if std::time::Instant::now() < end => {
+                std::thread::sleep(std::time::Duration::from_millis(20))
+            }
+            None => break,
+            status => return status,
+        }
+    }
+    child.kill().expect("end sgleam");
+    child.wait().expect("wait for sgleam");
+    None
+}
+
 /// Runs `main.gleam` with `source` on the webassembly backend, sends it
 /// Ctrl-C after its first line, and returns the code and the stderr of
 /// sgleam. Stdin stays open, so a read of stdin waits.
@@ -4037,7 +4059,8 @@ fn interrupt_wasm(source: &str) -> (Option<i32>, String) {
     stdout.read_line(&mut line).expect("read the first line");
     assert_eq!(line, "started\n");
     interrupt(&child);
-    let status = child.wait().expect("wait for sgleam");
+    let status = wait_or_kill(&mut child, std::time::Duration::from_secs(10))
+        .expect("sgleam did not end after Ctrl-C");
     let mut err = String::new();
     child
         .stderr
@@ -4111,7 +4134,7 @@ fn wasm_exits_with_1_after_a_failure() {
 fn wasm_interrupt_stops_the_message_of_a_failure() {
     use std::io::Read;
     use std::process::Stdio;
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     let (_dir, mut child) = spawn_wasm(
         indoc! {"
@@ -4140,17 +4163,7 @@ fn wasm_interrupt_stops_the_message_of_a_failure() {
     let waiting = child.try_wait().expect("look at sgleam").is_none();
     assert!(waiting, "the pipe did not fill");
     interrupt(&child);
-    let end = Instant::now() + Duration::from_secs(10);
-    let status = loop {
-        match child.try_wait().expect("look at sgleam") {
-            None if Instant::now() < end => std::thread::sleep(Duration::from_millis(20)),
-            status => break status,
-        }
-    };
-    if status.is_none() {
-        child.kill().expect("end sgleam");
-        child.wait().expect("wait for sgleam");
-    }
+    let status = wait_or_kill(&mut child, Duration::from_secs(10));
     assert_eq!(status.and_then(|status| status.code()), Some(1));
 }
 
