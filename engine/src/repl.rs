@@ -945,12 +945,12 @@ impl<E: Engine> Repl<E> {
             if let Some(name) = &def.type_name {
                 self.scope
                     .types
-                    .insert(name.clone(), NameEntry::new(&module, name, Origin::Def));
+                    .insert(name.clone(), NameEntry::new(&module, name, Origin::Module));
             }
             for name in &def.value_names {
                 self.scope
                     .values
-                    .insert(name.clone(), NameEntry::new(&module, name, Origin::Def));
+                    .insert(name.clone(), NameEntry::new(&module, name, Origin::Module));
             }
         }
         self.scope.own_modules.push(module);

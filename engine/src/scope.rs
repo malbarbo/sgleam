@@ -28,14 +28,13 @@ pub struct NameEntry {
     origin: Origin,
 }
 
-/// How the name entered the session, which decides when a generated module
-/// imports it and what a const may do with it.
+/// How the name entered the session, which decides whether a body reads it
+/// back and whether a const may use it.
 #[derive(Clone)]
 pub enum Origin {
-    /// An import brought it, or the user's module seeded it.
-    Import,
-    /// An input defined it.
-    Def,
+    /// An import, the user's module, or a definition of an input brought it,
+    /// and a generated module imports it from there.
+    Module,
     /// A `let` bound it, and a binding at the top of every body that names it
     /// reads it back. A const cannot read this kind of value.
     Binding,
@@ -104,14 +103,14 @@ impl Scope {
         for type_ in interface.public_type_names() {
             self.types.insert(
                 type_.to_string(),
-                NameEntry::new(&path, type_, Origin::Import),
+                NameEntry::new(&path, type_, Origin::Module),
             );
         }
 
         for value in interface.public_value_names() {
             self.values.insert(
                 value.to_string(),
-                NameEntry::new(&path, value, Origin::Import),
+                NameEntry::new(&path, value, Origin::Module),
             );
         }
     }
@@ -308,7 +307,7 @@ fn register_unqualified(
     for import in imported {
         let name = import.used_name().to_string();
         own.push(name.clone());
-        entries.insert(name, NameEntry::new(module, &import.name, Origin::Import));
+        entries.insert(name, NameEntry::new(module, &import.name, Origin::Module));
     }
 }
 
@@ -343,7 +342,7 @@ mod tests {
     }
 
     fn def(module: &str, name: &str) -> NameEntry {
-        NameEntry::new(module, name, Origin::Def)
+        NameEntry::new(module, name, Origin::Module)
     }
 
     #[test]
@@ -360,11 +359,11 @@ mod tests {
         let mut scope = Scope::default();
         scope.values.insert(
             "max".into(),
-            NameEntry::new("gleam/int", "max", Origin::Import),
+            NameEntry::new("gleam/int", "max", Origin::Module),
         );
         scope.types.insert(
             "Order".into(),
-            NameEntry::new("gleam/order", "Order", Origin::Import),
+            NameEntry::new("gleam/order", "Order", Origin::Module),
         );
         assert_eq!(imports(&scope, Some("1 + 1")), "");
         assert_eq!(
@@ -382,7 +381,7 @@ mod tests {
         let mut scope = Scope::default();
         scope.values.insert(
             "m".into(),
-            NameEntry::new("gleam/int", "max", Origin::Import),
+            NameEntry::new("gleam/int", "max", Origin::Module),
         );
         assert_eq!(imports(&scope, None), "import gleam/int.{max as m} as _\n");
     }
