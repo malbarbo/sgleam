@@ -137,9 +137,8 @@ function replReady(ctx: WasmCtx, repl: number, text: string): number {
 // Rustyline reads one line at a time, gives the validator what it has, and
 // goes on reading while the answer is "incomplete" -- and that validator is
 // `ready_state`, which is what `repl_ready` exports. So this asks the engine
-// the same question instead of counting brackets on its own, where it used to
-// disagree with the native reader over an input like `1 +`, balanced and
-// unfinished.
+// the same question, and the two readers split an input such as `1 +`,
+// balanced and unfinished, the same way.
 //
 // `endOffset` is the position in the original input just past this statement's
 // last line, which is where rustyline would have consumed stdin up to.
