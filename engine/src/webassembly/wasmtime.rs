@@ -101,7 +101,11 @@ fn config() -> Config {
         // A program that allocates, such as a sort of a list, runs several
         // times faster than with deferred reference counting, whose free list
         // and roots take most of its time.
-        .collector(Collector::Copying);
+        .collector(Collector::Copying)
+        // wasmtime grows a copying heap only when the live data fill half of
+        // it, so a program whose data grow collects over and over in a small
+        // heap. The pages are taken from the system only when touched.
+        .gc_heap_initial_size(32 << 20);
     config
 }
 
