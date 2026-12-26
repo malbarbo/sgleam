@@ -879,14 +879,12 @@ impl<E: Engine> Repl<E> {
     /// know is that a name it reads is a `let`, out of reach from module
     /// level.
     fn const_refusal(&self, items: &[ReplItem]) -> Option<String> {
-        // The qualified names go to `qualified` and stay there, as only a
-        // plain name can be a `let`.
-        let (mut read, mut qualified) = (vec![], vec![]);
+        let mut read = vec![];
         for item in items {
             if let ReplItem::ReplDefinition(targeted, _) = item
                 && let Definition::ModuleConstant(c) = &targeted.definition
             {
-                constant_find_names(&c.value, &mut read, &mut qualified);
+                constant_find_names(&c.value, &mut read);
             }
         }
         // A name the input defines or imports shadows an earlier `let`, and
@@ -1099,34 +1097,23 @@ fn assignment_find_names(pattern: &UntypedPattern, names: &mut Vec<String>) {
     }
 }
 
-/// Collects the module level names a constant reads, a constructor included,
-/// with the aliases of the qualified ones going to `modules`. Only a plain name
-/// can be a `let`, which is the one thing a const may not read.
-fn constant_find_names<T>(
-    constant: &Constant<T>,
-    names: &mut Vec<String>,
-    modules: &mut Vec<String>,
-) {
-    fn read(
-        module: &Option<(EcoString, SrcSpan)>,
-        name: &EcoString,
-        names: &mut Vec<String>,
-        modules: &mut Vec<String>,
-    ) {
-        match module {
-            Some((alias, _)) => modules.push(alias.into()),
-            None => names.push(name.into()),
-        }
-    }
+/// Collects the plain module level names a constant reads, a constructor
+/// included. A qualified name is skipped, as only a plain name can be a `let`,
+/// which is the one thing a const may not read.
+fn constant_find_names<T>(constant: &Constant<T>, names: &mut Vec<String>) {
     match constant {
         Constant::Int { .. }
         | Constant::Float { .. }
         | Constant::String { .. }
         | Constant::Invalid { .. } => {}
-        Constant::Var { module, name, .. } => read(module, name, names, modules),
+        Constant::Var { module, name, .. } => {
+            if module.is_none() {
+                names.push(name.into());
+            }
+        }
         Constant::Tuple { elements, .. } | Constant::List { elements, .. } => {
             for element in elements {
-                constant_find_names(element, names, modules);
+                constant_find_names(element, names);
             }
         }
         Constant::Record {
@@ -1135,9 +1122,11 @@ fn constant_find_names<T>(
             arguments,
             ..
         } => {
-            read(module, name, names, modules);
+            if module.is_none() {
+                names.push(name.into());
+            }
             for argument in arguments.iter().flatten() {
-                constant_find_names(&argument.value, names, modules);
+                constant_find_names(&argument.value, names);
             }
         }
         // The compiler expands this into a `Record`, so the generated code
@@ -1149,29 +1138,31 @@ fn constant_find_names<T>(
             arguments,
             ..
         } => {
-            read(module, name, names, modules);
-            constant_find_names(&record.base, names, modules);
+            if module.is_none() {
+                names.push(name.into());
+            }
+            constant_find_names(&record.base, names);
             for argument in arguments {
-                constant_find_names(&argument.value, names, modules);
+                constant_find_names(&argument.value, names);
             }
         }
         Constant::BitArray { segments, .. } => {
             for segment in segments {
-                constant_find_names(&segment.value, names, modules);
+                constant_find_names(&segment.value, names);
                 for option in &segment.options {
                     if let BitArrayOption::Size { value, .. } = option {
-                        constant_find_names(value, names, modules);
+                        constant_find_names(value, names);
                     }
                 }
             }
         }
         Constant::BinaryOperator { left, right, .. } => {
-            constant_find_names(left, names, modules);
-            constant_find_names(right, names, modules);
+            constant_find_names(left, names);
+            constant_find_names(right, names);
         }
         Constant::Todo { message, .. } => {
             if let Some(message) = message {
-                constant_find_names(message, names, modules);
+                constant_find_names(message, names);
             }
         }
     }
