@@ -56,7 +56,11 @@ impl ReplReader {
         }
 
         if let Some(history) = &history_path() {
-            let _ = editor.load_history(history);
+            match editor.load_history(history) {
+                Ok(()) => {}
+                Err(ReadlineError::Io(e)) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => eprintln!("Could not read the history {}: {e}", history.display()),
+            }
         }
 
         Ok(ReplReader {
@@ -147,8 +151,10 @@ impl Drop for ReplReader {
 }
 
 fn save_history(editor: &mut Editor<InputHelper, FileHistory>) {
-    if let Some(history) = &history_path() {
-        let _ = editor.save_history(history);
+    if let Some(history) = &history_path()
+        && let Err(e) = editor.save_history(history)
+    {
+        eprintln!("Could not save the history {}: {e}", history.display());
     }
 }
 
@@ -161,7 +167,9 @@ fn take_pending(editor: &Editor<InputHelper, FileHistory>) -> String {
 fn history_path() -> Option<PathBuf> {
     dirs::data_dir().map(|mut p| {
         p.push(crate::NAME);
-        let _ = std::fs::create_dir_all(&p);
+        if let Err(e) = std::fs::create_dir_all(&p) {
+            eprintln!("Could not create {}: {e}", p.display());
+        }
         p.push(HISTORY_FILE);
         p
     })

@@ -445,7 +445,7 @@ fn theme_action(theme: Rc<Cell<Theme>>) -> impl FnMut(&str) -> Result<(), String
             return Err(format!("Unknown theme: {name}. Use 'light' or 'dark'."));
         };
         theme.set(chosen);
-        config::save(chosen);
+        config::save(chosen).map_err(|e| format!("Could not save the theme: {e}"))?;
         Ok(())
     }
 }

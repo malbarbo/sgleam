@@ -4451,3 +4451,62 @@ fn repl_saves_the_history_on_quit() {
         .expect("the history file");
     assert!(history.contains("1 + 1"), "history: {history:?}");
 }
+
+/// What the REPL prints for `input`, with the config and the data of sgleam
+/// in the directories given, as `XDG_CONFIG_HOME` and `XDG_DATA_HOME`, which
+/// `dirs` reads only on Linux.
+#[cfg(target_os = "linux")]
+fn repl_with_dirs(
+    config: &std::path::Path,
+    data: &std::path::Path,
+    input: &str,
+) -> (String, String) {
+    let output = sgleam()
+        .env("XDG_CONFIG_HOME", config)
+        .env("XDG_DATA_HOME", data)
+        .args(["repl", "-q"])
+        .write_stdin(input)
+        .output()
+        .expect("run sgleam");
+    (
+        String::from_utf8(output.stdout).expect("utf-8 stdout"),
+        String::from_utf8(output.stderr).expect("utf-8 stderr"),
+    )
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn repl_reports_an_unknown_theme_in_the_config() {
+    let config = tempfile::tempdir().expect("a temporary directory");
+    let data = tempfile::tempdir().expect("a temporary directory");
+    std::fs::create_dir(config.path().join("sgleam")).expect("the config dir");
+    std::fs::write(config.path().join("sgleam").join("config"), "theme=Light\n")
+        .expect("the config file");
+    let (out, err) = repl_with_dirs(config.path(), data.path(), "1 + 1\n");
+    assert_eq!(out, "2\n");
+    assert!(err.contains("Light"), "stderr: {err:?}");
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn repl_reports_a_theme_it_cannot_save() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let data = tempfile::tempdir().expect("a temporary directory");
+    let config = dir.path().join("file");
+    std::fs::write(&config, "").expect("a file in the place of the config dir");
+    let (out, _) = repl_with_dirs(&config, data.path(), ":theme light\n1 + 1\n");
+    assert!(out.contains("Could not save the theme"), "stdout: {out:?}");
+    assert!(out.ends_with("2\n"), "stdout: {out:?}");
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn repl_reports_a_history_it_cannot_save() {
+    let config = tempfile::tempdir().expect("a temporary directory");
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let data = dir.path().join("file");
+    std::fs::write(&data, "").expect("a file in the place of the data dir");
+    let (out, err) = repl_with_dirs(config.path(), &data, "1 + 1\n");
+    assert_eq!(out, "2\n");
+    assert!(err.contains("history"), "stderr: {err:?}");
+}

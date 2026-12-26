@@ -1,3 +1,4 @@
+use std::io::ErrorKind;
 use std::path::PathBuf;
 
 use crate::repl_reader::Theme;
@@ -19,26 +20,37 @@ pub fn load() -> Config {
     let Some(path) = config_path() else {
         return config;
     };
-    let Ok(content) = std::fs::read_to_string(&path) else {
-        return config;
+    let content = match std::fs::read_to_string(&path) {
+        Ok(content) => content,
+        Err(e) if e.kind() == ErrorKind::NotFound => return config,
+        Err(e) => {
+            eprintln!("Could not read {}: {e}", path.display());
+            return config;
+        }
     };
     for line in content.lines() {
         if let Some((key, value)) = line.split_once('=')
             && key.trim() == "theme"
-            && let Some(theme) = Theme::parse(value.trim())
         {
-            config.theme = theme;
+            match Theme::parse(value.trim()) {
+                Some(theme) => config.theme = theme,
+                None => eprintln!(
+                    "Unknown theme in {}: {}. Use 'light' or 'dark'.",
+                    path.display(),
+                    value.trim()
+                ),
+            }
         }
     }
     config
 }
 
-pub fn save(theme: Theme) {
+pub fn save(theme: Theme) -> std::io::Result<()> {
     let Some(path) = config_path() else {
-        return;
+        return Ok(());
     };
     if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
+        std::fs::create_dir_all(parent)?;
     }
-    let _ = std::fs::write(&path, format!("theme={}\n", theme.name()));
+    std::fs::write(&path, format!("theme={}\n", theme.name()))
 }
