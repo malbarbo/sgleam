@@ -3294,6 +3294,7 @@ fn examples_compile() {
 ///
 /// The paths are relative to the crate directory, which is the cwd of both:
 /// neither `run_native` nor `run_wasm` sets one.
+#[cfg(feature = "wasm-backend")]
 #[test]
 fn test_output_agrees_between_backends() {
     // Not `check_todo_panic_stackoverflow`: the wasm build never raises the
@@ -3309,6 +3310,7 @@ fn test_output_agrees_between_backends() {
     }
 }
 
+#[cfg(feature = "wasm-backend")]
 #[test]
 fn check_output_agrees_between_backends() {
     // Not a file with examples: the wasm wrapper reaches `check` through
