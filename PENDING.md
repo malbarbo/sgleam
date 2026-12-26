@@ -51,6 +51,10 @@ What is open, one line each, with where its detail lives.
   `(ref) -> ()` without checking its type, and `check_program` in
   `engine/src/webassembly/wamr.rs` can not see the type of the funcref that
   the program passes at run time.
+- **`wasm/sgleam.ts check` hides the warnings of unused imports**, which
+  native `sgleam check` shows: it goes through `repl_new`, which compiles
+  with the filter of the REPL (`is_repl_noise` in `engine/src/gleam.rs`). A
+  `check` export like `test` would compile as the CLI does.
 
 ## Waiting for a decision
 
