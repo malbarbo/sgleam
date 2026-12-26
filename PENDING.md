@@ -91,3 +91,6 @@ What is open, one line each, with where its detail lives.
   `cli/src/main.rs` and `wasm/src/lib.rs`: move each to the items that need
   it, with a reason.
 - `make check` does not run `deno lint` or `deno check`.
+- The default features of the dependencies of `engine/Cargo.toml`, such as
+  those of `thiserror`, `flate2`, `imbl` and `tar`: turn off the ones sgleam
+  does not use.

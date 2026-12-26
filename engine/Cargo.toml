@@ -15,17 +15,28 @@ wasmtime = ["dep:wasmtime"]
 wamr = ["dep:wasmparser"]
 
 [dependencies]
+# The UTF-8 paths of the compiler and of the files the user gives.
 camino = "1.1.9"
+# The EcoString of the compiler, in its names and types.
 ecow = "0.2.3"
+# Unpacks the stdlib that build.rs packs into the in-memory project.
 flate2 = "1"
+# Compiles Gleam. disable-erlang drops the checks of the Erlang target
+# (build/package_loader.rs), and disable-hide-internal keeps the modules
+# under internal/ visible (config.rs), so sgleam can call them.
 gleam-core = { git = "https://github.com/malbarbo/gleam.git", branch = "sgleam-wasm", default-features = false, features = [
     "disable-erlang", "disable-hide-internal",
 ] }
+# Formats a file, in engine/src/format.rs.
 gleam-format = { git = "https://github.com/malbarbo/gleam.git", branch = "sgleam-wasm" }
+# The module interfaces shared between compiles (gleam.rs, repl.rs).
 imbl = "7"
+# The Gleam and JavaScript code that the engine writes, and the sources of
+# the tests, kept indented.
 indoc = "2.0.5"
 # The box of a path, with each arc as the cubics that sinteract draws.
 kurbo = { version = "0.13", default-features = false, features = ["std"] }
+# Runs the JavaScript.
 rquickjs = { version = "0.14.0", features = ["loader", "disable-assertions"] }
 # debug-embed: without it a debug build reads lib/sgleam from the disk of the
 # machine it was built on, so a debug binary anywhere else has no library.
@@ -33,16 +44,23 @@ rust-embed = { version = "8.7.2", features = ["debug-embed"] }
 # The header and the data URI of a bitmap, the measure of a text, and the
 # pixels of an image that image.same compares.
 sinteract = { git = "https://github.com/malbarbo/sinteract.git", branch = "master", default-features = false, features = ["pixmap"] }
+# Maps a JavaScript stack back to the lines of Gleam (quickjs.rs).
 sourcemap = "9.3.2"
+# The spans of the AST.
 src-span = { git = "https://github.com/malbarbo/gleam.git", branch = "sgleam-wasm" }
+# Unpacks the stdlib that build.rs packs into the in-memory project.
 tar = "0.4.41"
+# The colour of the diagnostics and of the coverage report.
 termcolor = "1"
+# Derives the messages of the errors in error.rs.
 thiserror = "2.0.3"
+# The logs of the engine, written by logger.rs.
 tracing = "0.1.40"
 # The width of the text above the underline in a coverage report.
 unicode-width = "0.2"
 
 [build-dependencies]
+# Pack the stdlib, which the engine unpacks into the in-memory project.
 flate2 = "1"
 tar = "0.4.41"
 
@@ -50,8 +68,12 @@ tar = "0.4.41"
 # The terminal and the window that show an image natively. In a browser the
 # page shows the svg.
 sinteract = { git = "https://github.com/malbarbo/sinteract.git", branch = "master", default-features = false, features = ["terminal", "window"] }
+# Ctrl-C stops a run (host/native.rs).
 ctrlc = "3.4.6"
+# Grows the stack of QuickJS (quickjs.rs) and of wasmtime
+# (webassembly/wasmtime.rs).
 stacker = "0.1.23"
+# Writes the logs of tracing (logger.rs).
 tracing-subscriber = { version = "0.3.18", features = ["fmt"] }
 # Runs a program of the webassembly backend of gleam.
 wasmtime = { version = "48", optional = true, default-features = false, features = ["cranelift", "gc", "gc-drc", "parallel-compilation", "runtime"] }
