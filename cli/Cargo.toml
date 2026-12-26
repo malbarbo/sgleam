@@ -10,15 +10,21 @@ workspace = true
 [dependencies]
 # The features below choose its engine for `sgleam wasm`.
 engine = { path = "../engine", default-features = false }
+# The UTF-8 paths that the engine and the compiler take.
 camino = "1.1.9"
+# Parses the command line.
 bpaf = { version = "0.9", features = ["derive", "bright-color"] }
+# Where the config and the history of the REPL live.
 dirs = "5"
+# The line editor of the REPL, from a fork.
 rustyline = { git = "https://github.com/malbarbo/rustyline.git", features = ["derive", "custom-bindings"] }
+# `set_bigint_enabled` and the `FileIo` errors of the compiler.
 gleam-core = { git = "https://github.com/malbarbo/gleam.git", branch = "sgleam-wasm", default-features = false, features = [
     "disable-erlang", "disable-hide-internal",
 ] }
 
 [target.'cfg(unix)'.dependencies]
+# `libc::signal` restores SIGPIPE, and the tests send SIGINT with `libc::kill`.
 libc = "0.2"
 
 [features]
@@ -33,9 +39,13 @@ wamr = ["engine/wamr"]
 wasm-backend = []
 
 [dev-dependencies]
+# Runs the binary in the tests.
 assert_cmd = "2.1"
+# Writes the inputs of the tests.
 indoc = "2.0.5"
+# Holds the snapshots of what the binary prints.
 insta = "1.41.1"
+# The directories the tests write their files in.
 tempfile = "3"
 
 # tests/server.rs plays the server of a room, with the engine on fd 3 and fd 4.
