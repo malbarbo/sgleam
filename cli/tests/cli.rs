@@ -3490,7 +3490,9 @@ fn runtime_error_exits_with_nonzero() {
     );
 }
 
-// A world calls sleep through sgleam_ffi.mjs → sgleam.sleep (rquickjs).
+// A world reads the clock through elapsed_ms of sgleam_ffi.mjs, which gives
+// a BigInt or a Number by the mode, and the repl exits 0 after an error of
+// smain, so only the output shows that the world ran.
 #[test]
 fn world_in_repl_bigint() {
     let root = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/.."));
@@ -3499,7 +3501,9 @@ fn world_in_repl_bigint() {
         .args(["repl", "-q", "-d", "none", "cli/tests/images/world1.gleam"])
         .write_stdin("smain()\n")
         .assert()
-        .success();
+        .success()
+        .stderr("")
+        .stdout("Image\n");
 }
 
 #[test]
@@ -3517,7 +3521,9 @@ fn world_in_repl_number() {
         ])
         .write_stdin("smain()\n")
         .assert()
-        .success();
+        .success()
+        .stderr("")
+        .stdout("Image\n");
 }
 
 #[test]
