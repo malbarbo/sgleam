@@ -4,19 +4,8 @@
 // scene` runs only the cases whose name holds `scene`. It needs the `run`
 // export, which only `make wasm-test` builds.
 
+import { runExport, type WasmExports, withSource } from "../tests/abi.ts";
 import { makeWasi } from "../tests/wasi.ts";
-
-interface WasmExports {
-  memory: WebAssembly.Memory;
-  run(
-    code_ptr: number,
-    code_len: number,
-    config_ptr: number,
-    config_len: number,
-  ): number;
-  string_allocate(size: number): number;
-  string_deallocate(ptr: number, size: number): void;
-}
 
 const encoder = new TextEncoder();
 const cases = new URL("../../engine/benches/image/", import.meta.url);
@@ -32,13 +21,6 @@ function write(fd: number, text: string) {
   while (written < bytes.length) {
     written += out.writeSync(bytes.subarray(written));
   }
-}
-
-function encode(exports: WasmExports, text: string): [number, number] {
-  const bytes = encoder.encode(text);
-  const ptr = exports.string_allocate(bytes.length);
-  new Uint8Array(exports.memory.buffer, ptr, bytes.length).set(bytes);
-  return [ptr, bytes.length];
 }
 
 // The case and the helper as one module. The imports of both go to the top
@@ -76,9 +58,7 @@ async function run(module: WebAssembly.Module, source: string) {
   });
   exports = instance.exports as unknown as WasmExports;
 
-  const [code, codeLen] = encode(exports, source);
-  const [config, configLen] = encode(exports, "bigint=true");
-  exports.run(code, codeLen, config, configLen);
+  withSource(exports, source, "bigint=true", runExport(exports));
 }
 
 const filter = Deno.args;

@@ -2,52 +2,20 @@
 // Provides the same stdin/stdout interface as the native sgleam binary so the
 // Rust integration tests in cli/tests/cli.rs can run both backends.
 
+import {
+  encodeString,
+  runExport,
+  takeCstr,
+  type WasmExports,
+  withSource,
+} from "./tests/abi.ts";
 import { makeWasi } from "./tests/wasi.ts";
-
-interface WasmExports {
-  memory: WebAssembly.Memory;
-  repl_new(
-    code_ptr: number,
-    code_len: number,
-    config_ptr: number,
-    config_len: number,
-  ): number;
-  run(
-    code_ptr: number,
-    code_len: number,
-    config_ptr: number,
-    config_len: number,
-  ): number;
-  repl_run(repl: number, ptr: number, len: number): number;
-  repl_ready(repl: number, ptr: number, len: number, cursor: number): number;
-  repl_destroy(repl: number): void;
-  string_allocate(size: number): number;
-  string_deallocate(ptr: number, size: number): void;
-  format(ptr: number, len: number): number;
-  cstr_deallocate(ptr: number): void;
-  version(): number;
-}
 
 const REPL_OK = 0;
 const REPL_ERROR = 1;
 const REPL_QUIT = 2;
 
 const encoder = new TextEncoder();
-const decoder = new TextDecoder();
-
-function encodeString(exports: WasmExports, str: string): [number, number] {
-  const encoded = encoder.encode(str);
-  const ptr = exports.string_allocate(encoded.length);
-  new Uint8Array(exports.memory.buffer, ptr, encoded.length).set(encoded);
-  return [ptr, encoded.length];
-}
-
-function readCstr(exports: WasmExports, ptr: number): string {
-  const buffer = new Uint8Array(exports.memory.buffer);
-  let end = ptr;
-  while (buffer[end] !== 0) end++;
-  return decoder.decode(buffer.slice(ptr, end));
-}
 
 function writeOut(fd: number, text: string) {
   const bytes = encoder.encode(text);
@@ -185,27 +153,13 @@ async function runFormat(): Promise<number> {
   const resultPtr = exports.format(ptr, len);
   exports.string_deallocate(ptr, len);
   if (resultPtr === 0) return 1;
-  const formatted = readCstr(exports, resultPtr);
-  exports.cstr_deallocate(resultPtr);
-  writeOut(1, formatted);
+  writeOut(1, takeCstr(exports, resultPtr));
   return 0;
 }
 
-// Calls `entry` with the source and the config in the memory of the wasm,
-// and frees both after it returns.
-function withSource(
-  exports: WasmExports,
-  source: string,
-  number: boolean,
-  entry: (code: number, codeLen: number, cfg: number, cfgLen: number) => number,
-): number {
-  const config = number ? "" : "bigint=true";
-  const [codePtr, codeLen] = encodeString(exports, source);
-  const [cfgPtr, cfgLen] = encodeString(exports, config);
-  const result = entry(codePtr, codeLen, cfgPtr, cfgLen);
-  exports.string_deallocate(codePtr, codeLen);
-  exports.string_deallocate(cfgPtr, cfgLen);
-  return result;
+// The config that `repl_new` and `run` take, where `-n` turns the bigints off.
+function config(number: boolean): string {
+  return number ? "" : "bigint=true";
 }
 
 function newRepl(
@@ -213,13 +167,11 @@ function newRepl(
   source: string,
   number: boolean,
 ): number {
-  return withSource(exports, source, number, exports.repl_new);
+  return withSource(exports, source, config(number), exports.repl_new);
 }
 
 function writeWelcome(exports: WasmExports) {
-  const verPtr = exports.version();
-  const ver = readCstr(exports, verPtr);
-  exports.cstr_deallocate(verPtr);
+  const ver = takeCstr(exports, exports.version());
   writeOut(1, `Welcome to ${ver}.\nType ctrl-d or ":quit" to exit.\n`);
 }
 
@@ -283,7 +235,12 @@ async function runFile(opts: {
     ["sgleam", "run", opts.file],
     stdin,
   );
-  return withSource(ctx.exports, source, opts.number, ctx.exports.run);
+  return withSource(
+    ctx.exports,
+    source,
+    config(opts.number),
+    runExport(ctx.exports),
+  );
 }
 
 // `test` and `check` need no export of their own: `repl_new` compiles, prints

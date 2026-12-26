@@ -1,74 +1,9 @@
 import { assertEquals, assertMatch } from "jsr:@std/assert";
 import { FakeRoom, type Step } from "./room.ts";
+import { encodeString, takeCstr, type WasmExports, withSource } from "./abi.ts";
 import { makeWasi } from "./wasi.ts";
 
-// --- WASM exports interface ---
-
-interface WasmExports {
-  memory: WebAssembly.Memory;
-  repl_new(
-    code_ptr: number,
-    code_len: number,
-    config_ptr: number,
-    config_len: number,
-  ): number;
-  repl_run(repl: number, ptr: number, len: number): number;
-  repl_destroy(repl: number): void;
-  repl_complete?(
-    repl: number,
-    ptr: number,
-    len: number,
-    cursor_pos: number,
-  ): number;
-  repl_ready?(
-    repl: number,
-    ptr: number,
-    len: number,
-    cursor: number,
-  ): number;
-  repl_coverage(repl: number): number;
-  string_allocate(size: number): number;
-  string_deallocate(ptr: number, size: number): void;
-  format(ptr: number, len: number): number;
-  cstr_deallocate(ptr: number): void;
-  version(): number;
-  font_face(i: number): number;
-}
-
-// --- Memory helpers ---
-
-const encoder = new TextEncoder();
 const decoder = new TextDecoder();
-
-function encodeString(exports: WasmExports, str: string): [number, number] {
-  const encoded = encoder.encode(str);
-  const ptr = exports.string_allocate(encoded.length);
-  new Uint8Array(exports.memory.buffer, ptr, encoded.length).set(encoded);
-  return [ptr, encoded.length];
-}
-
-// Calls `entry`, as `repl_new` or `run`, with `source` and `config`, and
-// frees both strings after it.
-function withSource(
-  exports: WasmExports,
-  source: string,
-  config: string,
-  entry: (code: number, codeLen: number, cfg: number, cfgLen: number) => number,
-): number {
-  const [codePtr, codeLen] = encodeString(exports, source);
-  const [cfgPtr, cfgLen] = encodeString(exports, config);
-  const result = entry(codePtr, codeLen, cfgPtr, cfgLen);
-  exports.string_deallocate(codePtr, codeLen);
-  exports.string_deallocate(cfgPtr, cfgLen);
-  return result;
-}
-
-function readCstr(exports: WasmExports, ptr: number): string {
-  const buffer = new Uint8Array(exports.memory.buffer);
-  let end = ptr;
-  while (buffer[end] !== 0) end++;
-  return decoder.decode(buffer.slice(ptr, end));
-}
 
 // --- Mock env ---
 
@@ -451,8 +386,7 @@ fn draw(ticks: Int, _player: mworld.Player) -> image.Image {
 Deno.test("version returns non-empty string", async () => {
   const ctx = await loadWasm();
   const ptr = ctx.exports.version();
-  const ver = readCstr(ctx.exports, ptr);
-  ctx.exports.cstr_deallocate(ptr);
+  const ver = takeCstr(ctx.exports, ptr);
   assertEquals(ver.length > 0, true, "version should be non-empty");
 });
 
@@ -683,8 +617,7 @@ Deno.test("format code", async () => {
   const resultPtr = ctx.exports.format(ptr, len);
   ctx.exports.string_deallocate(ptr, len);
   assertEquals(resultPtr !== 0, true, "format should return non-null");
-  const formatted = readCstr(ctx.exports, resultPtr);
-  ctx.exports.cstr_deallocate(resultPtr);
+  const formatted = takeCstr(ctx.exports, resultPtr);
   assertEquals(
     formatted.includes("pub fn f"),
     true,
@@ -921,11 +854,10 @@ Deno.test("repl_complete returns candidates", async () => {
   run(ctx, "fn my_func() { 1 }");
   const input = "my_f";
   const [ptr, len] = encodeString(ctx.exports, input);
-  const resultPtr = ctx.exports.repl_complete!(ctx.repl, ptr, len, len);
+  const resultPtr = ctx.exports.repl_complete(ctx.repl, ptr, len, len);
   ctx.exports.string_deallocate(ptr, len);
   assertEquals(resultPtr !== 0, true, "repl_complete should return non-null");
-  const result = readCstr(ctx.exports, resultPtr);
-  ctx.exports.cstr_deallocate(resultPtr);
+  const result = takeCstr(ctx.exports, resultPtr);
   assertEquals(result.startsWith("c "), true, "should start with 'c '");
   assertEquals(
     result.includes("my_func"),
@@ -942,11 +874,10 @@ Deno.test("repl_complete counts in bytes, not chars", async () => {
   // that takes two, so a `start` counted in chars would land inside them.
   const input = 'let x = "ol\u00e1\u2026my_f';
   const [ptr, len] = encodeString(ctx.exports, input);
-  const resultPtr = ctx.exports.repl_complete!(ctx.repl, ptr, len, len);
+  const resultPtr = ctx.exports.repl_complete(ctx.repl, ptr, len, len);
   ctx.exports.string_deallocate(ptr, len);
   assertEquals(resultPtr !== 0, true, "repl_complete should return non-null");
-  const result = readCstr(ctx.exports, resultPtr);
-  ctx.exports.cstr_deallocate(resultPtr);
+  const result = takeCstr(ctx.exports, resultPtr);
   assertEquals(
     result.startsWith("c 16\n"),
     true,
@@ -966,11 +897,10 @@ Deno.test("repl_complete keeps the space a candidate ends with", async () => {
   // line is what tells one candidate from the next, so the space arrives.
   const input = ":ty";
   const [ptr, len] = encodeString(ctx.exports, input);
-  const resultPtr = ctx.exports.repl_complete!(ctx.repl, ptr, len, len);
+  const resultPtr = ctx.exports.repl_complete(ctx.repl, ptr, len, len);
   ctx.exports.string_deallocate(ptr, len);
   assertEquals(resultPtr !== 0, true, "repl_complete should return non-null");
-  const result = readCstr(ctx.exports, resultPtr);
-  ctx.exports.cstr_deallocate(resultPtr);
+  const result = takeCstr(ctx.exports, resultPtr);
   assertEquals(result, "c 0\n:type ", `got: ${result}`);
   destroy(ctx);
 });
@@ -981,7 +911,7 @@ Deno.test("repl_complete survives a cursor inside a char", async () => {
   // UTF-16 puts the cursor at the end of this line.
   const input = 'let x = "ol\u00e1';
   const [ptr, len] = encodeString(ctx.exports, input);
-  const resultPtr = ctx.exports.repl_complete!(ctx.repl, ptr, len, 12);
+  const resultPtr = ctx.exports.repl_complete(ctx.repl, ptr, len, 12);
   ctx.exports.string_deallocate(ptr, len);
   if (resultPtr !== 0) ctx.exports.cstr_deallocate(resultPtr);
   // The module is still there to answer, which is the whole of the question.
@@ -997,7 +927,7 @@ Deno.test("repl_complete returns null for no match", async () => {
   const ctx = await newRepl();
   const input = "zzz_no_match";
   const [ptr, len] = encodeString(ctx.exports, input);
-  const resultPtr = ctx.exports.repl_complete!(ctx.repl, ptr, len, len);
+  const resultPtr = ctx.exports.repl_complete(ctx.repl, ptr, len, len);
   ctx.exports.string_deallocate(ptr, len);
   assertEquals(resultPtr, 0, "repl_complete should return null for no match");
   destroy(ctx);
@@ -1007,7 +937,7 @@ Deno.test("repl_complete returns null for empty prefix", async () => {
   const ctx = await newRepl();
   const input = "";
   const [ptr, len] = encodeString(ctx.exports, input);
-  const resultPtr = ctx.exports.repl_complete!(ctx.repl, ptr, len, 0);
+  const resultPtr = ctx.exports.repl_complete(ctx.repl, ptr, len, 0);
   ctx.exports.string_deallocate(ptr, len);
   assertEquals(
     resultPtr,
@@ -1043,7 +973,7 @@ Deno.test("repl_ready says what the input still needs", async () => {
   ];
   for (const [input, expected] of cases) {
     const [ptr, len] = encodeString(ctx.exports, input);
-    const result = ctx.exports.repl_ready!(ctx.repl, ptr, len, len);
+    const result = ctx.exports.repl_ready(ctx.repl, ptr, len, len);
     ctx.exports.string_deallocate(ptr, len);
     assertEquals(result, expected, JSON.stringify(input));
   }
@@ -1074,8 +1004,7 @@ async function coverage(
   const ctx = await loadWasm();
   const repl = withSource(ctx.exports, source, config, ctx.exports.repl_new);
   const ptr = ctx.exports.repl_coverage(repl);
-  const lines = ptr === 0 ? null : readCstr(ctx.exports, ptr);
-  if (ptr !== 0) ctx.exports.cstr_deallocate(ptr);
+  const lines = ptr === 0 ? null : takeCstr(ctx.exports, ptr);
   return { lines, stdout: ctx.stdout.join(""), ctx: { ...ctx, repl } };
 }
 
