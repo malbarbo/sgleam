@@ -3269,6 +3269,7 @@ fn examples_compile() {
         .canonicalize()
         .expect("canonicalize project root");
     let examples_dir = project_root.join("examples");
+    let mut checked = 0;
     for entry in std::fs::read_dir(&examples_dir).expect("read examples dir") {
         let path = entry.expect("read entry").path();
         if path.extension().and_then(|e| e.to_str()) == Some("gleam") {
@@ -3279,12 +3280,14 @@ fn examples_compile() {
                 .expect("run sgleam check");
             let err = String::from_utf8_lossy(&output.stderr);
             assert!(
-                !err.contains("error:"),
+                output.status.success() && !err.contains("error:"),
                 "example {} failed to compile:\n{err}",
                 path.display()
             );
+            checked += 1;
         }
     }
+    assert!(checked > 0, "no example in {examples_dir:?}");
 }
 
 /// Every backend agreement test until now is a repl session: the file
