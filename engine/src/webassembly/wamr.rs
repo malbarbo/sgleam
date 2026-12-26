@@ -12,6 +12,7 @@ use std::sync::Arc;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicPtr, Ordering};
 
+use gleam_core::webassembly::LinesError;
 use wasmparser::{
     CompositeInnerType, ExternalKind, Parser, Payload, RefType, SubType, TypeRef, ValType,
 };
@@ -20,7 +21,7 @@ use super::Ending;
 use super::imports::{
     self, Errno, ProgramState, SGLEAM, WASI, WASM_TRY, errno, memory_functions, unknown_import,
 };
-use super::stack_overflow::{MAX_FRAMES, StackOverflow};
+use super::stack_overflow::{MAX_FRAMES, StackOverflow, invalid_lines};
 use super::ticker::Ticker;
 use crate::error::SgleamError;
 use crate::host::check_interrupt;
@@ -152,16 +153,22 @@ struct State {
     /// called first.
     stack: Vec<u32>,
     /// The calls in the code of the program, read at the first stack overflow.
-    call_sites: LazyCell<Option<CallSites>, Box<dyn FnOnce() -> Option<CallSites>>>,
+    call_sites: LazyCell<CallSitesResult, Box<dyn FnOnce() -> CallSitesResult>>,
+    /// Why a function of ours ended the program, when the fault was not the
+    /// program's, such as a `gleam.lines` that the compiler wrote wrong.
+    failure: Option<String>,
 }
+
+type CallSitesResult = Result<Option<CallSites>, LinesError>;
 
 impl State {
     /// The stack overflow that made a call last fail.
-    fn overflow(&self) -> StackOverflow {
-        StackOverflow(match &*self.call_sites {
-            Some(call_sites) => call_sites.calls(&self.stack),
-            None => Vec::new(),
-        })
+    fn overflow(&self) -> Result<StackOverflow, &LinesError> {
+        Ok(StackOverflow(match &*self.call_sites {
+            Ok(Some(call_sites)) => call_sites.calls(&self.stack),
+            Ok(None) => Vec::new(),
+            Err(err) => return Err(err),
+        }))
     }
 }
 
@@ -190,9 +197,13 @@ pub(super) fn run(
         exit: None,
         stack: Vec::new(),
         call_sites: LazyCell::new(Box::new(move || CallSites::of(&bytes))),
+        failure: None,
     }));
     let result = call_start(program);
     let state = STATE.take().expect("the state of this call");
+    if let Some(failure) = state.failure {
+        return Err(cannot_run(&failure));
+    }
     // An exception of the program can take the place of the one of an exit or
     // of an interrupt, and a call that an interrupt ended can return as if it
     // had not failed. So the result counts only without the two.
@@ -203,7 +214,8 @@ pub(super) fn run(
     } else {
         match result? {
             None => Ending::Exit(0),
-            Some(exception) => ending(&exception, || state.overflow()),
+            Some(exception) => ending(&exception, || state.overflow())
+                .map_err(|err| cannot_run(&invalid_lines(err)))?,
         }
     };
     Ok((ending, state.program))
@@ -556,19 +568,22 @@ fn is_stack_overflow(exception: &str) -> bool {
 
 /// How the program that `exception` stopped ended, with `overflow` if it is a
 /// stack overflow. WAMR has only the text of an exception.
-fn ending(exception: &str, overflow: impl FnOnce() -> StackOverflow) -> Ending {
+fn ending<E>(
+    exception: &str,
+    overflow: impl FnOnce() -> Result<StackOverflow, E>,
+) -> Result<Ending, E> {
     if is_stack_overflow(exception) {
-        return Ending::StackOverflow(overflow());
+        return overflow().map(Ending::StackOverflow);
     }
     // Such as "create struct object failed".
     if exception.starts_with("create ") && exception.ends_with(" failed") {
-        return Ending::OutOfMemory;
+        return Ok(Ending::OutOfMemory);
     }
-    match exception {
+    Ok(match exception {
         "out of memory" | "allocate memory failed" => Ending::OutOfMemory,
         "uncaught wasm exception" => Ending::UncaughtException,
         trap => Ending::Trap(trap.into()),
-    }
+    })
 }
 
 /// `wasm_interp_fast.c` calls this function when a call ends with an
@@ -653,7 +668,7 @@ extern "C" fn proc_exit(exec_env: *mut ExecEnv, code: i32) {
 /// Calls `f` with `x`, and returns 0, or 1 when a stack overflow ended the
 /// call, whose calls `sgleam.stack_overflow` gives. Every other exception
 /// stays, as it has to end the call of the program too, and then WAMR does not
-/// read the result.
+/// read the result. A `gleam.lines` that can not be read ends the program.
 extern "C" fn wasm_try(exec_env: *mut ExecEnv, f: *mut c_void, x: *mut c_void) -> i32 {
     // SAFETY: WAMR gives the `ExecEnv` of the call, whose instance is alive,
     // and keeps `f` and `x` alive as parameters of a native function. `f` is
@@ -672,8 +687,23 @@ extern "C" fn wasm_try(exec_env: *mut ExecEnv, f: *mut c_void, x: *mut c_void) -
         }
         if exception(instance).is_some_and(|exception| is_stack_overflow(&exception)) {
             wasm_runtime_clear_exception(instance);
-            with_state(|state| state.program.caught(&state.overflow()));
-            return 1;
+            let caught = with_state(|state| match state.overflow() {
+                Ok(overflow) => {
+                    state.program.caught(&overflow);
+                    true
+                }
+                Err(err) => {
+                    state.failure = Some(invalid_lines(err));
+                    false
+                }
+            });
+            if caught {
+                return 1;
+            }
+            // Ends the program, as `proc_exit` does: `run` reads the failure
+            // from the state, as the text of an exception can change on its
+            // way out.
+            wasm_runtime_set_exception(instance, c"invalid gleam.lines section".as_ptr());
         }
         0
     }
@@ -694,7 +724,8 @@ mod tests {
             "create struct object failed",
             "out of memory",
         ] {
-            let ending = ending(exception, || StackOverflow(Vec::new()));
+            let ending = ending(exception, || Ok::<_, ()>(StackOverflow(Vec::new())))
+                .expect("not a stack overflow");
             assert!(
                 matches!(ending, Ending::OutOfMemory),
                 "{exception}: {ending:?}"

@@ -4,7 +4,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use gleam_core::webassembly::Lines;
+use gleam_core::webassembly::{Lines, LinesError};
 use wasmparser::{Operator, Parser, Payload, TypeRef};
 
 use super::super::stack_overflow::Call;
@@ -34,11 +34,14 @@ pub(super) struct CallSites {
 
 impl CallSites {
     /// The calls of `program`, or `None` when it does not have their lines.
-    pub(super) fn of(program: &[u8]) -> Option<CallSites> {
-        Some(CallSites {
-            lines: Lines::of(program)?,
-            bodies: bodies(program).ok()?,
-        })
+    pub(super) fn of(program: &[u8]) -> Result<Option<CallSites>, LinesError> {
+        let Some(lines) = Lines::of(program)? else {
+            return Ok(None);
+        };
+        Ok(Some(CallSites {
+            lines,
+            bodies: bodies(program)?,
+        }))
     }
 
     /// The calls in `stack`, the functions on the stack from the last one
@@ -139,7 +142,7 @@ fn bodies(program: &[u8]) -> wasmparser::Result<HashMap<u32, Body>> {
 
 #[cfg(test)]
 mod tests {
-    use super::CallSites;
+    use super::{CallSites, LinesError};
 
     /// The text of the calls of `stack` in a module with `functions`, whose section
     /// `gleam.lines` gives the name `f` to the function 0 and the line of
@@ -158,6 +161,7 @@ mod tests {
         ))
         .expect("a valid module");
         CallSites::of(&program)
+            .expect("a valid section")
             .expect("a module with lines")
             .calls(stack)
             .iter()
@@ -230,5 +234,24 @@ mod tests {
             calls(functions, &[(3, 5), (5, 6)], &[1, 0]),
             ["at f (m.gleam)"]
         );
+    }
+
+    #[test]
+    fn a_section_with_a_string_index_past_its_strings_is_an_error() {
+        let program = wat::parse_str(
+            r#"(module (func)
+                (@custom "gleam.lines" "\02\01f\0bsrc/m.gleam" "\01\00\05\01" "\00"))"#,
+        )
+        .expect("a valid module");
+        assert!(matches!(
+            CallSites::of(&program),
+            Err(LinesError::StringIndex(5))
+        ));
+    }
+
+    #[test]
+    fn a_module_without_the_section_has_no_calls() {
+        let program = wat::parse_str("(module (func))").expect("a valid module");
+        assert!(matches!(CallSites::of(&program), Ok(None)));
     }
 }

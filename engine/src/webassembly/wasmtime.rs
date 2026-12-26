@@ -3,7 +3,7 @@
 use std::num::NonZeroUsize;
 use std::sync::LazyLock;
 
-use gleam_core::webassembly::Lines;
+use gleam_core::webassembly::{Lines, LinesError};
 use wasmtime::{
     AnyRef, Caller, Config, Engine, Extern, Func, GcHeapOutOfMemory, Linker, Module, Rooted, Store,
     ThrownException, Trap, UnknownImportError, UpdateDeadline, Val, WasmBacktrace,
@@ -13,7 +13,7 @@ use super::Ending;
 use super::imports::{
     self, Errno, ProgramState, SGLEAM, WASI, WASM_TRY, errno, memory_functions, unknown_import,
 };
-use super::stack_overflow::{Call, MAX_FRAMES, StackOverflow};
+use super::stack_overflow::{Call, MAX_FRAMES, StackOverflow, invalid_lines};
 use super::ticker::Ticker;
 use crate::error::SgleamError;
 use crate::host::check_interrupt;
@@ -114,7 +114,9 @@ fn ending(err: wasmtime::Error, program: &[u8]) -> Result<Ending, SgleamError> {
         match trap {
             Trap::Interrupt => Ending::Interrupted,
             Trap::StackOverflow => {
-                Ending::StackOverflow(overflow(&err, Lines::of(program).as_ref()))
+                let lines = Lines::of(program)
+                    .map_err(|lines_err| SgleamError::Other(invalid_lines(&lines_err).into()))?;
+                Ending::StackOverflow(overflow(&err, lines.as_ref()))
             }
             Trap::AllocationTooLarge => Ending::OutOfMemory,
             trap => Ending::Trap(trap.to_string()),
@@ -185,17 +187,23 @@ fn add_functions(linker: &mut Linker<ProgramState>, program: &[u8]) -> wasmtime:
 /// Calls `f` with `x`, and returns 0, or 1 when a stack overflow ended the
 /// call, whose calls `sgleam.stack_overflow` gives. Every other error goes on,
 /// as an exit, an interrupt or an exception has to end the call of the program
-/// too.
+/// too. A `gleam.lines` that can not be read ends the program.
 fn wasm_try(
     mut caller: Caller<'_, ProgramState>,
     f: Option<Func>,
     x: Option<Rooted<AnyRef>>,
-    lines: &LazyLock<Option<Lines>, impl FnOnce() -> Option<Lines>>,
+    lines: &LazyLock<
+        Result<Option<Lines>, LinesError>,
+        impl FnOnce() -> Result<Option<Lines>, LinesError>,
+    >,
 ) -> wasmtime::Result<i32> {
     let f = f.ok_or_else(|| wasmtime::Error::new(Trap::NullReference))?;
     match f.call(&mut caller, &[Val::AnyRef(x)], &mut []) {
         Ok(()) => Ok(0),
         Err(err) if err.downcast_ref::<Trap>() == Some(&Trap::StackOverflow) => {
+            let lines = lines
+                .as_ref()
+                .map_err(|lines_err| wasmtime::Error::msg(invalid_lines(lines_err)))?;
             let overflow = overflow(&err, lines.as_ref());
             caller.data_mut().caught(&overflow);
             Ok(1)
