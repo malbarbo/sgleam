@@ -3950,7 +3950,6 @@ fn normalize_durations(s: &str) -> String {
     result
 }
 
-#[allow(dead_code)]
 fn run_sgleam_cmd_native_only(args: &[&str], input: Option<&str>) -> (String, String) {
     run_native(args, input)
 }
