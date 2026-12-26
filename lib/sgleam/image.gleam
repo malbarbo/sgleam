@@ -531,52 +531,43 @@ fn commands_box(commands: List(PathCmd)) -> #(Float, Float, Float, Float)
 // * PathCmd transforms
 // **************************
 
-fn cmd_translate(cmd: PathCmd, dx: Float, dy: Float) -> PathCmd {
+/// `cmd` with each of its points mapped by `p`, and the radii, the rotation
+/// and the sweep of an arc mapped by `arc`.
+fn cmd_map(
+  cmd: PathCmd,
+  p: fn(Pointf) -> Pointf,
+  arc: fn(Float, Float, Float, Bool) -> #(Float, Float, Float, Bool),
+) -> PathCmd {
   case cmd {
-    MoveTo(p) -> MoveTo(point_translate(p, dx, dy))
-    LineTo(p) -> LineTo(point_translate(p, dx, dy))
-    QuadTo(c, e) ->
-      QuadTo(point_translate(c, dx, dy), point_translate(e, dx, dy))
-    CubicTo(c1, c2, e) ->
-      CubicTo(
-        point_translate(c1, dx, dy),
-        point_translate(c2, dx, dy),
-        point_translate(e, dx, dy),
-      )
-    ArcTo(rx, ry, rot, la, sw, e) ->
-      ArcTo(rx, ry, rot, la, sw, point_translate(e, dx, dy))
+    MoveTo(e) -> MoveTo(p(e))
+    LineTo(e) -> LineTo(p(e))
+    QuadTo(c, e) -> QuadTo(p(c), p(e))
+    CubicTo(c1, c2, e) -> CubicTo(p(c1), p(c2), p(e))
+    ArcTo(rx, ry, rot, la, sw, e) -> {
+      let #(rx, ry, rot, sw) = arc(rx, ry, rot, sw)
+      ArcTo(rx, ry, rot, la, sw, p(e))
+    }
   }
 }
 
+fn cmd_translate(cmd: PathCmd, dx: Float, dy: Float) -> PathCmd {
+  cmd_map(cmd, point_translate(_, dx, dy), fn(rx, ry, rot, sw) {
+    #(rx, ry, rot, sw)
+  })
+}
+
 fn cmd_rotate(cmd: PathCmd, center: Pointf, angle: Float) -> PathCmd {
-  case cmd {
-    MoveTo(p) -> MoveTo(point_rotate(p, center, angle))
-    LineTo(p) -> LineTo(point_rotate(p, center, angle))
-    QuadTo(c, e) ->
-      QuadTo(point_rotate(c, center, angle), point_rotate(e, center, angle))
-    CubicTo(c1, c2, e) ->
-      CubicTo(
-        point_rotate(c1, center, angle),
-        point_rotate(c2, center, angle),
-        point_rotate(e, center, angle),
-      )
-    ArcTo(rx, ry, rot, la, sw, e) ->
-      ArcTo(rx, ry, rot +. angle, la, sw, point_rotate(e, center, angle))
-  }
+  cmd_map(cmd, point_rotate(_, center, angle), fn(rx, ry, rot, sw) {
+    #(rx, ry, rot +. angle, sw)
+  })
 }
 
 fn cmd_scale(cmd: PathCmd, x_factor: Float, y_factor: Float) -> PathCmd {
   let sp = fn(p: Pointf) { Pointf(p.x *. x_factor, p.y *. y_factor) }
-  case cmd {
-    MoveTo(p) -> MoveTo(sp(p))
-    LineTo(p) -> LineTo(sp(p))
-    QuadTo(c, e) -> QuadTo(sp(c), sp(e))
-    CubicTo(c1, c2, e) -> CubicTo(sp(c1), sp(c2), sp(e))
-    ArcTo(rx, ry, rot, la, sw, e) -> {
-      let #(rx, ry, rot) = arc_scale(rx, ry, rot, x_factor, y_factor)
-      ArcTo(rx, ry, rot, la, sw, sp(e))
-    }
-  }
+  cmd_map(cmd, sp, fn(rx, ry, rot, sw) {
+    let #(rx, ry, rot) = arc_scale(rx, ry, rot, x_factor, y_factor)
+    #(rx, ry, rot, sw)
+  })
 }
 
 fn arc_scale(
@@ -610,13 +601,7 @@ fn arc_scale(
 }
 
 fn cmd_flip(cmd: PathCmd, pf: fn(Pointf) -> Pointf) -> PathCmd {
-  case cmd {
-    MoveTo(p) -> MoveTo(pf(p))
-    LineTo(p) -> LineTo(pf(p))
-    QuadTo(c, e) -> QuadTo(pf(c), pf(e))
-    CubicTo(c1, c2, e) -> CubicTo(pf(c1), pf(c2), pf(e))
-    ArcTo(rx, ry, rot, la, sw, e) -> ArcTo(rx, ry, 0.0 -. rot, la, !sw, pf(e))
-  }
+  cmd_map(cmd, pf, fn(rx, ry, rot, sw) { #(rx, ry, 0.0 -. rot, !sw) })
 }
 
 fn points_to_path(points: List(Pointf), style: Style) -> Image {
