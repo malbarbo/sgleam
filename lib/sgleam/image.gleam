@@ -1837,11 +1837,7 @@ pub fn place_imagesf(
   positions: List(Pointf),
   images: List(Image),
 ) -> Image {
-  case positions, images {
-    [pos, ..rest_pos], [img, ..rest_imgs] ->
-      place_imagesf(place_imagef(scene, pos.x, pos.y, img), rest_pos, rest_imgs)
-    _, _ -> scene
-  }
+  place_images_alignf(scene, positions, Center, Middle, images)
 }
 
 pub fn place_images(
