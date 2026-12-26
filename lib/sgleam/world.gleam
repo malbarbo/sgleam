@@ -121,43 +121,31 @@ pub fn stop_when(world: World(a), handler: StopWhen(a)) -> World(a) {
 
 pub fn on_key_press(world: World(a), handler: OnKey(a)) -> World(a) {
   let World(inner) = world
-  World(
-    mworld.on_key_press(inner, fn(state, _player, event) {
-      handler(state, event)
-    }),
-  )
+  World(mworld.on_key_press(inner, without_player(handler)))
 }
 
 pub fn on_key_down(world: World(a), handler: OnKey(a)) -> World(a) {
   let World(inner) = world
-  World(
-    mworld.on_key_down(inner, fn(state, _player, event) {
-      handler(state, event)
-    }),
-  )
+  World(mworld.on_key_down(inner, without_player(handler)))
 }
 
 pub fn on_key_up(world: World(a), handler: OnKey(a)) -> World(a) {
   let World(inner) = world
-  World(
-    mworld.on_key_up(inner, fn(state, _player, event) { handler(state, event) }),
-  )
+  World(mworld.on_key_up(inner, without_player(handler)))
 }
 
 pub fn on_pad_down(world: World(a), handler: OnPad(a)) -> World(a) {
   let World(inner) = world
-  World(
-    mworld.on_pad_down(inner, fn(state, _player, event) {
-      handler(state, event)
-    }),
-  )
+  World(mworld.on_pad_down(inner, without_player(handler)))
 }
 
 pub fn on_pad_up(world: World(a), handler: OnPad(a)) -> World(a) {
   let World(inner) = world
-  World(
-    mworld.on_pad_up(inner, fn(state, _player, event) { handler(state, event) }),
-  )
+  World(mworld.on_pad_up(inner, without_player(handler)))
+}
+
+fn without_player(handler: fn(a, e) -> a) -> fn(a, mworld.Player, e) -> a {
+  fn(state, _player, event) { handler(state, event) }
 }
 
 /// Sends a key that `mapping` turns into a pad button to `on_pad_down` and
