@@ -47,6 +47,10 @@ What is open, one line each, with where its detail lives.
 - **`sgleam server` on Windows** fails with `StageError::NoSession`:
   sinteract opens the session only on fd 3 and fd 4, which exist on Unix and
   WASI but not on Windows.
+- **WAMR, the funcref of `wasm_try`**: `wasm_try` calls any funcref as
+  `(ref) -> ()` without checking its type, and `check_program` in
+  `engine/src/webassembly/wamr.rs` can not see the type of the funcref that
+  the program passes at run time.
 
 ## Waiting for a decision
 
