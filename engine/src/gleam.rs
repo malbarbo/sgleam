@@ -688,13 +688,13 @@ fn validate_path(path: &Utf8Path) -> bool {
         return false;
     }
 
-    if RESERVED.contains(&stem) {
-        eprintln!("Ignoring `{path}`: `{stem}` is a reserved module name.");
-        return false;
-    }
-
-    if let Some(dir) = path.iter().next().filter(|dir| RESERVED.contains(dir)) {
-        eprintln!("Ignoring `{path}`: `{dir}` is a reserved directory.");
+    // Only the first segment of the module name is reserved, so
+    // `util/gleam.gleam` is a module of its own.
+    let module = path.with_extension("");
+    let module = module.iter().collect::<Vec<_>>().join("/");
+    if is_builtin_module(&module) {
+        let head = module.split('/').next().unwrap_or("");
+        eprintln!("Ignoring `{path}`: `{head}` is a reserved module name.");
         return false;
     }
 
@@ -780,5 +780,25 @@ impl WarningEmitterIO for ConsoleWarningEmitter {
             warning => warning,
         };
         show_diagnostics(&mut [warning.to_diagnostic()]);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validate_path_refuses_only_a_reserved_namespace() {
+        for path in ["util/gleam.gleam", "util/sgleam.gleam"] {
+            assert!(validate_path(Utf8Path::new(path)), "{path}");
+        }
+        for path in [
+            "gleam.gleam",
+            "sgleam.gleam",
+            "gleam/x.gleam",
+            "sgleam/x.gleam",
+        ] {
+            assert!(!validate_path(Utf8Path::new(path)), "{path}");
+        }
     }
 }
