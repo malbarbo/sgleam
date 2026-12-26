@@ -847,9 +847,14 @@ impl Style {
 
     /// Returns `true` if the path draws a thin outline on half pixels, `false`
     /// otherwise. A width of 1 is the width an outline has by default, so it
-    /// draws the same.
+    /// draws the same, and a fill that paints nothing counts as no fill.
     fn aligned(&self) -> bool {
-        self.stroke.is_some() && self.fill.is_none() && self.stroke_width.is_none_or(|w| w == 1.0)
+        self.stroke
+            .is_some_and(|c| paint(c, self.stroke_opacity).is_some())
+            && self
+                .fill
+                .is_none_or(|c| paint(c, self.fill_opacity).is_none())
+            && self.stroke_width.is_none_or(|w| w == 1.0)
     }
 
     /// The style of a path, with every sub-path closed when `closed` is
