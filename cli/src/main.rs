@@ -408,7 +408,10 @@ fn run_interactive(
 
     let mut project = Project::default();
     let built = copy_files_and_build(&mut project, paths)?;
-    let module = built.files().next().and_then(|(_, module)| module);
+    let module = match built.files().next() {
+        Some((path, None)) => return Err(SgleamError::NotAModule { path: path.into() }),
+        first => first.and_then(|(_, module)| module),
+    };
 
     let engine = QuickJsEngine::new(project.fs.clone(), options)?;
     let mut shell = Shell::new(Repl::new(project, module, engine));

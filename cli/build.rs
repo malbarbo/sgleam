@@ -9,6 +9,7 @@ fn main() {
     let mut src = String::new();
     let all: fn(&str) -> bool = |_| true;
     let checks: fn(&str) -> bool = |name| name.starts_with("check");
+    let reserved: fn(&str) -> bool = |name| name == "gleam.gleam" || name == "sgleam.gleam";
     // Each row is the directory, the snapshot, the arguments before the file,
     // the function of `integration.rs` that runs the test, and the files to
     // keep. With `-d none` a world opens no display, and prints the word
@@ -23,6 +24,7 @@ fn main() {
         ("tests/images", "run_images", "run -d none", "check_image", all),
         ("tests/inputs", "run_wasm", "wasm", "check", all),
         ("tests/inputs", "test_wasm", "wasm-test", "check", checks),
+        ("tests/inputs", "check_file", "check", "check", reserved),
     ];
     for (dir, snapshot, args, check, keep) in rows {
         tests(&mut src, dir, snapshot, args, check, keep);

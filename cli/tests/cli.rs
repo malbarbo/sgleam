@@ -1570,6 +1570,20 @@ fn repl_const_update_in_guard_reaches_its_constructor() {
     );
 }
 
+/// A file that is not a module is refused, and the REPL does not start
+/// without it.
+#[test]
+fn repl_refuses_a_file_that_is_not_a_module() {
+    let output = run_in_dir(
+        &[("gleam.gleam", "pub fn f() { 1 }\n")],
+        &["repl", "-q", "gleam.gleam"],
+        Some("f()"),
+    );
+    let err = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "stderr: {err}");
+    assert!(err.contains("not a module"), "stderr: {err}");
+}
+
 #[test]
 fn repl_const_of_a_user_module_in_guard() {
     let out = out_in_dir(

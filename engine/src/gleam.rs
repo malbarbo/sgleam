@@ -37,7 +37,10 @@ use std::{
 };
 use tar::Archive;
 
-use crate::{GLEAM_STDLIB, error::show_diagnostics};
+use crate::{
+    GLEAM_STDLIB,
+    error::{SgleamError, show_diagnostics},
+};
 
 #[derive(Clone)]
 pub struct Project {
@@ -582,9 +585,11 @@ pub fn copy_files_and_build(
     Ok(Built { modules, files })
 }
 
-/// Compiles `paths`, and shows the warnings, without running anything.
-pub fn check(paths: &[Utf8PathBuf]) -> Result<(), Error> {
-    copy_files_and_build(&mut Project::default(), paths)?;
+/// Compiles `paths`, and shows the warnings, without running anything. A path
+/// that is not a module is an error.
+pub fn check(paths: &[Utf8PathBuf]) -> Result<(), SgleamError> {
+    let built = copy_files_and_build(&mut Project::default(), paths)?;
+    crate::program::user_modules(paths, &built)?;
     Ok(())
 }
 
