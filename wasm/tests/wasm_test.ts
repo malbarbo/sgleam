@@ -618,11 +618,7 @@ Deno.test("format code", async () => {
   ctx.exports.string_deallocate(ptr, len);
   assertEquals(resultPtr !== 0, true, "format should return non-null");
   const formatted = takeCstr(ctx.exports, resultPtr);
-  assertEquals(
-    formatted.includes("pub fn f"),
-    true,
-    "should contain formatted function",
-  );
+  assertEquals(formatted, "pub fn f(x: Int) {\n  x + 1\n}\n");
 });
 
 Deno.test("format says why it gives null for a code with a NUL", async () => {
