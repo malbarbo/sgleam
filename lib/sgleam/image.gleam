@@ -633,32 +633,36 @@ fn points_to_path(points: List(Pointf), style: Style) -> Image {
 // * Align
 // **************************
 
-fn x_place_dx(x_place: XPlace, wa: Float, wb: Float) -> #(Float, Float) {
+/// The part of the free width that goes to the left of an image placed at
+/// `x_place`.
+fn x_fraction(x_place: XPlace) -> Float {
   case x_place {
-    Left -> #(0.0, 0.0)
-    Center -> {
-      let wm = float.max(wa, wb)
-      #(mid(wm, wa), mid(wm, wb))
-    }
-    Right -> {
-      let wm = float.max(wa, wb)
-      #(wm -. wa, wm -. wb)
-    }
+    Left -> 0.0
+    Center -> 0.5
+    Right -> 1.0
   }
 }
 
-fn y_place_dy(y_place: YPlace, ha: Float, hb: Float) -> #(Float, Float) {
+/// The part of the free height that goes above an image placed at
+/// `y_place`.
+fn y_fraction(y_place: YPlace) -> Float {
   case y_place {
-    Top -> #(0.0, 0.0)
-    Middle -> {
-      let hm = float.max(ha, hb)
-      #(mid(hm, ha), mid(hm, hb))
-    }
-    Bottom -> {
-      let hm = float.max(ha, hb)
-      #(hm -. ha, hm -. hb)
-    }
+    Top -> 0.0
+    Middle -> 0.5
+    Bottom -> 1.0
   }
+}
+
+fn x_place_dx(x_place: XPlace, wa: Float, wb: Float) -> #(Float, Float) {
+  let f = x_fraction(x_place)
+  let wm = float.max(wa, wb)
+  #({ wm -. wa } *. f, { wm -. wb } *. f)
+}
+
+fn y_place_dy(y_place: YPlace, ha: Float, hb: Float) -> #(Float, Float) {
+  let f = y_fraction(y_place)
+  let hm = float.max(ha, hb)
+  #({ hm -. ha } *. f, { hm -. hb } *. f)
 }
 
 // **************************
@@ -1581,16 +1585,8 @@ pub fn crop_alignf(
   let crop_height = positive(crop_height)
   // The offset is negative when the crop is larger than the image, which
   // puts the image at the right or bottom of the crop.
-  let dx = case x_place {
-    Left -> 0.0
-    Center -> mid(widthf(img), crop_width)
-    Right -> widthf(img) -. crop_width
-  }
-  let dy = case y_place {
-    Top -> 0.0
-    Middle -> mid(heightf(img), crop_height)
-    Bottom -> heightf(img) -. crop_height
-  }
+  let dx = { widthf(img) -. crop_width } *. x_fraction(x_place)
+  let dy = { heightf(img) -. crop_height } *. y_fraction(y_place)
   cropf(img, dx, dy, crop_width, crop_height)
 }
 
@@ -1815,16 +1811,8 @@ pub fn place_image_alignf(
   img: Image,
 ) -> Image {
   let #(width, height) = dimensionf(img)
-  let dx = case x_place {
-    Center -> width /. -2.0
-    Left -> 0.0
-    Right -> 0.0 -. width
-  }
-  let dy = case y_place {
-    Bottom -> 0.0 -. height
-    Middle -> height /. -2.0
-    Top -> 0.0
-  }
+  let dx = 0.0 -. width *. x_fraction(x_place)
+  let dy = 0.0 -. height *. y_fraction(y_place)
   place(scene, img, Pointf(x +. dx, y +. dy))
 }
 
