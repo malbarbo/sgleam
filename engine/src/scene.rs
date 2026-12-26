@@ -129,13 +129,6 @@ fn pixels(ctx: &Ctx, runs: Vec<Run>, width: f64, height: f64) -> Result<Vec<u8>>
     }
 }
 
-/// The elements of `image`, in runs that share a region, in drawing order.
-fn leaves(image: &Object) -> Result<Vec<Run>> {
-    let mut runs = Vec::new();
-    walk(image, (0.0, 0.0), &None, &mut runs)?;
-    Ok(runs)
-}
-
 /// Puts `runs` into `scene`. A crop inside another becomes one clip of the
 /// two boxes together, so no clip of the scene holds another, and the
 /// nesting limit of sinteract drops nothing.
@@ -198,12 +191,12 @@ impl Leaf {
     }
 }
 
-/// Appends the elements of `image`, moved by `at`, to `runs`, which groups
-/// the elements in a row that share a region, in drawing order. The nodes
-/// wait on a stack of their own, so a deep image does not overflow the stack
-/// of the thread.
-fn walk<'js>(image: &Object<'js>, at: Offset, region: &Region, runs: &mut Vec<Run>) -> Result<()> {
-    let mut pending = vec![(image.clone(), at, Rc::new(region.clone()))];
+/// The elements of `image`, in runs that share a region, in drawing order.
+/// The nodes wait on a stack of their own, so a deep image does not overflow
+/// the stack of the thread.
+fn leaves<'js>(image: &Object<'js>) -> Result<Vec<Run>> {
+    let mut runs: Vec<Run> = Vec::new();
+    let mut pending = vec![(image.clone(), (0.0, 0.0), Rc::new(None))];
     // A program often places one shape in many places, so each `Path` is
     // read from JavaScript once.
     let mut shapes: HashMap<Value<'js>, Option<Shape>> = HashMap::new();
@@ -266,7 +259,7 @@ fn walk<'js>(image: &Object<'js>, at: Offset, region: &Region, runs: &mut Vec<Ru
             _ => runs.push((region.clone(), vec![leaf])),
         }
     }
-    Ok(())
+    Ok(runs)
 }
 
 /// `at` moved by the point `by`.
