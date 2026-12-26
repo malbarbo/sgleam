@@ -243,6 +243,17 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_start_with_another_type_does_not_run() {
+        for start in [
+            r#"(func (export "_start") (result i32) (i32.const 0))"#,
+            r#"(func (export "_start") (param i32))"#,
+        ] {
+            let (result, _) = run(&format!("(module {start})"));
+            assert!(matches!(result, Err(SgleamError::Other(_))), "{start}");
+        }
+    }
+
     /// More than the 88_000 calls of the JavaScript target.
     #[test]
     fn four_hundred_thousand_nested_calls_fit_in_the_stack() {

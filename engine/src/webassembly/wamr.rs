@@ -12,7 +12,9 @@ use std::sync::Arc;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicPtr, Ordering};
 
-use wasmparser::{CompositeInnerType, Parser, Payload, RefType, SubType, TypeRef, ValType};
+use wasmparser::{
+    CompositeInnerType, ExternalKind, Parser, Payload, RefType, SubType, TypeRef, ValType,
+};
 
 use super::Ending;
 use super::imports::{
@@ -181,7 +183,7 @@ pub(super) fn run(
     state: ProgramState,
 ) -> Result<(Ending, ProgramState), SgleamError> {
     init()?;
-    check_imports(program)?;
+    check_program(program)?;
     let bytes = program.to_vec();
     STATE.set(Some(State {
         program: state,
@@ -332,11 +334,16 @@ fn cannot_run(message: &str) -> SgleamError {
 
 /// WAMR runs a program with an import that no one answers, or that has
 /// another type, until it calls the import. It also takes any two references
-/// for the ones of `wasm_try`.
-fn check_imports(program: &[u8]) -> Result<(), SgleamError> {
+/// for the ones of `wasm_try`. It calls `_start` with no arguments and no
+/// room for results, whatever its type.
+fn check_program(program: &[u8]) -> Result<(), SgleamError> {
     let invalid = |err: wasmparser::BinaryReaderError| cannot_run(&err.to_string());
     let provided = provided_imports();
     let mut types = Vec::new();
+    // The type index of each function, in the order of the function indices:
+    // the imported ones, then the defined ones.
+    let mut func_types = Vec::new();
+    let mut start = None;
     for payload in Parser::new(0).parse_all(program) {
         match payload.map_err(invalid)? {
             Payload::TypeSection(groups) => {
@@ -354,7 +361,10 @@ fn check_imports(program: &[u8]) -> Result<(), SgleamError> {
                         })
                         .ok_or_else(|| unknown_import(import.module, import.name))?;
                     let ty: Option<&SubType> = match import.ty {
-                        TypeRef::Func(index) => types.get(index as usize),
+                        TypeRef::Func(index) => {
+                            func_types.push(index);
+                            types.get(index as usize)
+                        }
                         _ => None,
                     };
                     let same_type = ty.is_some_and(|ty| {
@@ -370,7 +380,33 @@ fn check_imports(program: &[u8]) -> Result<(), SgleamError> {
                     }
                 }
             }
+            Payload::FunctionSection(functions) => {
+                for ty in functions {
+                    func_types.push(ty.map_err(invalid)?);
+                }
+            }
+            Payload::ExportSection(exports) => {
+                for export in exports {
+                    let export = export.map_err(invalid)?;
+                    if export.name == "_start" && export.kind == ExternalKind::Func {
+                        start = Some(export.index);
+                    }
+                }
+            }
             _ => {}
+        }
+    }
+    // A missing `_start` is left to the lookup of the instance.
+    if let Some(start) = start {
+        let ty = func_types
+            .get(start as usize)
+            .and_then(|&ty| types.get(ty as usize));
+        let no_params_no_results = ty.is_some_and(|ty| {
+            matches!(&ty.composite_type.inner, CompositeInnerType::Func(ty)
+                if ty.params().is_empty() && ty.results().is_empty())
+        });
+        if !no_params_no_results {
+            return Err(cannot_run("the export `_start` has another type"));
         }
     }
     Ok(())
@@ -477,8 +513,8 @@ fn call_start(program: &[u8]) -> Result<Option<String>, SgleamError> {
         return Err(cannot_run("no memory for the stack of the program"));
     }
     running.store(instance.0, Ordering::Release);
-    // SAFETY: `start` is a function of the instance of `env`, with no
-    // parameters and no results, as the launcher declares it.
+    // SAFETY: `start` is a function of the instance of `env`, and
+    // `check_program` checked that it takes and returns nothing.
     let returned = unsafe { wasm_runtime_call_wasm(env.0, start, 0, null_mut()) };
     // Before the instance goes.
     drop(ticker);
