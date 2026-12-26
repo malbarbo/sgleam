@@ -111,12 +111,17 @@ fn run(command: &mut Command) {
     assert!(status.success(), "{command:?} failed");
 }
 
+/// A `git` command that works on the repository at `repo`.
+fn git(repo: &Path) -> Command {
+    let mut command = Command::new("git");
+    command.arg("-C").arg(repo);
+    command
+}
+
 /// Returns `true` if the clone at `repo` already has `revision`, `false`
 /// otherwise. A clone that has it needs no pull, and so no network.
 fn has_revision(repo: &Path, revision: &str) -> bool {
-    Command::new("git")
-        .arg("-C")
-        .arg(repo)
+    git(repo)
         .args(["rev-parse", "--verify", "--quiet"])
         .arg(format!("{revision}^{{commit}}"))
         .output()
@@ -177,13 +182,11 @@ fn create_tar(outdir: &Path, name: &str, hash: &str) {
             .args(["clone", "https://github.com/malbarbo/gleam-stdlib"])
             .arg(stdlib));
     } else if !has_revision(stdlib, hash) {
-        env::set_current_dir(stdlib).unwrap();
-        run(Command::new("git").args(["checkout", "main"]));
-        run(Command::new("git").args(["pull", "--all"]));
+        run(git(stdlib).args(["checkout", "main"]));
+        run(git(stdlib).args(["pull", "--all"]));
     }
 
-    env::set_current_dir(stdlib).unwrap();
-    run(Command::new("git").args(["checkout", hash]));
+    run(git(stdlib).args(["checkout", hash]));
 
     let stdlib_src = stdlib.join("src");
     let tar_file = fs::File::create(&tar).expect("create tar file");
