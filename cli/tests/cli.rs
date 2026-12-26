@@ -3335,13 +3335,15 @@ fn repl_of_a_file_that_does_not_compile_agrees_between_backends() {
 #[cfg(feature = "wasm-backend")]
 #[test]
 fn check_output_agrees_between_backends() {
-    // Not a file with examples: the wasm wrapper reaches `check` through
-    // `repl_new`, which runs them. Nor `Invalid.gleam`, whose whole diagnostic
-    // is about a file name the wasm library is never given, nor `gleam.gleam`.
+    // `check_eq.gleam` has a failing example, which `check` does not run.
+    // Not `Invalid.gleam`, whose whole diagnostic is about a file name the
+    // wasm library is never given, nor `gleam.gleam`.
     for file in [
+        "tests/inputs/check_eq.gleam",
         "tests/inputs/hello_world.gleam",
         "tests/inputs/import_unknown.gleam",
         "tests/inputs/main_todo.gleam",
+        "tests/inputs/unused_import.gleam",
     ] {
         run_sgleam_cmd(&["check", file], None);
     }

@@ -3,6 +3,7 @@
 // Rust integration tests in cli/tests/cli.rs can run both backends.
 
 import {
+  checkExport,
   encodeString,
   runExport,
   takeCstr,
@@ -240,11 +241,10 @@ async function runFile(opts: {
   );
 }
 
-// `test` has an export of its own, which gives the exit code: `repl_new`
-// shows a failed example and still gives a session. `check` goes through
-// `repl_new`, which compiles and prints the diagnostics. It runs the
-// `_examples` too, so a file with examples is not one this can be asked to
-// check.
+// `test` and `check` have exports of their own, which give the exit code:
+// `repl_new` shows a failed example and still gives a session. It also runs
+// the `_examples`, which `check` does not, and hides the warnings that the
+// REPL treats as noise, such as an unused import.
 async function runTest(opts: {
   number: boolean;
   file: string;
@@ -259,13 +259,18 @@ async function runTest(opts: {
   );
 }
 
-async function runCheck(file: string): Promise<number> {
-  const source = await loadSource(file);
-  const ctx = await loadWasm(["sgleam", "check", file], "");
-  const repl = newRepl(ctx.exports, source, false);
-  if (repl === 0) return 1;
-  ctx.exports.repl_destroy(repl);
-  return 0;
+async function runCheck(opts: {
+  number: boolean;
+  file: string;
+}): Promise<number> {
+  const source = await loadSource(opts.file);
+  const ctx = await loadWasm(["sgleam", "check", opts.file], "");
+  return withSource(
+    ctx.exports,
+    source,
+    config(opts.number),
+    checkExport(ctx.exports),
+  );
 }
 
 type ParsedArgs =
@@ -376,7 +381,7 @@ async function main(): Promise<number> {
       }
       return parsed.command === "test"
         ? await runTest({ number: parsed.number, file: parsed.file })
-        : await runCheck(parsed.file);
+        : await runCheck({ number: parsed.number, file: parsed.file });
     case "unknown":
       writeOut(2, `error: unknown argument: ${parsed.arg}\n`);
       return 1;

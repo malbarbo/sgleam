@@ -1,0 +1,13 @@
+---
+source: cli/tests/integration.rs
+---
+STDOUT
+Hello world!
+STDERR
+warning: Unused imported module
+  ┌─ unused_import.gleam:1:1
+  │
+1 │ import gleam/list
+  │ ^^^^^^^^^^^^^^^^^ This imported module is never used
+
+Hint: You can safely remove it.

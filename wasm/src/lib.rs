@@ -289,6 +289,24 @@ pub unsafe extern "C" fn test(
     )
 }
 
+/// Compiles `code` and shows its warnings, as `sgleam check` does, without
+/// running the examples. Returns 0 if it compiled, 1 otherwise. The file is
+/// always `user.gleam`, so the refusal of a path that is not a module, the
+/// rest of `sgleam check`, has nothing to refuse. Only the `wasm/sgleam.ts`
+/// wrapper calls it. The page compiles through `repl_new`, which hides the
+/// warnings the REPL treats as noise.
+#[cfg(feature = "wasm-backend")]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn check(
+    code_ptr: *mut u8,
+    code_len: usize,
+    config_ptr: *mut u8,
+    config_len: usize,
+) -> u32 {
+    init();
+    exit_code(compile_user(code_ptr, code_len, config_ptr, config_len).map(|_| ()))
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn repl_run(repl: *mut Session, ptr: *mut u8, len: usize) -> u32 {
     init();

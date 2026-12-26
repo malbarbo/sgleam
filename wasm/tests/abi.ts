@@ -9,7 +9,8 @@ export interface WasmExports {
     config_ptr: number,
     config_len: number,
   ): number;
-  // Only the binary with the feature `wasm-backend` has `run` and `test`.
+  // Only the binary with the feature `wasm-backend` has `run`, `test` and
+  // `check`.
   run?(
     code_ptr: number,
     code_len: number,
@@ -17,6 +18,12 @@ export interface WasmExports {
     config_len: number,
   ): number;
   test?(
+    code_ptr: number,
+    code_len: number,
+    config_ptr: number,
+    config_len: number,
+  ): number;
+  check?(
     code_ptr: number,
     code_len: number,
     config_ptr: number,
@@ -110,4 +117,9 @@ export function runExport(exports: WasmExports): Entry {
 // The `test` export.
 export function testExport(exports: WasmExports): Entry {
   return backendExport(exports.test, "test");
+}
+
+// The `check` export.
+export function checkExport(exports: WasmExports): Entry {
+  return backendExport(exports.check, "check");
 }
