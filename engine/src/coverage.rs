@@ -551,10 +551,8 @@ impl Marker<'_> {
                         location.start,
                         format!("{}.{mark}({n}.0) {op} ", self.alias),
                     );
-                    self.expression(right);
-                } else {
-                    self.expression(right);
                 }
+                self.expression(right);
             }
 
             UntypedExpr::Pipeline { expressions } => {
