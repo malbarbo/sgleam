@@ -302,22 +302,18 @@ async function runCompiled(
   return 0;
 }
 
-interface ParsedArgs {
-  command: "repl" | "format" | "run" | "test" | "check" | "welcome" | "unknown";
-  quiet: boolean;
-  number: boolean;
-  file: string | null;
-  unknown?: string;
-}
+type ParsedArgs =
+  | { command: "welcome" }
+  | { command: "unknown"; arg: string }
+  | { command: "repl"; quiet: boolean; number: boolean; file: string | null }
+  | {
+    command: "run" | "test" | "check" | "format";
+    number: boolean;
+    file: string | null;
+  };
 
 function unknownArg(arg: string): ParsedArgs {
-  return {
-    command: "unknown",
-    quiet: false,
-    number: false,
-    file: null,
-    unknown: arg,
-  };
+  return { command: "unknown", arg };
 }
 
 const DISPLAY_MODES = ["window", "kitty", "sixel", "blocks", "none"];
@@ -334,11 +330,11 @@ function displayFlag(arg: string): string | undefined | null {
 
 function parseArgs(argv: string[]): ParsedArgs {
   if (argv.length === 0) {
-    return { command: "welcome", quiet: false, number: false, file: null };
+    return { command: "welcome" };
   }
 
   const first = argv[0];
-  let command: ParsedArgs["command"];
+  let command: "repl" | "run" | "test" | "check" | "format";
   let rest: string[];
   if (
     first === "repl" || first === "format" || first === "run" ||
@@ -373,7 +369,9 @@ function parseArgs(argv: string[]): ParsedArgs {
     else return unknownArg(arg);
   }
 
-  return { command, quiet, number, file };
+  return command === "repl"
+    ? { command, quiet, number, file }
+    : { command, number, file };
 }
 
 async function runWelcome(): Promise<number> {
@@ -412,7 +410,7 @@ async function main(): Promise<number> {
       }
       return await runCompiled(parsed.command, parsed.file);
     case "unknown":
-      writeOut(2, `error: unknown argument: ${parsed.unknown}\n`);
+      writeOut(2, `error: unknown argument: ${parsed.arg}\n`);
       return 1;
   }
 }
