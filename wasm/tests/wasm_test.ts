@@ -1044,17 +1044,17 @@ Deno.test("repl_coverage is null when repl_new measured nothing", async () => {
 
 Deno.test("repl_new config bigint=true enables BigInt", async () => {
   const ctx = await newRepl("", { bigint: true });
-  const r = run(ctx, "1 + 2");
+  const r = run(ctx, "9_007_199_254_740_993");
   assertEquals(r.result, REPL_OK);
-  assertEquals(r.stdout, "3\n");
+  assertEquals(r.stdout, "9007199254740993\n");
   destroy(ctx);
 });
 
 Deno.test("repl_new config bigint=false disables BigInt", async () => {
   const ctx = await newRepl("", { bigint: false });
-  const r = run(ctx, "1 + 2");
+  const r = run(ctx, "9_007_199_254_740_993");
   assertEquals(r.result, REPL_OK);
-  assertEquals(r.stdout, "3\n");
+  assertEquals(r.stdout, "9007199254740992.0\n");
   destroy(ctx);
 });
 
