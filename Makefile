@@ -9,22 +9,23 @@ release:
 	cargo build --release
 	objcopy --remove-section=.eh_frame --remove-section=.eh_frame_hdr target/release/sgleam
 
-# Build mínimo: strip debug info + remove unwind tables + disable PIE.
-# Usa `cargo rustc` para aplicar -no-pie só ao binário final (proc-macros
-# continuam sendo dylibs PIC). Target-dir dedicado evita invalidar o cache
-# do `release` normal.
+# The smallest build: strips the debug info and the unwind tables and turns
+# PIE off. `cargo rustc` applies -no-pie only to the final binary, so the
+# proc-macros stay PIC dylibs. A target dir of its own keeps the cache of
+# `release`.
 release-min:
 	cargo rustc --release -p sgleam --bin sgleam --target-dir target/min -- \
 	    -C relocation-model=static -C link-arg=-no-pie
 	strip --strip-all target/min/release/sgleam
 	objcopy --remove-section=.eh_frame --remove-section=.eh_frame_hdr target/min/release/sgleam
-	@echo "Artefato em target/min/release/sgleam"
+	@echo "Built target/min/release/sgleam"
 	@ls -lh target/min/release/sgleam
 
-# Como release-min, mas recompila std com optimize_for_size (requer nightly
-# + `rustup component add rust-src --toolchain nightly`). Reduz ~500 KiB
-# sobre release-min ao custo de ~1:30 na primeira build. Panic handler e
-# mensagens permanecem (só removemos debug/unwind/PIE, não panic info).
+# Like release-min, but rebuilds std with optimize_for_size, which needs
+# nightly and `rustup component add rust-src --toolchain nightly`. It saves
+# about 500 KiB over release-min, at the cost of about 1:30 on the first
+# build. The panic handler and its messages stay: only the debug info, the
+# unwind tables and PIE go.
 release-nightly:
 	cargo +nightly rustc --release \
 	    -Z build-std=std,panic_abort \
@@ -34,7 +35,7 @@ release-nightly:
 	    -C relocation-model=static -C link-arg=-no-pie
 	strip --strip-all $(NIGHTLY_BIN)
 	objcopy --remove-section=.eh_frame --remove-section=.eh_frame_hdr $(NIGHTLY_BIN)
-	@echo "Artefato em $(NIGHTLY_BIN)"
+	@echo "Built $(NIGHTLY_BIN)"
 	@ls -lh $(NIGHTLY_BIN)
 
 WASM_BIN = target/$(WASM_TARGET)/release-small/sgleam.wasm
@@ -51,9 +52,9 @@ wasm-test:
 	cargo build -p wasm --target $(WASM_TARGET) --profile release-small --features wasm-backend --target-dir $(WASM_TEST_DIR)
 	$(WASM_OPT) $(WASM_TEST_BIN) -o $(WASM_TEST_BIN)
 
-# Como wasm, mas recompila std com optimize_for_size (requer nightly +
-# `rustup component add rust-src --toolchain nightly`). Target-dir dedicado
-# evita invalidar o cache do `wasm` normal.
+# Like wasm, but rebuilds std with optimize_for_size, which needs nightly and
+# `rustup component add rust-src --toolchain nightly`. A target dir of its own
+# keeps the cache of `wasm`.
 WASM_NIGHTLY_DIR = target/wasm-nightly
 WASM_NIGHTLY_BIN = $(WASM_NIGHTLY_DIR)/$(WASM_TARGET)/release-small/sgleam.wasm
 wasm-nightly:
@@ -64,7 +65,7 @@ wasm-nightly:
 	    --profile release-small \
 	    --target-dir $(WASM_NIGHTLY_DIR)
 	$(WASM_OPT) $(WASM_NIGHTLY_BIN) -o $(WASM_NIGHTLY_BIN)
-	@echo "Artefato em $(WASM_NIGHTLY_BIN)"
+	@echo "Built $(WASM_NIGHTLY_BIN)"
 	@ls -lh $(WASM_NIGHTLY_BIN)
 
 test: test-rs test-wasm test-wasm-cli
