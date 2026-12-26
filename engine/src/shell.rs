@@ -291,8 +291,7 @@ fn format_duration(elapsed: Duration) -> String {
 mod tests {
     use super::*;
 
-    /// The cursor at the end of the input, which is where the tests written
-    /// before there was a cursor put it.
+    /// The cursor at the end of the input, where Enter is usually pressed.
     fn ready_state(src: &str) -> i32 {
         super::ready_state(src, src.len())
     }
