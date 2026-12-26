@@ -1464,7 +1464,6 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "unicode-width",
- "vec1",
  "wasmparser 0.245.1",
  "wasmtime",
  "wat",
