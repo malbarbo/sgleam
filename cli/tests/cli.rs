@@ -4435,3 +4435,19 @@ fn wasm_smain_env_args() {
     );
     assert_eq!(out, "[\"a b\", \"\\\"c\\\\\"]\n");
 }
+
+/// `dirs::data_dir` reads `XDG_DATA_HOME` only on Linux.
+#[test]
+#[cfg(target_os = "linux")]
+fn repl_saves_the_history_on_quit() {
+    let data = tempfile::tempdir().expect("a temporary directory");
+    sgleam()
+        .env("XDG_DATA_HOME", data.path())
+        .args(["repl", "-q"])
+        .write_stdin("1 + 1\n:quit\n")
+        .assert()
+        .success();
+    let history = std::fs::read_to_string(data.path().join("sgleam").join("history"))
+        .expect("the history file");
+    assert!(history.contains("1 + 1"), "history: {history:?}");
+}
