@@ -187,6 +187,8 @@ fn create_tar(outdir: &Path, name: &str, hash: &str) {
     }
 
     run(git(stdlib).args(["checkout", hash]));
+    let version = stdlib_version(&stdlib.join("gleam.toml"));
+    println!("cargo::rustc-env=GLEAM_STDLIB_VERSION={version}");
 
     let stdlib_src = stdlib.join("src");
     let tar_file = fs::File::create(&tar).expect("create tar file");
@@ -198,6 +200,17 @@ fn create_tar(outdir: &Path, name: &str, hash: &str) {
         .expect("finish tar")
         .finish()
         .expect("finish gzip");
+}
+
+/// The `version` of the package in `gleam_toml`, the manifest of the stdlib.
+fn stdlib_version(gleam_toml: &Path) -> String {
+    let manifest = fs::read_to_string(gleam_toml)
+        .unwrap_or_else(|err| panic!("read {}: {err}", gleam_toml.display()));
+    manifest
+        .lines()
+        .find_map(|line| line.strip_prefix("version = "))
+        .map(|version| version.trim().trim_matches('"').to_owned())
+        .unwrap_or_else(|| panic!("{} has no line `version = `", gleam_toml.display()))
 }
 
 /// Students print with `echo`, so gleam/io stays out of the stdlib.
