@@ -75,8 +75,9 @@ ctrlc = "3.4.6"
 stacker = "0.1.23"
 # Writes the logs of tracing (logger.rs).
 tracing-subscriber = { version = "0.3.18", features = ["fmt"] }
-# Runs a program of the webassembly backend of gleam.
-wasmtime = { version = "48", optional = true, default-features = false, features = ["cranelift", "gc", "gc-drc", "parallel-compilation", "runtime"] }
+# Runs a program of the webassembly backend of gleam. gc-copying is the
+# collector that webassembly/wasmtime.rs chooses.
+wasmtime = { version = "48", optional = true, default-features = false, features = ["cranelift", "gc", "gc-copying", "parallel-compilation", "runtime"] }
 # Reads the imports and the calls of a program, for WAMR. It is the version of
 # gleam-core.
 wasmparser = { version = "0.245.1", optional = true, default-features = false, features = ["std", "features"] }

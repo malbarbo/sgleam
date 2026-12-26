@@ -5,8 +5,8 @@ use std::sync::LazyLock;
 
 use gleam_core::webassembly::{Lines, LinesError};
 use wasmtime::{
-    AnyRef, Caller, Config, Engine, Extern, Func, GcHeapOutOfMemory, Linker, Module, Rooted, Store,
-    ThrownException, Trap, UnknownImportError, UpdateDeadline, Val, WasmBacktrace,
+    AnyRef, Caller, Collector, Config, Engine, Extern, Func, GcHeapOutOfMemory, Linker, Module,
+    Rooted, Store, ThrownException, Trap, UnknownImportError, UpdateDeadline, Val, WasmBacktrace,
 };
 
 use super::Ending;
@@ -97,7 +97,11 @@ fn config() -> Config {
         .wasm_backtrace_max_frames(NonZeroUsize::new(MAX_FRAMES))
         // `Engine::new` turns down a wasm stack larger than this one, which
         // only a call with `async` takes.
-        .async_stack_size(MAX_WASM_STACK + HOST_STACK);
+        .async_stack_size(MAX_WASM_STACK + HOST_STACK)
+        // A program that allocates, such as a sort of a list, runs several
+        // times faster than with deferred reference counting, whose free list
+        // and roots take most of its time.
+        .collector(Collector::Copying);
     config
 }
 
