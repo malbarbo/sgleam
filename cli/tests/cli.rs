@@ -2313,12 +2313,12 @@ fn repl_debug() {
         out.contains("pub fn repl_main_"),
         "expected repl_main in generated code"
     );
-    assert!(out.contains("1"), "expected result");
+    assert!(out.lines().any(|l| l == "1"), "{out}");
     assert!(
         !out.contains("repl2_1.gleam"),
         "expected no generated code after :debug off"
     );
-    assert!(out.contains("2"), "expected result");
+    assert!(out.lines().any(|l| l == "2"), "{out}");
 }
 
 #[test]
