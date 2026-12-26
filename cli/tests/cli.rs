@@ -1341,6 +1341,32 @@ fn repl_const_cannot_reference_a_runtime_value() {
 }
 
 #[test]
+fn repl_const_reads_a_name_its_own_input_defines() {
+    assert_eq!(
+        repl_exec(indoc! {"
+            let x = 1
+            const x = 2 const y = x
+            y"
+        }),
+        indoc! {"
+            1
+            2"
+        }
+    );
+    assert_eq!(
+        repl_exec(indoc! {"
+            let x = 1
+            import gleam/int.{max as x} const y = x
+            y(1, 2)"
+        }),
+        indoc! {"
+            1
+            2"
+        }
+    );
+}
+
+#[test]
 fn repl_fn() {
     assert_eq!(
         repl_exec(indoc! {"

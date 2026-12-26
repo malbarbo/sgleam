@@ -1,4 +1,4 @@
-use std::{fmt::Write, rc::Rc, time::Duration};
+use std::{collections::HashSet, fmt::Write, rc::Rc, time::Duration};
 
 use ecow::EcoString;
 use gleam_core::{
@@ -889,11 +889,22 @@ impl<E: Engine> Repl<E> {
                 constant_find_names(&c.value, &mut read, &mut qualified);
             }
         }
+        // A name the input defines or imports shadows an earlier `let`, and
+        // the check runs before the input brings it in.
+        let mut own: HashSet<String> = defined_by(&defs(items)).values.into_iter().collect();
+        own.extend(imports(items).iter().flat_map(|(import, _)| {
+            import
+                .unqualified_values
+                .iter()
+                .map(|value| value.used_name().to_string())
+        }));
         let var = read.iter().find(|name| {
-            self.scope
-                .values
-                .get(*name)
-                .is_some_and(NameEntry::is_binding)
+            !own.contains(*name)
+                && self
+                    .scope
+                    .values
+                    .get(*name)
+                    .is_some_and(NameEntry::is_binding)
         })?;
         Some(format!(
             "`{var}` is a variable, not a constant. A constant can only use \
