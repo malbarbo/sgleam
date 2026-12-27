@@ -1,0 +1,305 @@
+//! Runs the programs of a session, where a program reads the values that the
+//! earlier ones computed.
+
+use srepl::runtime::Why;
+use srepl::runtime::wamr::Wamr;
+use srepl::session::{Cell, Ended, Published, Session as Cells};
+
+use super::super::imports::ProgramState;
+use super::super::ticker::Ticker;
+use super::super::{Ending, Io};
+use super::{State, runtime, stop_if_interrupted};
+use crate::error::SgleamError;
+use crate::host::{self, HostOptions};
+
+/// A program that `gleam_core::webassembly::module` generated for a session.
+/// The name of its module is of no other program of the session.
+pub struct Program {
+    pub wasm: Vec<u8>,
+    /// The names of the exports that a later program imports from the module
+    /// `repl`, when this one returns.
+    pub exports: Vec<String>,
+}
+
+/// The programs that ran, with the values that they computed.
+pub struct Session(Cells<Wamr<State>>);
+
+impl Session {
+    pub fn new(options: HostOptions, io: Io) -> Result<Session, SgleamError> {
+        host::init()?;
+        let state = State::new(ProgramState::new(&[], io, options));
+        Ok(Session(Cells::new(runtime(state)?)))
+    }
+
+    /// Runs the `run` of `program`, and prints its failure, which comes back as
+    /// `UserProgramFailed`. The session goes on after any error. An interrupt
+    /// stops every program until `clear_interrupt`.
+    pub fn run(&mut self, program: Program) -> Result<(), SgleamError> {
+        let Program { wasm, exports } = program;
+        self.0.runtime_mut().state_mut().programs.add(&wasm)?;
+        let publishes = exports
+            .into_iter()
+            .map(|name| Published {
+                name: name.clone(),
+                export: name,
+            })
+            .collect();
+        let ticker = Ticker::start(stop_if_interrupted(self.0.runtime_mut()));
+        let result: Result<(), Why> = match self.0.run(&[Cell { wasm, publishes }]) {
+            Ended::Returned(_) => Ok(()),
+            Ended::Stopped { why, .. } => Err(why),
+        };
+        drop(ticker);
+        let mut state = self.0.runtime_mut().state_mut();
+        // The footer of a display in the terminal has no room for a failure.
+        state.program.close_display();
+        match state.ending(result)? {
+            Ending::Returned => Ok(()),
+            Ending::Exit(_) => Err(SgleamError::UserProgramFailed),
+            Ending::Interrupted => Err(SgleamError::Interrupted),
+            Ending::Failed(failure) => {
+                state.program.print(&failure.to_string());
+                Err(SgleamError::UserProgramFailed)
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::super::tests::Output;
+    use super::{Io, Program, Session};
+    use crate::error::SgleamError;
+    use crate::host::HostOptions;
+
+    fn session() -> (Session, Output) {
+        let stdout = Output::default();
+        let io = Io {
+            stdin: Box::new(std::io::empty()),
+            stdout: Box::new(stdout.clone()),
+            stderr: Box::new(std::io::sink()),
+        };
+        let session = Session::new(HostOptions::default(), io).expect("a session");
+        (session, stdout)
+    }
+
+    fn program(wat: &str, exports: &[&str]) -> Program {
+        Program {
+            wasm: wat::parse_str(wat).expect("a valid module"),
+            exports: exports.iter().map(|name| name.to_string()).collect(),
+        }
+    }
+
+    /// Runs the module `$module` with `fields` after a first program that
+    /// computed the number 42, which it checks.
+    fn check_value(session: &mut Session, module: &str) {
+        let wat = format!(
+            r#"(module ${module}
+                (import "repl" "value" (global $value i32))
+                (func (export "run")
+                  (if (i32.ne (global.get $value) (i32.const 42)) (then (unreachable)))))"#
+        );
+        session
+            .run(program(&wat, &[]))
+            .unwrap_or_else(|err| panic!("{module}: {err:?}"));
+    }
+
+    const VALUE: &str = r#"(module $value
+        (global (export "value") i32 (i32.const 42))
+        (func (export "run")))"#;
+
+    #[test]
+    fn the_session_goes_on_after_each_failure() {
+        let (mut session, out) = session();
+        session.run(program(VALUE, &["value"])).expect("the value");
+        let failures = [
+            ("(unreachable)", "WebAssembly trap: unreachable\n"),
+            ("(throw $failure)", "Uncaught WebAssembly exception\n"),
+            ("(call $exit (i32.const 1))", ""),
+            ("(call $exit (i32.const 0))", ""),
+            ("(call $forever)", "Stack overflow\n"),
+            (
+                "(drop (array.new_default $bytes (i32.const 0x7fffffff)))",
+                "Out of memory\n",
+            ),
+        ];
+        let mut printed = String::new();
+        for (number, (body, message)) in failures.iter().enumerate() {
+            let wat = format!(
+                r#"(module $failure{number}
+                    (import "wasi_snapshot_preview1" "proc_exit" (func $exit (param i32)))
+                    (type $bytes (array (mut i8)))
+                    (tag $failure)
+                    (memory (export "memory") 1)
+                    (func $forever (call $forever) (drop (i32.const 0)))
+                    (func (export "run") {body}))"#
+            );
+            let result = session.run(program(&wat, &[]));
+            assert!(
+                matches!(result, Err(SgleamError::UserProgramFailed)),
+                "{result:?} from {body}"
+            );
+            printed.push_str(message);
+            assert_eq!(out.text(), printed, "{body}");
+            check_value(&mut session, &format!("after{number}"));
+        }
+    }
+
+    #[test]
+    fn a_program_that_does_not_link_leaves_the_session() {
+        let (mut session, _) = session();
+        session.run(program(VALUE, &["value"])).expect("the value");
+        let result = session.run(program(
+            r#"(module $a (import "foo" "bar" (func)) (func (export "run")))"#,
+            &[],
+        ));
+        assert!(
+            matches!(result, Err(SgleamError::UnknownImport { .. })),
+            "{result:?}"
+        );
+        let result = session.run(program(
+            r#"(module $b (import "repl" "missing" (global i32)) (func (export "run")))"#,
+            &[],
+        ));
+        assert!(matches!(result, Err(SgleamError::Other(_))), "{result:?}");
+        check_value(&mut session, "after");
+    }
+
+    #[test]
+    fn a_program_that_fails_does_not_give_its_exports() {
+        let (mut session, _) = session();
+        session.run(program(VALUE, &["value"])).expect("the value");
+        let result = session.run(program(
+            r#"(module $a (global (export "value") i32 (i32.const 7))
+                (func (export "run") (unreachable)))"#,
+            &["value"],
+        ));
+        assert!(result.is_err());
+        check_value(&mut session, "after");
+    }
+
+    #[test]
+    fn two_programs_with_one_module_name_do_not_run() {
+        let (mut session, _) = session();
+        session.run(program(VALUE, &["value"])).expect("the value");
+        let result = session.run(program(VALUE, &["value"]));
+        assert!(matches!(result, Err(SgleamError::Other(_))), "{result:?}");
+    }
+
+    /// The type of `$f` and `$g`, which receive a function of this type and call
+    /// it with themselves.
+    const TYPE: &str = "(rec (type $t (func (param (ref null $t)) (result i32))))";
+
+    /// Runs a program with `$f` and another with `$g`, whose body is `body`
+    /// with their name in the place of `$self`, and then calls `$f` with `$g`.
+    /// `gleam.lines` gives the line 6 of `a.gleam` and the line 10 of `b.gleam`
+    /// to the call at the offset 7 of the bodies.
+    fn call_between_programs(session: &mut Session, body: &str) -> Result<(), SgleamError> {
+        for (module, name, line) in [("a", "f", "06"), ("b", "g", "0a")] {
+            let body = body.replace("$self", &format!("${name}"));
+            let wat = format!(
+                r#"(module ${module} {TYPE}
+                    (func ${name} (type $t) {body})
+                    (elem declare func ${name})
+                    (global (export "{name}") (ref null $t) (ref.func ${name}))
+                    (func (export "run"))
+                    (@custom "gleam.lines"
+                      "\02\01{name}\0bsrc/{module}.gleam"
+                      "\01\00\00\01"
+                      "\01\00\07\{line}"))"#
+            );
+            session.run(program(&wat, &[name])).expect("a function");
+        }
+        let wat = format!(
+            r#"(module $c {TYPE}
+                (import "repl" "f" (global $f (ref null $t)))
+                (import "repl" "g" (global $g (ref null $t)))
+                (func (export "run")
+                  (drop (call_ref $t (global.get $g) (global.get $f)))))"#
+        );
+        session.run(program(&wat, &[]))
+    }
+
+    #[test]
+    fn a_stack_overflow_shows_the_calls_of_two_programs() {
+        let (mut session, out) = session();
+        session.run(program(VALUE, &["value"])).expect("the value");
+        let result = call_between_programs(
+            &mut session,
+            "(i32.add (i32.const 1)
+              (call_ref $t (ref.func $self) (local.get 0)))",
+        );
+        assert!(
+            matches!(result, Err(SgleamError::UserProgramFailed)),
+            "{result:?}"
+        );
+        assert_eq!(
+            out.text(),
+            "Stack overflow\n  at f (a.gleam:6)\n  at g (b.gleam:10)\n  ...\n"
+        );
+        check_value(&mut session, "after");
+    }
+
+    /// WAMR takes stack for a tail call to another program, as the JavaScript
+    /// target does for one to another function.
+    #[test]
+    fn tail_calls_between_two_programs_overflow_the_stack() {
+        let (mut session, out) = session();
+        session.run(program(VALUE, &["value"])).expect("the value");
+        let result = call_between_programs(
+            &mut session,
+            "(return_call_ref $t (ref.func $self) (local.get 0))",
+        );
+        assert!(
+            matches!(result, Err(SgleamError::UserProgramFailed)),
+            "{result:?}"
+        );
+        assert!(out.text().starts_with("Stack overflow\n"), "{}", out.text());
+        check_value(&mut session, "after");
+    }
+
+    /// A list of a million numbers, which the start of a program makes. The
+    /// next program allocates 400 MB that nothing keeps, so the heap collects,
+    /// and then counts the list.
+    #[test]
+    fn a_deep_value_of_an_earlier_program_survives_a_collection() {
+        const LIST: &str = "(rec (type $list (struct (field i32) (field (ref null $list)))))";
+        let (mut session, out) = session();
+        let wat = format!(
+            r#"(module $list {LIST}
+                (global $value (export "list") (mut (ref null $list)) (ref.null $list))
+                (func $start (local $n i32)
+                  (loop $again
+                    (global.set $value
+                      (struct.new $list (local.get $n) (global.get $value)))
+                    (br_if $again (i32.lt_u
+                      (local.tee $n (i32.add (local.get $n) (i32.const 1)))
+                      (i32.const 1000000)))))
+                (start $start)
+                (func (export "run")))"#
+        );
+        session.run(program(&wat, &["list"])).expect("the list");
+        let wat = format!(
+            r#"(module $count {LIST}
+                (type $bytes (array (mut i8)))
+                (import "repl" "list" (global $value (mut (ref null $list))))
+                (func (export "run") (local $n i32) (local $list (ref null $list))
+                  (loop $again
+                    (drop (array.new_default $bytes (i32.const 1000000)))
+                    (br_if $again (i32.lt_u
+                      (local.tee $n (i32.add (local.get $n) (i32.const 1)))
+                      (i32.const 400))))
+                  (local.set $n (i32.const 0))
+                  (local.set $list (global.get $value))
+                  (block $end
+                    (loop $again
+                      (br_if $end (ref.is_null (local.get $list)))
+                      (local.set $list (struct.get $list 1 (local.get $list)))
+                      (local.set $n (i32.add (local.get $n) (i32.const 1)))
+                      (br $again)))
+                  (if (i32.ne (local.get $n) (i32.const 1000000)) (then (unreachable)))))"#
+        );
+        let result = session.run(program(&wat, &[]));
+        assert!(result.is_ok(), "{result:?} {}", out.text());
+    }
+}

@@ -1,71 +1,66 @@
 //! Runs a program on the fast interpreter of WAMR, which has nothing to
 //! compile before the program starts. srepl builds WAMR and has the code that
-//! calls it. A program is the only cell of a runtime of srepl.
+//! calls it. The program of `sgleam wasm` is the only one of its runtime, and
+//! `Session` runs one after another in the same runtime.
 
 mod call_sites;
+mod programs;
+mod session;
 
-use std::cell::LazyCell;
-
-use gleam_core::webassembly::LinesError;
 use srepl::runtime::wamr::{Exit, HostFunction, Options, StartError, Wamr};
 use srepl::runtime::{Import, Runtime, Trap, TrapKind, Why};
 use wasmparser::{BinaryReaderError, Parser, Payload};
 
 use super::imports::{self, ProgramState, SGLEAM, Status, WASI, memory_functions, unknown_import};
-use super::stack_overflow::{MAX_FRAMES, StackOverflow, invalid_lines};
+use super::stack_overflow::invalid_lines;
 use super::ticker::{Ticker, end_if_stuck};
 use super::{Ending, Failure};
 use crate::error::SgleamError;
 use crate::host::check_interrupt;
-use call_sites::CallSites;
+use programs::Programs;
+pub use session::{Program, Session};
 
 /// The stack of a program, which fits more than 400_000 calls of a small
 /// function. Only the part that the calls touch takes memory.
 const WASM_STACK: u32 = 64 * 1024 * 1024;
 
-/// What the functions that the program calls know of it.
+/// What the functions that a program calls know of the ones of its runtime.
 struct State {
     program: ProgramState,
-    /// The calls in the code of the program, read at the first stack overflow.
-    call_sites: LazyCell<CallSitesResult, Box<dyn FnOnce() -> CallSitesResult>>,
+    programs: Programs,
     /// Why a function of ours ended the program, when the fault was not the
     /// program's, such as a `gleam.lines` that the compiler wrote wrong.
     failure: Option<String>,
 }
 
-type CallSitesResult = Result<Option<CallSites>, LinesError>;
-
 impl State {
-    /// The stack overflow of `trap`.
-    fn overflow(&self, trap: &Trap) -> Result<StackOverflow, String> {
-        let stack = trap.frames.iter().filter_map(|frame| frame.index);
-        let stack: Vec<u32> = stack.take(MAX_FRAMES).collect();
-        match &*self.call_sites {
-            Ok(Some(call_sites)) => Ok(StackOverflow(call_sites.calls(&stack))),
-            Ok(None) => Ok(StackOverflow(Vec::new())),
-            Err(err) => Err(invalid_lines(err)),
+    fn new(program: ProgramState) -> State {
+        State {
+            program,
+            programs: Programs::default(),
+            failure: None,
         }
     }
 
     /// Keeps the stack overflow of `trap`, which `env.wasm_try` caught, or ends
     /// the program if its lines can not be read.
     fn caught(&mut self, trap: &Trap) -> Result<(), Exit> {
-        match self.overflow(trap) {
+        match self.programs.overflow(trap) {
             Ok(overflow) => {
                 self.program.caught(&overflow);
                 Ok(())
             }
             Err(failure) => {
-                self.failure = Some(failure);
+                self.failure = Some(invalid_lines(failure));
                 Err(Exit(1))
             }
         }
     }
 
     /// How the call that gave `result` ended.
-    fn ending(&self, result: Result<(), Why>) -> Result<Ending, SgleamError> {
-        if let Some(failure) = &self.failure {
-            return Err(cannot_run(failure));
+    fn ending(&mut self, result: Result<(), Why>) -> Result<Ending, SgleamError> {
+        if let Some(failure) = self.failure.take() {
+            return Err(cannot_run(&failure));
         }
         Ok(match result {
             Err(Why::Exit(code)) => Ending::Exit(code),
@@ -77,9 +72,10 @@ impl State {
             Ok(()) => Ending::Returned,
             Err(Why::Trap(trap)) => match trap.kind {
                 TrapKind::Interrupt => Ending::Interrupted,
-                TrapKind::StackOverflow => Ending::Failed(Failure::StackOverflow(
-                    self.overflow(&trap).map_err(|err| cannot_run(&err))?,
-                )),
+                TrapKind::StackOverflow => match self.programs.overflow(&trap) {
+                    Ok(overflow) => Ending::Failed(Failure::StackOverflow(overflow)),
+                    Err(err) => return Err(cannot_run(&invalid_lines(err))),
+                },
                 TrapKind::FullHeap => Ending::Failed(Failure::OutOfMemory),
                 TrapKind::UncaughtException => Ending::Failed(Failure::UncaughtException),
                 _ => Ending::Failed(Failure::Trap(trap.message)),
@@ -95,29 +91,13 @@ pub(super) fn run<R>(
     finish: impl FnOnce(Ending, &mut ProgramState) -> R,
 ) -> Result<R, SgleamError> {
     let displaying = state.host.displaying();
-    let bytes = program.to_vec();
-    let state = State {
-        program: state,
-        call_sites: LazyCell::new(Box::new(move || CallSites::of(&bytes))),
-        failure: None,
-    };
-    let options = Options {
-        max_wasm_stack: WASM_STACK,
-        // The start of a program makes its constants.
-        start_stack: WASM_STACK,
-        // `imports.rs` has what a program can import.
-        wasi: None,
-    };
-    let mut runtime = Wamr::with_host(state, options, functions(), State::caught)
-        .map_err(|err: StartError| cannot_run(&err.to_string()))?;
-    let stop = runtime.stopper();
+    let mut state = State::new(state);
+    state.programs.add(program)?;
+    let mut runtime = runtime(state)?;
+    let mut stop_if_interrupted = stop_if_interrupted(&runtime);
     let mut end_if_stuck = end_if_stuck(displaying);
     let ticker = Ticker::start(move || {
-        // At each tick, as the program can clear an exception at the moment
-        // that this one comes.
-        if check_interrupt() {
-            stop();
-        }
+        stop_if_interrupted();
         end_if_stuck();
     });
     let result = call_start(&mut runtime, program);
@@ -125,6 +105,31 @@ pub(super) fn run<R>(
     let mut state = runtime.state_mut();
     let ending = state.ending(result)?;
     Ok(finish(ending, &mut state.program))
+}
+
+/// A runtime whose programs have the functions of `imports.rs`, over `state`.
+fn runtime(state: State) -> Result<Wamr<State>, SgleamError> {
+    let options = Options {
+        max_wasm_stack: WASM_STACK,
+        // The start of a program makes its constants.
+        start_stack: WASM_STACK,
+        // `imports.rs` has what a program can import.
+        wasi: None,
+    };
+    Wamr::with_host(state, options, functions(), State::caught)
+        .map_err(|err: StartError| cannot_run(&err.to_string()))
+}
+
+/// Returns the function that a tick calls to stop the code of `runtime` after
+/// an interrupt. It stops the code at each tick, as a program can clear an
+/// exception at the moment that this one comes.
+fn stop_if_interrupted(runtime: &Wamr<State>) -> impl FnMut() + Send + 'static {
+    let stop = runtime.stopper();
+    move || {
+        if check_interrupt() {
+            stop();
+        }
+    }
 }
 
 /// Calls `_start` of `program`. A program can import a name twice, so it does

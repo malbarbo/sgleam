@@ -13,6 +13,8 @@ mod ticker;
 mod wamr;
 #[cfg(feature = "wamr")]
 use wamr as engine;
+#[cfg(feature = "wamr")]
+pub use wamr::{Program, Session};
 
 #[cfg(all(feature = "wasmtime", not(feature = "wamr")))]
 mod wasmtime;

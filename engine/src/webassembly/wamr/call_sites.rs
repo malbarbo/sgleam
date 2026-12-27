@@ -17,6 +17,16 @@ enum Target {
     Unknown,
 }
 
+/// The function that a call put on the stack.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Callee {
+    /// A function of the program that made the call.
+    Function(u32),
+    /// A function of another program, which only a target that the program
+    /// computes can be.
+    Foreign,
+}
+
 /// The calls in the body of a function.
 #[derive(Default)]
 struct Body {
@@ -44,23 +54,16 @@ impl CallSites {
         }))
     }
 
-    /// The calls in `stack`, the functions on the stack from the last one
-    /// called. The last one called made no call that is known, and a
-    /// function of the runtime has no lines.
-    pub(super) fn calls(&self, stack: &[u32]) -> Vec<Call> {
-        stack
-            .iter()
-            .zip(stack.iter().skip(1))
-            .filter_map(|(&callee, &caller)| {
-                let function = self.lines.functions.get(&caller)?;
-                Some(Call::new(function, self.line(caller, callee)))
-            })
-            .collect()
+    /// The call that `caller` made, with `callee` on the stack over it, or
+    /// `None` when `caller` is of the runtime, which has no lines.
+    pub(super) fn call(&self, caller: u32, callee: Callee) -> Option<Call> {
+        let function = self.lines.functions.get(&caller)?;
+        Some(Call::new(function, self.line(caller, callee)))
     }
 
     /// The line where `caller` made the call that has `callee` on the stack
     /// over it, or `None` when more than one line could have made it.
-    fn line(&self, caller: u32, callee: u32) -> Option<u32> {
+    fn line(&self, caller: u32, callee: Callee) -> Option<u32> {
         let mut lines = self
             .bodies
             .get(&caller)?
@@ -75,14 +78,14 @@ impl CallSites {
     /// Returns `true` if a call of `target` can put `callee` on the stack in
     /// the place of `target`, `false` otherwise. A function leaves its place
     /// to the one that it tail calls.
-    fn reaches(&self, target: Target, callee: u32) -> bool {
+    fn reaches(&self, target: Target, callee: Callee) -> bool {
         let mut seen = HashSet::new();
         let mut pending = vec![target];
         while let Some(target) = pending.pop() {
             let Target::Function(function) = target else {
                 return true;
             };
-            if function == callee {
+            if callee == Callee::Function(function) {
                 return true;
             }
             if seen.insert(function)
@@ -142,12 +145,23 @@ fn bodies(program: &[u8]) -> wasmparser::Result<HashMap<u32, Body>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{CallSites, LinesError};
+    use super::{CallSites, Callee, LinesError};
 
     /// The text of the calls of `stack` in a module with `functions`, whose section
     /// `gleam.lines` gives the name `f` to the function 0 and the line of
     /// each `(offset, line)` of `lines` to its calls.
     fn calls(functions: &str, lines: &[(u8, u8)], stack: &[u32]) -> Vec<String> {
+        let sites = sites(functions, lines);
+        stack
+            .iter()
+            .zip(stack.iter().skip(1))
+            .filter_map(|(&callee, &caller)| sites.call(caller, Callee::Function(callee)))
+            .map(|call| call.to_string())
+            .collect()
+    }
+
+    /// The calls in a module as the one of `calls`.
+    fn sites(functions: &str, lines: &[(u8, u8)]) -> CallSites {
         let lines: String = std::iter::once(format!("\\{:02x}", lines.len()))
             .chain(
                 lines
@@ -163,10 +177,6 @@ mod tests {
         CallSites::of(&program)
             .expect("a valid section")
             .expect("a module with lines")
-            .calls(stack)
-            .iter()
-            .map(|call| call.to_string())
-            .collect()
     }
 
     #[test]
@@ -233,6 +243,16 @@ mod tests {
         assert_eq!(
             calls(functions, &[(3, 5), (5, 6)], &[1, 0]),
             ["at f (m.gleam)"]
+        );
+    }
+
+    #[test]
+    fn only_an_indirect_call_reaches_a_function_of_another_program() {
+        let functions = "(type $t (func)) (func (call 1) (call_ref $t (ref.null $t))) (func)";
+        let call = sites(functions, &[(1, 5), (5, 6)]).call(0, Callee::Foreign);
+        assert_eq!(
+            call.map(|call| call.to_string()).as_deref(),
+            Some("at f (m.gleam:6)")
         );
     }
 
