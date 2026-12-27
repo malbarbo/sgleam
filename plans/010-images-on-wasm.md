@@ -249,7 +249,10 @@ times slower, so it gains little there.
   - A standalone program, the binary with the code of the student, fits:
     the binary is the host. A page of its own needs a wasm with sinteract
     and the host functions and without the compiler, from the same crate.
-
+- The buffer stays as it is, written as a `BitArray`, although the encoding is
+  not small next to the rendering (decided by the user on 2026-12-27, with the
+  numbers above). A frame of a world takes 0.23 ms to encode on wasmtime. A
+  faster encoder comes later, and keeps the format and the reader.
 
 ## Steps
 
