@@ -11,10 +11,10 @@ use srepl::runtime::wamr::{Exit, HostFunction, Options, StartError, Wamr};
 use srepl::runtime::{Import, Runtime, Trap, TrapKind, Why};
 use wasmparser::{BinaryReaderError, Parser, Payload};
 
-use super::Ending;
 use super::imports::{self, ProgramState, SGLEAM, Status, WASI, memory_functions, unknown_import};
 use super::stack_overflow::{MAX_FRAMES, StackOverflow, invalid_lines};
 use super::ticker::{Ticker, end_if_stuck};
+use super::{Ending, Failure};
 use crate::error::SgleamError;
 use crate::host::check_interrupt;
 use call_sites::CallSites;
@@ -61,6 +61,31 @@ impl State {
             }
         }
     }
+
+    /// How the call that gave `result` ended.
+    fn ending(&self, result: Result<(), Why>) -> Result<Ending, SgleamError> {
+        if let Some(failure) = &self.failure {
+            return Err(cannot_run(failure));
+        }
+        Ok(match result {
+            Err(Why::Exit(code)) => Ending::Exit(code),
+            Err(Why::NoImport { module, name }) => return Err(unknown_import(&module, &name)),
+            Err(why @ (Why::Broken(_) | Why::Full(_))) => return Err(cannot_run(&why.to_string())),
+            // An exception of the program can take the place of the one of an
+            // interrupt.
+            Ok(()) | Err(Why::Trap(_)) if check_interrupt() => Ending::Interrupted,
+            Ok(()) => Ending::Returned,
+            Err(Why::Trap(trap)) => match trap.kind {
+                TrapKind::Interrupt => Ending::Interrupted,
+                TrapKind::StackOverflow => Ending::Failed(Failure::StackOverflow(
+                    self.overflow(&trap).map_err(|err| cannot_run(&err))?,
+                )),
+                TrapKind::FullHeap => Ending::Failed(Failure::OutOfMemory),
+                TrapKind::UncaughtException => Ending::Failed(Failure::UncaughtException),
+                _ => Ending::Failed(Failure::Trap(trap.message)),
+            },
+        })
+    }
 }
 
 /// Runs `program`, and calls `finish` with how it ended and its state.
@@ -98,27 +123,7 @@ pub(super) fn run<R>(
     let result = call_start(&mut runtime, program);
     drop(ticker);
     let mut state = runtime.state_mut();
-    if let Some(failure) = &state.failure {
-        return Err(cannot_run(failure));
-    }
-    let ending = match result {
-        Err(Why::Exit(code)) => Ending::Exit(code),
-        Err(Why::NoImport { module, name }) => return Err(unknown_import(&module, &name)),
-        Err(why @ (Why::Broken(_) | Why::Full(_))) => return Err(cannot_run(&why.to_string())),
-        // An exception of the program can take the place of the one of an
-        // interrupt.
-        Ok(()) | Err(Why::Trap(_)) if check_interrupt() => Ending::Interrupted,
-        Ok(()) => Ending::Exit(0),
-        Err(Why::Trap(trap)) => match trap.kind {
-            TrapKind::Interrupt => Ending::Interrupted,
-            TrapKind::StackOverflow => {
-                Ending::StackOverflow(state.overflow(&trap).map_err(|err| cannot_run(&err))?)
-            }
-            TrapKind::FullHeap => Ending::OutOfMemory,
-            TrapKind::UncaughtException => Ending::UncaughtException,
-            _ => Ending::Trap(trap.message),
-        },
-    };
+    let ending = state.ending(result)?;
     Ok(finish(ending, &mut state.program))
 }
 

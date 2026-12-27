@@ -9,12 +9,12 @@ use wasmtime::{
     Rooted, Store, ThrownException, Trap, UnknownImportError, UpdateDeadline, Val, WasmBacktrace,
 };
 
-use super::Ending;
 use super::imports::{
     self, Errno, ProgramState, SGLEAM, Status, WASI, errno, memory_functions, unknown_import,
 };
 use super::stack_overflow::{Call, MAX_FRAMES, StackOverflow, invalid_lines};
 use super::ticker::{Ticker, end_if_stuck};
+use super::{Ending, Failure};
 use crate::error::SgleamError;
 use crate::host::check_interrupt;
 
@@ -94,7 +94,7 @@ fn run_here<R>(
         .and_then(|instance| instance.get_typed_func::<(), ()>(&mut store, "_start"))
         .and_then(|start| start.call(&mut store, ()));
     let ending = match result {
-        Ok(()) => Ending::Exit(0),
+        Ok(()) => Ending::Returned,
         Err(err) => ending(err, program)?,
     };
     drop(ticker);
@@ -140,15 +140,15 @@ fn ending(err: wasmtime::Error, program: &[u8]) -> Result<Ending, SgleamError> {
             Trap::StackOverflow => {
                 let lines = Lines::of(program)
                     .map_err(|lines_err| SgleamError::Other(invalid_lines(&lines_err).into()))?;
-                Ending::StackOverflow(overflow(&err, lines.as_ref()))
+                Ending::Failed(Failure::StackOverflow(overflow(&err, lines.as_ref())))
             }
-            Trap::AllocationTooLarge => Ending::OutOfMemory,
-            trap => Ending::Trap(trap.to_string()),
+            Trap::AllocationTooLarge => Ending::Failed(Failure::OutOfMemory),
+            trap => Ending::Failed(Failure::Trap(trap.to_string())),
         }
     } else if err.is::<GcHeapOutOfMemory<()>>() {
-        Ending::OutOfMemory
+        Ending::Failed(Failure::OutOfMemory)
     } else if err.is::<ThrownException>() {
-        Ending::UncaughtException
+        Ending::Failed(Failure::UncaughtException)
     } else {
         return Err(cannot_run(err));
     })

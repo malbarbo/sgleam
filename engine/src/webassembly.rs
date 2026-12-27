@@ -27,6 +27,7 @@ use ::wasmtime as _;
 #[cfg(not(any(feature = "wasmtime", feature = "wamr")))]
 compile_error!("a native sgleam needs the feature `wasmtime` or `wamr`");
 
+use std::fmt::{self, Display, Formatter};
 use std::io::{Read, Write};
 use std::sync::Arc;
 
@@ -57,15 +58,31 @@ impl Io {
 }
 
 /// How a program ended.
-#[derive(Debug)]
 enum Ending {
-    /// `proc_exit` with its code, or a return from `_start`, which is 0.
+    Returned,
+    /// `proc_exit` with its code. The program printed its own failure.
     Exit(i32),
     Interrupted,
+    Failed(Failure),
+}
+
+/// A failure that the program did not print.
+enum Failure {
     StackOverflow(StackOverflow),
     OutOfMemory,
     UncaughtException,
     Trap(String),
+}
+
+impl Display for Failure {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Failure::StackOverflow(overflow) => overflow.fmt(f),
+            Failure::OutOfMemory => f.write_str("Out of memory"),
+            Failure::UncaughtException => f.write_str("Uncaught WebAssembly exception"),
+            Failure::Trap(trap) => write!(f, "WebAssembly trap: {trap}"),
+        }
+    }
 }
 
 /// The code of a program that fails, or that exits with a code that does not
@@ -108,18 +125,18 @@ pub fn run_with(
 fn finish(ending: Ending, state: &mut ProgramState) -> Result<u8, SgleamError> {
     // The footer of a display in the terminal has no room for a failure.
     state.close_display();
-    let failure = match ending {
-        Ending::Exit(code) => return Ok(u8::try_from(code).unwrap_or(FAILURE)),
-        Ending::Interrupted => return Err(SgleamError::Interrupted),
-        Ending::StackOverflow(overflow) => overflow.to_string(),
-        Ending::OutOfMemory => "Out of memory".into(),
-        Ending::UncaughtException => "Uncaught WebAssembly exception".into(),
-        Ending::Trap(trap) => format!("WebAssembly trap: {trap}"),
-    };
-    // No one may be reading the stdout, and then an interrupt ends the wait.
-    let _ticker = Ticker::start(end_if_stuck(Arc::default()));
-    state.print(&failure);
-    Ok(FAILURE)
+    match ending {
+        Ending::Returned => Ok(0),
+        Ending::Exit(code) => Ok(u8::try_from(code).unwrap_or(FAILURE)),
+        Ending::Interrupted => Err(SgleamError::Interrupted),
+        Ending::Failed(failure) => {
+            // No one may be reading the stdout, and then an interrupt ends
+            // the wait.
+            let _ticker = Ticker::start(end_if_stuck(Arc::default()));
+            state.print(&failure.to_string());
+            Ok(FAILURE)
+        }
+    }
 }
 
 #[cfg(test)]
