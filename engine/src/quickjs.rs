@@ -539,10 +539,7 @@ mod tests {
             resolve("/build/sub/d.mjs", "../gleam/list.mjs"),
             "/build/gleam/list.mjs"
         );
-        assert_eq!(
-            resolve("/build/b.mjs", "/build/prelude.mjs"),
-            "/build/prelude.mjs"
-        );
+        assert_eq!(resolve("/build/b.mjs", "/prelude.mjs"), "/prelude.mjs");
         // A `..` does not climb above the root.
         assert_eq!(resolve("/build/b.mjs", "../../x.mjs"), "/x.mjs");
         assert_eq!(resolve_path("eval_script", "./b.mjs"), None);
@@ -566,7 +563,7 @@ mod tests {
             at("/build/sub/a.mjs", 3, 15),
             Some(("src/sub/a.gleam".into(), 6))
         );
-        assert_eq!(at("/build/prelude.mjs", 1, 1), None);
+        assert_eq!(at("/prelude.mjs", 1, 1), None);
     }
 
     #[test]

@@ -3201,6 +3201,32 @@ fn a_label_prints_as_the_user_wrote_it() {
     }
 }
 
+// The output of this module has the name of the JavaScript prelude.
+#[test]
+fn a_module_named_prelude_runs() {
+    let source = indoc! {"
+        pub type T {
+          T(Int)
+        }
+
+        pub fn smain() {
+          same(T(1), T(1))
+        }
+
+        fn same(a: T, b: T) -> Bool {
+          a == b
+        }
+    "};
+    for command in ["run", "wasm"] {
+        let out = out_in_dir(
+            &[("prelude.gleam", source)],
+            &[command, "prelude.gleam"],
+            None,
+        );
+        assert_eq!(out, "True\n", "{command}");
+    }
+}
+
 #[test]
 fn smain_string() {
     let input = concat!(

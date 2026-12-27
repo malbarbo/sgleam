@@ -22,8 +22,6 @@ What is open, one line each, with where its detail lives.
 
 ## Bugs
 
-- **A file named `prelude.gleam`** fails in `sgleam run` with "Could not find
-  export 'isEqual'". `sgleam wasm` runs it.
 - **A constant named as an example**: `pub const c_examples = 1` makes
   `sgleam test` report "TypeError: not a function".
 - **Stack overflow in the browser**: a recursion that is not a tail call and

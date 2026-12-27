@@ -115,7 +115,10 @@ impl Project {
             project.write_source(&path, content);
         }
 
-        project.write_out("prelude.mjs", gleam_core::javascript::PRELUDE);
+        project
+            .fs
+            .write(Project::prelude(), gleam_core::javascript::PRELUDE)
+            .expect("Write a file in memory");
         let mut interfaces = imbl::HashMap::new();
         let stdlib = project.compile_stdlib(&mut interfaces);
         project.stdlib = interfaces;
@@ -188,8 +191,10 @@ impl Project {
         format!("{}/{name}", Project::out()).into()
     }
 
+    /// Beside the output roots, as in a build of `gleam`: a module of the
+    /// user may be named `prelude`, and its output would take this path.
     fn prelude() -> &'static Utf8Path {
-        "/build/prelude.mjs".into()
+        "/prelude.mjs".into()
     }
 
     /// `name` is the path that gives the module its name, so it has to stay
@@ -237,13 +242,6 @@ impl Project {
         let path = input.as_str().replace('\\', "/");
         self.write_source(&path, &content);
         Ok(path.strip_suffix(".gleam").unwrap_or(&path).into())
-    }
-
-    pub fn write_out(&mut self, name: &str, content: &str) {
-        let path = Project::out_file(name);
-        self.fs
-            .write(&path, content)
-            .expect("Write a file in memory");
     }
 
     pub fn compile(&mut self, repl: bool) -> Result<Vec<Module>, Error> {
