@@ -1457,6 +1457,7 @@ dependencies = [
  "sinteract",
  "sourcemap",
  "src-span",
+ "srepl",
  "stacker",
  "tar",
  "termcolor",
@@ -4615,6 +4616,16 @@ source = "git+https://github.com/malbarbo/gleam.git?branch=sgleam-wasm#52b9d280a
 dependencies = [
  "gen-lsp-types",
  "serde",
+]
+
+[[package]]
+name = "srepl"
+version = "0.1.0"
+source = "git+https://github.com/malbarbo/srepl.git?branch=main#cd99703b6b446c89720a5759ddbed5fa9d40f6e9"
+dependencies = [
+ "cc",
+ "libc",
+ "wasmparser 0.254.2",
 ]
 
 [[package]]

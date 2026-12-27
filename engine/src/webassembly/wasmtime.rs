@@ -11,8 +11,7 @@ use wasmtime::{
 
 use super::Ending;
 use super::imports::{
-    self, Errno, ProgramState, SGLEAM, Status, WASI, WASM_TRY, errno, memory_functions,
-    unknown_import,
+    self, Errno, ProgramState, SGLEAM, Status, WASI, errno, memory_functions, unknown_import,
 };
 use super::stack_overflow::{Call, MAX_FRAMES, StackOverflow, invalid_lines};
 use super::ticker::Ticker;
@@ -29,6 +28,10 @@ const MAX_WASM_STACK: usize = 16 * 1024 * 1024;
 /// WASI.
 const HOST_STACK: usize = 16 * 1024 * 1024;
 
+/// The import of `failure.isolate`, which calls a function of the program
+/// and returns 1 when a stack overflow ended the call.
+const WASM_TRY: (&str, &str) = ("env", "wasm_try");
+
 /// The error that `proc_exit` ends the program with.
 #[derive(Debug)]
 struct Exit(i32);
@@ -41,17 +44,24 @@ impl std::fmt::Display for Exit {
 
 impl std::error::Error for Exit {}
 
-/// Runs `program`, and returns how it ended, with `state` back.
-pub(super) fn run(
+/// Runs `program`, and calls `finish` with how it ended and its state.
+pub(super) fn run<R>(
     program: &[u8],
     state: ProgramState,
-) -> Result<(Ending, ProgramState), SgleamError> {
-    stacker::grow(MAX_WASM_STACK + HOST_STACK, || run_here(program, state))
+    finish: impl FnOnce(Ending, &mut ProgramState) -> R,
+) -> Result<R, SgleamError> {
+    stacker::grow(MAX_WASM_STACK + HOST_STACK, || {
+        run_here(program, state, finish)
+    })
 }
 
-fn run_here(program: &[u8], state: ProgramState) -> Result<(Ending, ProgramState), SgleamError> {
+fn run_here<R>(
+    program: &[u8],
+    state: ProgramState,
+    finish: impl FnOnce(Ending, &mut ProgramState) -> R,
+) -> Result<R, SgleamError> {
     let engine = Engine::new(&config()).map_err(cannot_run)?;
-    let _ticker = Ticker::start(state.host.displaying(), {
+    let ticker = Ticker::start(state.host.displaying(), {
         let engine = engine.clone();
         move || engine.increment_epoch()
     });
@@ -83,7 +93,8 @@ fn run_here(program: &[u8], state: ProgramState) -> Result<(Ending, ProgramState
         Ok(()) => Ending::Exit(0),
         Err(err) => ending(err, program)?,
     };
-    Ok((ending, store.into_data()))
+    drop(ticker);
+    Ok(finish(ending, store.data_mut()))
 }
 
 fn config() -> Config {

@@ -238,7 +238,7 @@ native binary and in the browser.
   `engine/src/run.rs` runs it on JavaScript.
 - `engine/src/webassembly_program.rs`: builds the program of `sgleam wasm`.
   `engine/src/webassembly.rs` runs it on wasmtime, or on WAMR with the
-  feature `wamr`. `engine/wamr/` builds WAMR.
+  feature `wamr`. The crate `srepl`, of the same author, builds WAMR.
 - `cli/`: the `sgleam` binary. `cli/tests/integration.rs` has one test per
   file under `cli/tests/inputs` and `cli/tests/images`; `cli/build.rs`
   writes the list, so adding a file is enough. The expected output lives in
@@ -316,7 +316,6 @@ rewrite of them.
   - `wasm/src/lib.rs`: the functions the browser's JavaScript calls, which
     pass pointers and lengths.
   - `engine/src/quickjs.rs`: direct calls to the C API of QuickJS.
-  - `engine/src/webassembly/wamr.rs`: direct calls to the C API of WAMR.
   - `engine/src/host/wasm.rs`: the functions the host imports into the wasm
     (`check_interrupt`, `draw_svg`).
   - `engine/src/scene.rs`: the `unsafe impl JsLifetime` that `rquickjs`

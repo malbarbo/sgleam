@@ -99,7 +99,13 @@ pub fn run_with(
     io: Io,
 ) -> Result<u8, SgleamError> {
     host::init()?;
-    let (ending, mut state) = engine::run(program, ProgramState::new(args, io, options))?;
+    let state = ProgramState::new(args, io, options);
+    engine::run(program, state, finish)?
+}
+
+/// Prints how the program that has `state` failed, if it did, and returns the
+/// code that it exits with.
+fn finish(ending: Ending, state: &mut ProgramState) -> Result<u8, SgleamError> {
     // The footer of a display in the terminal has no room for a failure.
     state.close_display();
     let failure = match ending {
@@ -148,7 +154,7 @@ mod tests {
 
     /// Runs the module of `wat` without args and with an empty stdin, and
     /// returns the result with what it wrote to stdout.
-    fn run(wat: &str) -> (Result<u8, SgleamError>, String) {
+    pub(super) fn run(wat: &str) -> (Result<u8, SgleamError>, String) {
         run_with_input(wat, &[], "")
     }
 

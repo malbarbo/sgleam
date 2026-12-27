@@ -22,10 +22,6 @@ pub(super) const WASI: &str = "wasi_snapshot_preview1";
 /// The module of the functions that only sgleam has.
 pub(super) const SGLEAM: &str = "sgleam";
 
-/// The import of `failure.isolate`, which calls a function of the program
-/// and returns 1 when a stack overflow ended the call.
-pub(super) const WASM_TRY: (&str, &str) = ("env", "wasm_try");
-
 /// Calls the macro `$each` with the functions that work over the memory of the
 /// program, by module, name and parameters. Each engine declares them from this
 /// list, with the function of this file that has the name.
