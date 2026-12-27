@@ -180,17 +180,13 @@ handle. The semantics of Rust assume linear memory (raw pointers, `unsafe`,
 and `tiny-skia` with SIMD and `ttf-parser` likely fall outside it. A research
 project of years, recorded as a direction, not a step of this plan.
 
-## Measurements before the choice
+## Measurements before the work
 
-1. B1: the time to encode the largest image of the snapshots against the
-   time to render it, and the time of one frame of a world (encode, decode,
-   render), on V8, wasmtime and WAMR. If the encoding is small next to the
-   rendering, B1 is enough.
-2. C: a loop of accesses through a table with `ref.cast`, through a typed
-   table, and with one call per node, against `struct.get` alone, on V8,
-   wasmtime and WAMR.
-3. A: port `path_box` and compare it with sinteract over the snapshots, and
-   count the host calls that the SVG writer still needs (glyphs, bitmaps).
+The time to encode the largest image of the snapshots against the time to
+render it, and the time of one frame of a world (encode, decode, render), on
+V8, wasmtime and WAMR. If the encoding is not small next to the rendering,
+the work stops and the plan comes back to the user. The measurements of A
+and C, written for the choice, are no longer needed.
 
 ## Decisions
 
@@ -201,13 +197,33 @@ project of years, recorded as a direction, not a step of this plan.
   which move sgleam to `sinteract::image`, and leaves A, A′ and B1.
   `plans/done/001-image.md`, the move, is dropped (decided by the user on
   2026-12-27).
+- B1 (decided by the user on 2026-12-27). The other options stay above as
+  the record of what was weighed.
 
 ## Open questions
 
-1. A, A′ or B1? On wasm the REPL knows an image by its static type, as
-   `webassembly_program.rs` does for `smain`, so `variants()` and
-   `is_image` can go in any of them.
+1. Where the Rust that reads the buffer runs: linked into the program, as
+   plan 009 has it (`sgleam-builtins`, behind `"builtins"`), or in the host,
+   behind the environment module `sgleam`, as plan 003 has it. B1 works with
+   both: the host reads the memory of the module, as `env.draw_svg` already
+   does. This is the choice that step 2 of plan 009 waits for.
 
 ## Steps
 
-They depend on the choice, and this plan lists them after it.
+1. The measurement above, with a first encoder and a reader of the buffer.
+2. The format of the buffer, in this plan: the variants of `Image`, the
+   `PathCmd`, the `Style`, the `Font` and the `Loaded`, and how a shared
+   subtree is written.
+3. In `image.gleam`, the encoder for the WebAssembly target, through
+   `gleam/wasm/memory`. A test writes each variant and reads it back in Rust.
+4. `scene.rs` builds the `Scene` from the buffer. The image snapshots of
+   `cli/tests/images` pass on wasm with the SVG they have on QuickJS.
+5. The externals of `lib/sgleam/` on wasm: `path_box` over the encoded
+   commands, `text_metrics` as two calls or an encoded result, `load_image`
+   and `no_image` with an `Int` that the host interns by content, so `==`
+   of two `Loaded` holds and `check_image_trees` passes, and `same_pixels`.
+6. The display: `print_image` in the REPL and the checks, `show_image`,
+   `show_player_image`, `open_mworld`, `close_display`, `wait_event` and the
+   clock, on the native binary and on the page.
+7. `variants()` and `is_image` leave the wasm path, as the REPL knows an
+   image by its static type.
