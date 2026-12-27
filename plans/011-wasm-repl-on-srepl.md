@@ -103,6 +103,26 @@ program. With a load of 45 to 80, the compilation of `echo 1 + 2` had medians
 of 55 to 156 ms, and that of a program with an image, of 327 kB, 147 to 204 ms.
 The limit of step 1 is then at risk for an image.
 
+### The cost of an entry
+
+Step 1, on 2026-12-27, in a release build, on 20 cores with a load of 44 to 54.
+Each run has 25 entries, and each entry is two modules, as "The printer" says.
+The times are the medians, in ms, of each run:
+
+| Entry | Program | Check | Generate | wasmtime | Total | CPU |
+|---|---:|---:|---:|---:|---:|---:|
+| `1 + 2` | 233 kB | 1 | 41 to 42 | 104 to 112 | 152 to 154 | 252 to 272 |
+| an image | 261 kB | 1 | 39 to 67 | 70 to 161 | 107 to 233 | 281 to 306 |
+| a use of 100 groups of definitions | 237 kB | 1 | 49 to 50 | 105 | 162 to 163 | 269 to 274 |
+
+The image ran five times, with totals of 107, 135, 173, 211 and 233 ms, so two
+runs are over the 200 ms. The CPU time is steady, and the load moves the rest:
+the fastest entries took 89 to 162 ms. The instantiation and the run are not in
+these times. An entry on QuickJS takes 21 to 22 ms, with 21 to 22 of CPU, and has
+the run. The size of the session does not matter, since a program has only what
+it reaches. The `1 + 2` program has 721 functions, nearly all of the hooks and
+of the runtime.
+
 ## The design
 
 ### What crosses between two inputs
