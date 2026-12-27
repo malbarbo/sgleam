@@ -311,7 +311,7 @@ fn add_sgleam<'js>(ctx: &Ctx<'js>, fs: InMemoryFileSystem, host: &Rc<Host>) -> R
     let sgleam = Object::new(ctx.clone())?;
     // A run replaces it with the command-line arguments. The repl has none.
     sgleam.set("args", Vec::<String>::new())?;
-    set_fn(&sgleam, "getline", getline)?;
+    set_fn(&sgleam, "read_lines", read_lines)?;
     set_fn(&sgleam, "sleep", sleep)?;
     set_fn(&sgleam, "unix_time_ms", unix_time_ms)?;
     let h = host.clone();
@@ -450,6 +450,12 @@ fn stop_on_interrupt(ctx: &Ctx<'_>) -> Result<()> {
     // SAFETY: the error is a live object of this context.
     unsafe { JS_SetUncatchableError(ctx.as_raw().as_ptr(), error.as_value().as_raw()) };
     Err(ctx.throw(error.into_value()))
+}
+
+/// The lines of stdin, read to its end, which the kinds of `smain` that take
+/// stdin receive.
+fn read_lines() -> Vec<String> {
+    std::iter::from_fn(getline).collect()
 }
 
 /// The next line of stdin, without its end, or `None` at the end of stdin.
