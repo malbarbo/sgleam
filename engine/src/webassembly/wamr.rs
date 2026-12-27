@@ -19,7 +19,8 @@ use wasmparser::{
 
 use super::Ending;
 use super::imports::{
-    self, Errno, ProgramState, SGLEAM, WASI, WASM_TRY, errno, memory_functions, unknown_import,
+    self, Errno, ProgramState, SGLEAM, Status, WASI, WASM_TRY, errno, memory_functions,
+    unknown_import,
 };
 use super::stack_overflow::{MAX_FRAMES, StackOverflow, invalid_lines};
 use super::ticker::Ticker;
@@ -264,6 +265,10 @@ impl WasmType for i64 {
     const TYPE: ValType = ValType::I64;
 }
 
+impl WasmType for f64 {
+    const TYPE: ValType = ValType::F64;
+}
+
 /// The functions that answer the imports of a program.
 fn provided_imports() -> Vec<Import> {
     macro_rules! imports {
@@ -271,7 +276,7 @@ fn provided_imports() -> Vec<Import> {
             vec![$({
                 extern "C" fn $name(exec_env: *mut ExecEnv, $($param: $type),*) -> i32 {
                     call_with_memory(exec_env, |memory, state| {
-                        imports::$name(memory, state, $($param),*)
+                        imports::$name(memory, state, $($param),*).status(state)
                     })
                 }
                 Import {
@@ -636,7 +641,7 @@ extern "C" fn sgleam_wamr_record_nothing(_exec_env: *mut ExecEnv) -> bool {
 /// program.
 fn call_with_memory(
     exec_env: *mut ExecEnv,
-    f: impl FnOnce(&mut [u8], &mut ProgramState) -> Result<(), Errno>,
+    f: impl FnOnce(&mut [u8], &mut ProgramState) -> i32,
 ) -> i32 {
     // SAFETY: WAMR gives the `ExecEnv` of the call, whose instance is alive.
     // The memory does not move or grow before the function returns, as only
@@ -654,7 +659,7 @@ fn call_with_memory(
         }
         std::slice::from_raw_parts_mut(base, size as usize)
     };
-    with_state(|state| errno(f(memory, &mut state.program)))
+    with_state(|state| f(memory, &mut state.program))
 }
 
 /// Keeps the code and ends the program with an exception, which no `catch`

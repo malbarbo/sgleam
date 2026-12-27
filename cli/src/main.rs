@@ -106,6 +106,10 @@ enum Command {
     /// Run a program on the webassembly backend.
     #[bpaf(command, hide)]
     Wasm {
+        #[bpaf(external(display_arg))]
+        display: DisplayMode,
+        #[bpaf(external(players_arg))]
+        players: Option<NonZeroU32>,
         /// Gleam file to run.
         #[bpaf(positional("FILE"))]
         file: String,
@@ -116,6 +120,8 @@ enum Command {
     /// Run tests on the webassembly backend.
     #[bpaf(command("wasm-test"), hide)]
     WasmTest {
+        #[bpaf(external(display_arg))]
+        display: DisplayMode,
         /// Gleam file to test.
         #[bpaf(positional("FILE"))]
         file: String,
@@ -247,6 +253,9 @@ fn run() -> Result<(), SgleamError> {
     let options = match &command {
         Command::Run {
             display, players, ..
+        }
+        | Command::Wasm {
+            display, players, ..
         } => HostOptions {
             display: *display,
             players: *players,
@@ -255,7 +264,9 @@ fn run() -> Result<(), SgleamError> {
             display: DisplayMode::Session,
             players: None,
         },
-        Command::Repl { display, .. } | Command::Test { display, .. } => HostOptions {
+        Command::Repl { display, .. }
+        | Command::Test { display, .. }
+        | Command::WasmTest { display, .. } => HostOptions {
             display: *display,
             players: None,
         },
@@ -304,12 +315,12 @@ fn run() -> Result<(), SgleamError> {
             Ok(format::run(check, paths)?)
         }
         Command::Check { file, .. } => Ok(gleam::check(&with_imports(file)?)?),
-        Command::Wasm { file, args } => {
-            exit_on_failure(webassembly::run_main(&with_imports(file)?, &args)?);
+        Command::Wasm { file, args, .. } => {
+            exit_on_failure(webassembly::run_main(&with_imports(file)?, options, &args)?);
             Ok(())
         }
-        Command::WasmTest { file } => {
-            exit_on_failure(webassembly::run_test(&with_imports(file)?)?);
+        Command::WasmTest { file, .. } => {
+            exit_on_failure(webassembly::run_test(&with_imports(file)?, options)?);
             Ok(())
         }
     }

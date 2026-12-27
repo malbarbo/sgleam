@@ -37,6 +37,13 @@ pub fn show(value: Dynamic) -> String {
       color.to_source(to_color(value))
     reflect.Record(type_: reflect.Type("sgleam/style", "Style"), ..) ->
       style.to_source(to_style(value))
+    // The fields are functions of the library.
+    reflect.Record(type_: reflect.Type("sgleam/world", "World"), ..) ->
+      "//world"
+    reflect.Record(type_: reflect.Type("sgleam/world", "Animation"), ..) ->
+      "//animation"
+    reflect.Record(type_: reflect.Type("sgleam/mworld", "MultiWorld"), ..) ->
+      "//mworld"
     reflect.Record(constructor:, fields: [_, ..] as fields, ..) ->
       constructor
       <> "("

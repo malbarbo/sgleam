@@ -5,6 +5,6 @@ STDOUT
 STDERR
 error: Target not supported
 
-`not_same_examples` of `check_image_same.gleam` uses `sgleam/image.rectangle`, which the WebAssembly target does not have.
+`not_same_examples` of `check_image_same.gleam` uses `sgleam/check.false`, which the WebAssembly target does not have.
 
-Hint: Run it with `sgleam test`.
+Hint: Use `assert`, or run it with `sgleam test`.

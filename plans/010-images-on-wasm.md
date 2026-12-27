@@ -254,6 +254,26 @@ times slower, so it gains little there.
   numbers above). A frame of a world takes 0.23 ms to encode on wasmtime. A
   faster encoder comes later, and keeps the format and the reader.
 
+## The format of the buffer
+
+The table in the module comment of `engine/src/scene/encoded.rs` is the
+format, and `encode` of `lib/sgleam/image.gleam` writes it. These are the
+choices behind it:
+
+- The nodes are in drawing order, each one before the images inside it, so
+  the reader keeps no index and no table of nodes.
+- A subtree that is in many places is written in each one. Gleam does not tell
+  that two values are the same object, and a lookup by `==` costs more than
+  writing it again.
+- The numbers are big endian and a float is an `f64`, as `BitArray` writes
+  them by default, so no measure changes on the way.
+- A bitmap goes as the number that the host gave it. The host gives the same
+  number to equal files, so `==` of two `Loaded` holds.
+- A result of variable size stays in the host, and the program asks for its
+  size, then for its bytes in a buffer of its own.
+- A function of the host that fails returns the status 1 and leaves its
+  message as the result, and the library panics with it.
+
 ## Steps
 
 1. The measurement above, with a first encoder and a reader of the buffer.

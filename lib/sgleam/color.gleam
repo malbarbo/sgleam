@@ -28,6 +28,15 @@ pub fn rgba(red: Int, green: Int, blue: Int, alpha: Float) -> Color {
 
 pub const none = None
 
+/// Writes `color` after `bytes`, for `sgleam/internal/host`.
+@internal
+pub fn encode(bytes: BitArray, color: Color) -> BitArray {
+  case color {
+    None -> <<bytes:bits, 0>>
+    Rgb(r, g, b, a) -> <<bytes:bits, 1, r, g, b, a:float>>
+  }
+}
+
 /// The text `inspect` prints for `c`, a call the user could write.
 @internal
 pub fn to_source(c: Color) -> String {

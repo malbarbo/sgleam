@@ -13,17 +13,17 @@ fn main() {
     // Each row is the directory, the snapshot, the arguments before the file,
     // the function of `integration.rs` that runs the test, and the files to
     // keep. With `-d none` a world opens no display, and prints the word
-    // `Image` for each frame. The webassembly backend opens no display and
-    // takes no `-d`. Most of the library of sgleam does not support it yet, and
-    // a file that needs it shows the error that says so. An image is a whole
+    // `Image` for each frame. A file that needs what the webassembly backend
+    // does not support shows the error that says so. An image is a whole
     // snapshot of its own: the svg, and nothing around it.
     #[rustfmt::skip]
     let rows = [
         ("tests/inputs", "run_file", "run -d none", "check", all),
         ("tests/inputs", "run_tests", "test -d none", "check_test", checks),
         ("tests/images", "run_images", "run -d none", "check_image", all),
-        ("tests/inputs", "run_wasm", "wasm", "check", all),
-        ("tests/inputs", "test_wasm", "wasm-test", "check", checks),
+        ("tests/images", "run_images_wasm", "wasm -d none", "check_wasm_image", all),
+        ("tests/inputs", "run_wasm", "wasm -d none", "check", all),
+        ("tests/inputs", "test_wasm", "wasm-test -d none", "check", checks),
         ("tests/inputs", "check_file", "check", "check", reserved),
     ];
     for (dir, snapshot, args, check, keep) in rows {
@@ -107,7 +107,7 @@ fn tests(
             let _ = writeln!(src, r#"#[cfg(target_os = "linux")]"#);
         }
         // The image snapshots are long and many; CI runs them with --ignored.
-        if snapshot == "run_images" {
+        if dir == "tests/images" {
             let _ = writeln!(src, "#[ignore]");
         }
         let _ = writeln!(

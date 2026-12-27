@@ -16,8 +16,15 @@ pub fn print(failure: Failure, title: String, indent indent: String) -> Nil {
     option.lazy_unwrap(failure.message, fn() {
       failure.default_message(failure.kind)
     })
-  wasi.println(indent <> title)
-  wasi.println(indent <> "  " <> message)
+  case failure.file {
+    // The host failed, and the user never opened this file.
+    "src/sgleam/internal/host.gleam" ->
+      wasi.println(indent <> "Error: " <> message)
+    _ -> {
+      wasi.println(indent <> title)
+      wasi.println(indent <> "  " <> message)
+    }
+  }
   list.each(details(failure), fn(detail) {
     wasi.println(indent <> "  " <> detail.0 <> ": " <> detail.1)
   })

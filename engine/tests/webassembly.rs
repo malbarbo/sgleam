@@ -6,7 +6,7 @@
 use std::io::Write;
 
 use engine::error::SgleamError;
-use engine::host::clear_interrupt;
+use engine::host::{HostOptions, clear_interrupt};
 use engine::webassembly::{Io, run_with};
 
 /// A stdout that sends the signal of Ctrl-C to this process when the program
@@ -47,7 +47,7 @@ fn check_interrupt(functions: &str) {
         stdout: Box::new(InterruptOnWrite),
         stderr: Box::new(std::io::sink()),
     };
-    let result = run_with(&program, &[], io);
+    let result = run_with(&program, HostOptions::default(), &[], io);
     assert!(
         matches!(result, Err(SgleamError::Interrupted)),
         "{result:?} from {functions}"

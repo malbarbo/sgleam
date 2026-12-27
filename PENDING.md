@@ -6,9 +6,14 @@ What is open, one line each, with where its detail lives.
 
 - **Step-by-step evaluation**: show, one reduction at a time, how an
   expression reaches its value. No plan yet.
-- **wasm, step 5**: `sgleam-builtins` and the externals of `lib/sgleam/`,
-  for images and worlds (`plans/010-images-on-wasm.md`,
-  `plans/009-wasm-browser-repl.md`).
+- **wasm, images on the page**: the page has no program on WebAssembly yet, so
+  the functions of the module `sgleam` that `lib/sgleam/internal/host.gleam`
+  imports exist only in the native binary. The page needs them after steps 2
+  and 6 to 8 of `plans/009-wasm-browser-repl.md`.
+- **wasm, images in a check failure**: on JavaScript a failure of
+  `sgleam/check` draws an image under its label. `sgleam/check` has no
+  WebAssembly version, which needs the compiler (C4 and R14 of
+  `plans/003-wasm-sgleam.md`).
 - **wasm, a faster encoder of images**: the encoding of a large image takes
   longer than its rendering. Calls to the host with `Float` parameters, or a
   store of a float in the compiler ("Measurements before the work" of

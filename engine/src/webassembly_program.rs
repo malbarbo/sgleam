@@ -23,7 +23,7 @@ pub fn main_program(paths: &[Utf8PathBuf], args: &[String]) -> Result<Vec<u8>, S
     let program = Program::first(build.built())?;
     Ok(match entry_point(program, Target::WebAssembly, args)? {
         EntryPoint::Smain(kind, _) => {
-            let launcher = smain_launcher(program, smain_argument(kind))?;
+            let launcher = smain_launcher(program, smain_argument(kind));
             build.launcher_program(&launcher)?
         }
         EntryPoint::Main => build.program(program.module)?,
@@ -84,9 +84,8 @@ fn smain_argument(kind: SmainKind) -> &'static str {
 
 /// The source of the launcher for `program`, which passes `argument` to its
 /// `smain`. It prints the result of `smain` as `try_main` does, with the
-/// printer that the type of the result picks. A world or an animation, which
-/// it can not run, is an error.
-fn smain_launcher(program: Program, argument: &str) -> Result<String, SgleamError> {
+/// printer that the type of the result picks, and runs a world or an animation.
+fn smain_launcher(program: Program, argument: &str) -> String {
     let module = program.module;
     let smain = get_function(module, SMAIN).expect("a module with smain");
     let call = format!("program.smain({argument})");
@@ -97,23 +96,18 @@ fn smain_launcher(program: Program, argument: &str) -> Result<String, SgleamErro
     let show = match type_name {
         Some(("gleam", "String")) => format!("wasi.println({call})"),
         Some(("gleam", "Nil")) => call,
-        // As the repl does when it has nowhere to show an image.
-        Some(("sgleam/image", "Image")) => {
-            format!("let _ = {call}\n  wasi.println(\"Image\")")
-        }
-        Some(("sgleam/world" | "sgleam/mworld", name @ ("World" | "Animation" | "MultiWorld"))) => {
-            return Err(SgleamError::ResultNotSupported {
-                path: program.path.into(),
-                type_name: name.into(),
-            });
-        }
+        Some(("sgleam/image", "Image")) => format!("display.print_image({call})"),
+        Some(("sgleam/world", "World")) => format!("world.run({call})"),
+        Some(("sgleam/world", "Animation")) => format!("world.run_animation({call})"),
+        Some(("sgleam/mworld", "MultiWorld")) => format!("mworld.run({call})"),
         _ => format!("wasi.println(string.inspect({call}))"),
     };
     // The alias keeps a module of the user's named `string` or `env` apart from
     // the modules of the launcher.
-    Ok(format!(
-        "import gleam/string\nimport sgleam/env\nimport sgleam/internal/wasi\n\
+    format!(
+        "import gleam/string\nimport sgleam/env\nimport sgleam/internal/display\n\
+         import sgleam/internal/wasi\nimport sgleam/mworld\nimport sgleam/world\n\
          import {} as program\n\npub fn main() {{\n  {show}\n}}\n",
         module.name
-    ))
+    )
 }

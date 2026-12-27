@@ -5,6 +5,7 @@ import gleam/list
 import gleam/result
 import sgleam/color.{type Color}
 import sgleam/font.{type Font, Font}
+import sgleam/internal/host
 import sgleam/internal/system
 import sgleam/math.{atan2, cos, cos_deg, pi, sin, sin_deg, sqrt}
 import sgleam/style.{type Style}
@@ -292,7 +293,9 @@ pub fn same(a: Image, b: Image) -> Bool {
 /// sinteract draws `a` and `b` on a canvas of `width` by `height` and
 /// compares the pixels.
 @external(javascript, "../sgleam/sgleam_ffi.mjs", "same_pixels")
-fn same_pixels(a: Image, b: Image, width: Float, height: Float) -> Bool
+fn same_pixels(a: Image, b: Image, width: Float, height: Float) -> Bool {
+  host.same_pixels(encode(a), encode(b), width, height)
+}
 
 pub fn centerf(img: Image) -> Pointf {
   let #(min, max) = box(img)
@@ -525,7 +528,9 @@ fn crop_settled(box: Box, image: Image, at: Pointf) -> #(Image, Pointf) {
 
 /// The box of the path of `commands`, as sinteract draws it.
 @external(javascript, "../sgleam/sgleam_ffi.mjs", "path_box")
-fn commands_box(commands: List(PathCmd)) -> #(Float, Float, Float, Float)
+fn commands_box(commands: List(PathCmd)) -> #(Float, Float, Float, Float) {
+  host.path_box(encode_commands(<<>>, commands))
+}
 
 // **************************
 // * PathCmd transforms
@@ -2225,4 +2230,112 @@ fn svg_with_margin(img: Image, margin: Float) -> String {
 
 /// sinteract draws `img` on a canvas of `width` by `height`.
 @external(javascript, "../sgleam/sgleam_ffi.mjs", "image_to_svg")
-fn image_to_svg(img: Image, width: Float, height: Float) -> String
+fn image_to_svg(img: Image, width: Float, height: Float) -> String {
+  host.image_to_svg(encode(img), width, height)
+}
+
+// **************************
+// * Encoding
+// **************************
+
+/// The bytes of `img` for `sgleam/internal/host`: each node before the images
+/// inside it, in drawing order.
+@internal
+pub fn encode(img: Image) -> BitArray {
+  encode_all(<<>>, [img])
+}
+
+// The images that wait are in a list, and not in calls that wait, as a deep
+// image would go past the limit of nested calls.
+fn encode_all(bytes: BitArray, images: List(Image)) -> BitArray {
+  case images {
+    [] -> bytes
+    [Path(style:, commands:, closed:, ..), ..rest] ->
+      <<bytes:bits, 0, encode_bool(closed)>>
+      |> style.encode(style)
+      |> encode_commands(commands)
+      |> encode_all(rest)
+    [Line(style:, from:, to:), ..rest] ->
+      <<bytes:bits, 1, from.x:float, from.y:float, to.x:float, to.y:float>>
+      |> style.encode(style)
+      |> encode_all(rest)
+    [Combination(a:, a_at:, b:, b_at:, ..), ..rest] ->
+      <<bytes:bits, 2, a_at.x:float, a_at.y:float, b_at.x:float, b_at.y:float>>
+      |> encode_all([a, b, ..rest])
+    [Crop(box:, image:, at:), ..rest] ->
+      encode_box(<<bytes:bits, 3, at.x:float, at.y:float>>, box)
+      |> encode_all([image, ..rest])
+    [Text(style:, box:, text:, font:), ..rest] ->
+      encode_box(<<bytes:bits, 4>>, box)
+      |> style.encode(style)
+      |> font.encode_text(text, font)
+      |> encode_all(rest)
+    [Bitmap(box:, image:), ..rest] ->
+      <<encode_box(<<bytes:bits, 5>>, box):bits, image.number:32>>
+      |> encode_all(rest)
+  }
+}
+
+fn encode_box(bytes: BitArray, box: Box) -> BitArray {
+  let Box(center:, x_axis:, y_axis:) = box
+  <<
+    bytes:bits,
+    center.x:float,
+    center.y:float,
+    x_axis.x:float,
+    x_axis.y:float,
+    y_axis.x:float,
+    y_axis.y:float,
+  >>
+}
+
+/// Writes `commands` after `bytes`, with a 0 after the last one.
+fn encode_commands(bytes: BitArray, commands: List(PathCmd)) -> BitArray {
+  case commands {
+    [] -> <<bytes:bits, 0>>
+    [command, ..rest] -> encode_commands(encode_command(bytes, command), rest)
+  }
+}
+
+fn encode_command(bytes: BitArray, command: PathCmd) -> BitArray {
+  case command {
+    MoveTo(end) -> <<bytes:bits, 1, end.x:float, end.y:float>>
+    LineTo(end) -> <<bytes:bits, 2, end.x:float, end.y:float>>
+    QuadTo(control:, end:) -> <<
+      bytes:bits,
+      3,
+      control.x:float,
+      control.y:float,
+      end.x:float,
+      end.y:float,
+    >>
+    CubicTo(c1:, c2:, end:) -> <<
+      bytes:bits,
+      4,
+      c1.x:float,
+      c1.y:float,
+      c2.x:float,
+      c2.y:float,
+      end.x:float,
+      end.y:float,
+    >>
+    ArcTo(rx:, ry:, rotation:, large_arc:, sweep:, end:) -> <<
+      bytes:bits,
+      5,
+      rx:float,
+      ry:float,
+      rotation:float,
+      encode_bool(large_arc),
+      encode_bool(sweep),
+      end.x:float,
+      end.y:float,
+    >>
+  }
+}
+
+fn encode_bool(value: Bool) -> Int {
+  case value {
+    False -> 0
+    True -> 1
+  }
+}

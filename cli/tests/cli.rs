@@ -3792,6 +3792,26 @@ fn world_clamps_the_tick_rate_to_100() {
     assert!(out.contains("max\nTrue\n"), "{out}");
 }
 
+/// A terminal backend that `-d` names prints even when stdout is not a
+/// terminal, so the image itself goes out, and not the word `Image`.
+#[test]
+fn an_image_that_smain_returns_goes_to_the_terminal() {
+    let source = indoc! {"
+        import sgleam/fill
+        import sgleam/image
+
+        pub fn smain() {
+          image.square(4, fill.red)
+        }
+    "};
+    let [run, wasm] = ["run", "wasm"].map(|command| {
+        let args = [command, "-d", "blocks", "app.gleam"];
+        out_in_dir(&[("app.gleam", source)], &args, None)
+    });
+    assert!(run.contains("\u{1b}["), "{run}");
+    assert_eq!(run, wasm);
+}
+
 #[test]
 fn animation_fails_with_the_players_flag() {
     let source = indoc! {"
@@ -3803,16 +3823,18 @@ fn animation_fails_with_the_players_flag() {
           world.animation(fn(t) { image.square(10 + t % 3, fill.red) })
         }
     "};
-    let out = run_in_dir(
-        &[("anim.gleam", source)],
-        &["run", "-d", "none", "--players", "1", "anim.gleam"],
-        None,
-    );
-    assert!(!out.status.success());
-    assert_eq!(
-        String::from_utf8_lossy(&out.stdout),
-        "Error: an animation takes no players, and --players asks for 1\n"
-    );
+    for command in ["run", "wasm"] {
+        let out = run_in_dir(
+            &[("anim.gleam", source)],
+            &[command, "-d", "none", "--players", "1", "anim.gleam"],
+            None,
+        );
+        assert!(!out.status.success());
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout),
+            "Error: an animation takes no players, and --players asks for 1\n"
+        );
+    }
 }
 
 #[test]
@@ -3828,16 +3850,18 @@ fn world_fails_with_players_outside_its_range() {
           |> world.stop_when(fn(n) { n >= 1 })
         }
     "};
-    let out = run_in_dir(
-        &[("game.gleam", source)],
-        &["run", "-d", "none", "--players", "2", "game.gleam"],
-        None,
-    );
-    assert!(!out.status.success());
-    assert_eq!(
-        String::from_utf8_lossy(&out.stdout),
-        "Error: the game takes from 1 to 1 players, and 2 play here\n"
-    );
+    for command in ["run", "wasm"] {
+        let out = run_in_dir(
+            &[("game.gleam", source)],
+            &[command, "-d", "none", "--players", "2", "game.gleam"],
+            None,
+        );
+        assert!(!out.status.success());
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout),
+            "Error: the game takes from 1 to 1 players, and 2 play here\n"
+        );
+    }
 }
 
 /// Linux finds a graphical display only through these variables, so a test
@@ -3856,12 +3880,14 @@ fn mworld_of_several_players_fails_with_no_display() {
           })
         }
     "};
-    let out = run_without_display("game.gleam", source, &["run", "game.gleam"]);
-    assert!(!out.status.success());
-    assert_eq!(
-        String::from_utf8_lossy(&out.stdout),
-        "Error: the game takes at least 2 players, and the terminal shows one, so they need a window each\n"
-    );
+    for command in ["run", "wasm"] {
+        let out = run_without_display("game.gleam", source, &[command, "game.gleam"]);
+        assert!(!out.status.success());
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout),
+            "Error: the game takes at least 2 players, and the terminal shows one, so they need a window each\n"
+        );
+    }
 }
 
 /// `-d window` does not fall back to the terminal, so sgleam checks for a
@@ -4447,7 +4473,7 @@ fn wasm_names_the_missing_function_of_another_module() {
         (
             "wait.gleam",
             indoc! {r#"
-                import sgleam/internal/system
+                import sgleam/check
 
                 pub fn even(n: Int) -> Bool {
                   n == 0 || odd(n - 1)
@@ -4458,7 +4484,7 @@ fn wasm_names_the_missing_function_of_another_module() {
                     0 -> False
                     _ -> {
                       let next = even(n - 1)
-                      system.sleep(1)
+                      check.eq(n, n)
                       next
                     }
                   }
@@ -4467,7 +4493,7 @@ fn wasm_names_the_missing_function_of_another_module() {
         ),
     ]);
     assert!(
-        err.contains("`main` of `app.gleam` uses `sgleam/internal/system.sleep`, which the"),
+        err.contains("`main` of `app.gleam` uses `sgleam/check.eq`, which the"),
         "{err}"
     );
 }
@@ -4477,37 +4503,36 @@ fn wasm_names_the_missing_function_of_a_constant() {
     let err = wasm_error(&[(
         "app.gleam",
         indoc! {r#"
-            import sgleam/internal/system
+            import sgleam/check
 
-            const wait = system.sleep
+            const equal = check.eq
 
             pub fn smain() {
-              wait(1)
+              equal(1, 1)
             }
         "#},
     )]);
     assert!(
-        err.contains("`smain` of `app.gleam` uses `sgleam/internal/system.sleep`, which the"),
+        err.contains("`smain` of `app.gleam` uses `sgleam/check.eq`, which the"),
         "{err}"
     );
 }
 
-// `image.text` is what the user knows, and not the function inside it that
-// calls JavaScript.
+// The function that the user calls is what they know, and not the function
+// inside it that calls JavaScript.
 #[test]
 fn wasm_names_the_missing_function_of_the_library() {
     let err = wasm_error(&[(
         "app.gleam",
         indoc! {r#"
             import sgleam/image
-            import sgleam/stroke
 
             pub fn smain() {
-              image.width(image.text("a", 10, stroke.red))
+              image.variants()
             }
         "#},
     )]);
-    assert!(err.contains("uses `sgleam/image.text`, which"), "{err}");
+    assert!(err.contains("uses `sgleam/image.variants`, which"), "{err}");
 }
 
 // The program that runs the examples calls every one of them, so with an
@@ -4569,32 +4594,6 @@ fn wasm_of_a_file_that_is_not_a_module() {
         let err = String::from_utf8_lossy(&output.stderr);
         assert_eq!(output.status.code(), Some(1), "{command}");
         assert!(err.contains("not a module"), "{command}: {err}");
-    }
-}
-
-#[test]
-fn wasm_refuses_an_smain_of_a_world() {
-    for (name, result) in [
-        ("World", "world.create(0, fn(_) { image.empty })"),
-        ("Animation", "world.animation(fn(_) { image.empty })"),
-        (
-            "MultiWorld",
-            "mworld.create(0, 1, 2, fn(_, _) { image.empty })",
-        ),
-    ] {
-        let source = format!(
-            "import sgleam/image\nimport sgleam/mworld\nimport sgleam/world\n\n\
-             pub fn smain() {{\n  {result}\n}}\n\n\
-             pub fn other() {{\n  #(world.create, mworld.create)\n}}\n"
-        );
-        let err = wasm_error(&[("app.gleam", &source)]);
-        assert!(
-            err.contains(&format!(
-                "`smain` of `app.gleam` returns a value of type `{name}`"
-            )),
-            "{err}"
-        );
-        assert!(err.contains("Run it with `sgleam run`."), "{err}");
     }
 }
 

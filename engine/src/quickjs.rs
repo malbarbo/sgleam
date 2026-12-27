@@ -224,7 +224,7 @@ fn run_script(
 ) -> std::result::Result<(), SgleamError> {
     let result = eval_script(context, source);
     // A world that ended, or that Ctrl-C stopped, leaves its display open.
-    host.close_frames();
+    close_frames(host);
     result
 }
 
@@ -360,7 +360,7 @@ fn add_sgleam<'js>(ctx: &Ctx<'js>, fs: InMemoryFileSystem, host: &Rc<Host>) -> R
         },
     )?;
     let h = host.clone();
-    set_fn(&sgleam, "close_display", move || h.close_frames())?;
+    set_fn(&sgleam, "close_display", move || close_frames(&h))?;
     set_fn(
         &sgleam,
         "text_metrics",
@@ -429,6 +429,14 @@ fn wait_event(host: &Host, ctx: Ctx<'_>, ms: u64) -> Result<Vec<String>> {
     let event = host.wait_event(ms);
     stop_on_interrupt(&ctx)?;
     Ok(event)
+}
+
+/// Closes the display of a world, and prints the lines that were under its
+/// frame.
+fn close_frames(host: &Host) {
+    for line in host.close_frames() {
+        println!("{line}");
+    }
 }
 
 fn open_mworld(

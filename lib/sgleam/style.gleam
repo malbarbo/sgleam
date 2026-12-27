@@ -106,6 +106,55 @@ pub fn new(
   )
 }
 
+/// Writes `style` after `bytes`, for `sgleam/internal/host`.
+@internal
+pub fn encode(bytes: BitArray, style: Style) -> BitArray {
+  bytes
+  |> encode_option(style.fill, color.encode)
+  |> encode_option(style.fill_opacity, encode_float)
+  |> encode_option(style.fill_rule, fn(bytes, rule) {
+    case rule {
+      NonZero -> <<bytes:bits, 0>>
+      EvenOdd -> <<bytes:bits, 1>>
+    }
+  })
+  |> encode_option(style.stroke, color.encode)
+  |> encode_option(style.stroke_linecap, fn(bytes, cap) {
+    case cap {
+      CapButt -> <<bytes:bits, 0>>
+      CapRound -> <<bytes:bits, 1>>
+      CapSquare -> <<bytes:bits, 2>>
+    }
+  })
+  |> encode_option(style.stroke_linejoin, fn(bytes, join) {
+    case join {
+      JoinBevel -> <<bytes:bits, 0>>
+      JoinMiter -> <<bytes:bits, 1>>
+      JoinRound -> <<bytes:bits, 2>>
+    }
+  })
+  |> encode_option(style.stroke_width, encode_float)
+  |> encode_option(style.stroke_opacity, encode_float)
+  |> encode_option(style.stroke_dash_array, fn(bytes, dashes) {
+    list.fold(dashes, <<bytes:bits, list.length(dashes):32>>, encode_float)
+  })
+}
+
+fn encode_option(
+  bytes: BitArray,
+  value: Option(a),
+  encode: fn(BitArray, a) -> BitArray,
+) -> BitArray {
+  case value {
+    None -> <<bytes:bits, 0>>
+    Some(value) -> encode(<<bytes:bits, 1>>, value)
+  }
+}
+
+fn encode_float(bytes: BitArray, value: Float) -> BitArray {
+  <<bytes:bits, value:float>>
+}
+
 /// The text `inspect` prints for `style`, an expression the user could write.
 @internal
 pub fn to_source(style: Style) -> String {

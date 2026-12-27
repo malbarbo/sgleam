@@ -11,7 +11,8 @@ use wasmtime::{
 
 use super::Ending;
 use super::imports::{
-    self, Errno, ProgramState, SGLEAM, WASI, WASM_TRY, errno, memory_functions, unknown_import,
+    self, Errno, ProgramState, SGLEAM, Status, WASI, WASM_TRY, errno, memory_functions,
+    unknown_import,
 };
 use super::stack_overflow::{Call, MAX_FRAMES, StackOverflow, invalid_lines};
 use super::ticker::Ticker;
@@ -169,7 +170,7 @@ fn add_functions(linker: &mut Linker<ProgramState>, program: &[u8]) -> wasmtime:
                 stringify!($name),
                 |caller: Caller<'_, ProgramState>, $($param: $type),*| {
                     call_with_memory(caller, |memory, state| {
-                        imports::$name(memory, state, $($param),*)
+                        imports::$name(memory, state, $($param),*).status(state)
                     })
                 },
             )?;)*
@@ -224,11 +225,11 @@ fn wasm_try(
 /// program.
 fn call_with_memory(
     mut caller: Caller<'_, ProgramState>,
-    f: impl FnOnce(&mut [u8], &mut ProgramState) -> Result<(), Errno>,
+    f: impl FnOnce(&mut [u8], &mut ProgramState) -> i32,
 ) -> i32 {
     let Some(memory) = caller.get_export("memory").and_then(Extern::into_memory) else {
         return errno(Err(Errno::Fault));
     };
     let (memory, state) = memory.data_and_store_mut(&mut caller);
-    errno(f(memory, state))
+    f(memory, state)
 }

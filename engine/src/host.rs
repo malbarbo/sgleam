@@ -159,20 +159,25 @@ impl Host {
     /// Closes the display of the frames, so the world that comes next opens
     /// its own. A window goes away, and the terminal keeps the last frame on
     /// screen.
-    pub fn close_frames(&self) {
-        // The terminal shows the lines of `print_line` under the frame, and
-        // they print under it after the close.
-        let lines = self.frames.borrow_mut().close();
-        for line in lines {
-            println!("{line}");
-        }
+    ///
+    /// The lines that it returns were under the frame, and the caller prints
+    /// them, as they go under it after the close.
+    #[must_use]
+    pub fn close_frames(&self) -> Vec<String> {
+        self.frames.borrow_mut().close()
+    }
+
+    /// Returns `true` if the terminal shows `line` under the frame of a world,
+    /// `false` if the caller prints it. `close_frames` gives it back.
+    pub fn show_under_frame(&self, line: &str) -> bool {
+        self.frames.borrow_mut().print_line(line)
     }
 
     /// `console.log` prints a line, and so does `echo`. While the terminal
     /// shows the frames of a world, the line shows under the frame and prints
     /// when the frames close.
     pub fn print_line(&self, line: &str) {
-        if !self.frames.borrow_mut().print_line(line) {
+        if !self.show_under_frame(line) {
             println!("{line}");
         }
     }

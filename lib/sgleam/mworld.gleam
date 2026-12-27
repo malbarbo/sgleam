@@ -4,6 +4,8 @@ import gleam/option.{type Option, None, Some}
 import gleam/result
 import sgleam/env.{type Env}
 import sgleam/image.{type Image}
+import sgleam/internal/display
+import sgleam/internal/host
 import sgleam/internal/system
 import sgleam/key
 import sgleam/pad
@@ -441,10 +443,16 @@ fn pad_event(
 }
 
 @external(javascript, "../sgleam/sgleam_ffi.mjs", "open_mworld")
-fn open_mworld(min_players: Int, max_players: Int) -> List(String)
+fn open_mworld(min_players: Int, max_players: Int) -> List(String) {
+  host.open_mworld(min_players, max_players)
+}
 
 @external(javascript, "../sgleam/sgleam_ffi.mjs", "show_player_image")
-fn show_player_image(player: Int, image: Image) -> Nil
+fn show_player_image(player: Int, image: Image) -> Nil {
+  display.show_player_image(player, image)
+}
 
 @external(javascript, "../sgleam/sgleam_ffi.mjs", "close_display")
-fn close_display() -> Nil
+fn close_display() -> Nil {
+  host.close_display()
+}

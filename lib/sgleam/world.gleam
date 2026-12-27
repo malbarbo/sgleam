@@ -1,6 +1,8 @@
 import gleam/int
 import sgleam/env.{type Env}
 import sgleam/image.{type Image}
+import sgleam/internal/display
+import sgleam/internal/host
 import sgleam/internal/system
 import sgleam/key
 import sgleam/mworld
@@ -170,7 +172,11 @@ pub fn run(world: World(a)) {
 }
 
 @external(javascript, "../sgleam/sgleam_ffi.mjs", "show_image")
-fn show_image(image: Image) -> Nil
+fn show_image(image: Image) -> Nil {
+  display.show_image(image)
+}
 
 @external(javascript, "../sgleam/sgleam_ffi.mjs", "close_display")
-fn close_display() -> Nil
+fn close_display() -> Nil {
+  host.close_display()
+}

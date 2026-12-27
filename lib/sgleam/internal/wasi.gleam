@@ -55,13 +55,26 @@ pub fn seed() -> Int {
 
 /// The milliseconds since 1970-01-01 00:00 UTC.
 pub fn time() -> Int {
+  clock(realtime)
+}
+
+/// The milliseconds since the program started, which a change of the system
+/// clock does not move.
+pub fn elapsed() -> Int {
+  clock(monotonic)
+}
+
+const realtime = 0
+
+const monotonic = 1
+
+fn clock(id: Int) -> Int {
   {
     use <- memory.scope
     use address <- result.try(memory.alloc(8))
-    let realtime = i32(0)
     let precision = wasm.i64_from_int(1_000_000)
     use _ <- result.try(
-      succeeded(clock_time_get(realtime, precision, i32(address))),
+      succeeded(clock_time_get(i32(id), precision, i32(address))),
     )
     memory.load_i64(address)
   }

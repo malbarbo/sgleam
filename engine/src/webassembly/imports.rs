@@ -8,8 +8,14 @@ use std::io::{ErrorKind, Write};
 use std::time::{Instant, SystemTime};
 
 use super::Io;
+pub(super) use super::images::{
+    answer, answer_size, close_display, image_to_svg, load_image, open_mworld, path_box,
+    print_image, same_pixels, show_image, show_player_image, sleep, text_metrics, wait_event,
+};
 use super::stack_overflow::StackOverflow;
 use crate::error::SgleamError;
+use crate::host::{Host, HostOptions};
+use crate::scene::Loaded;
 
 pub(super) const WASI: &str = "wasi_snapshot_preview1";
 
@@ -33,10 +39,42 @@ macro_rules! memory_functions {
             WASI fd_read(fd: i32, iovecs: i32, count: i32, size: i32);
             WASI fd_write(fd: i32, iovecs: i32, count: i32, size: i32);
             SGLEAM stack_overflow(buffer: i32, capacity: i32, size: i32);
+            SGLEAM answer_size();
+            SGLEAM answer(buffer: i32, capacity: i32);
+            SGLEAM path_box(commands: i32, size: i32, result: i32);
+            SGLEAM text_metrics(text: i32, size: i32, result: i32);
+            SGLEAM load_image(data_uri: i32, size: i32, result: i32);
+            SGLEAM same_pixels(a: i32, a_size: i32, b: i32, b_size: i32, width: f64, height: f64, result: i32);
+            SGLEAM print_image(image: i32, size: i32, width: f64, height: f64, result: i32);
+            SGLEAM show_image(image: i32, size: i32, width: f64, height: f64, result: i32);
+            SGLEAM show_player_image(player: i32, image: i32, size: i32, width: f64, height: f64, result: i32);
+            SGLEAM open_mworld(min_players: i32, max_players: i32);
+            SGLEAM close_display();
+            SGLEAM wait_event(ms: i64);
+            SGLEAM sleep(ms: i64);
+            SGLEAM image_to_svg(image: i32, size: i32, width: f64, height: f64);
         }
     };
 }
 pub(super) use memory_functions;
+
+/// What a function gives back, as the number that the program receives.
+pub(super) trait Status {
+    fn status(self, state: &mut ProgramState) -> i32;
+}
+
+/// The number of the error, or 0, as the functions of WASI return.
+impl Status for Result<(), Errno> {
+    fn status(self, _state: &mut ProgramState) -> i32 {
+        errno(self)
+    }
+}
+
+impl Status for i32 {
+    fn status(self, _state: &mut ProgramState) -> i32 {
+        self
+    }
+}
 
 /// An import that sgleam does not provide comes from an `@external` of the
 /// user, so it is an error of the user and not of sgleam.
@@ -67,23 +105,40 @@ pub(super) struct ProgramState {
     args: Vec<String>,
     io: Io,
     start: Instant,
+    /// The displays of the program.
+    pub(super) host: Host,
     /// What the last stack overflow that `wasm_try` caught shows.
     stack_overflow: String,
+    /// The answer of the last function of `images.rs` that has one.
+    pub(super) answer: Vec<u8>,
+    /// The images that the program loaded, by their numbers.
+    pub(super) images: Vec<Loaded>,
 }
 
 impl ProgramState {
-    pub(super) fn new(args: &[String], io: Io) -> ProgramState {
+    pub(super) fn new(args: &[String], io: Io, options: HostOptions) -> ProgramState {
         ProgramState {
             args: args.to_vec(),
             io,
             start: Instant::now(),
+            host: Host::new(options),
             stack_overflow: String::new(),
+            answer: Vec::new(),
+            images: Vec::new(),
         }
     }
 
     /// Keeps `overflow`, which `wasm_try` caught, for `sgleam.stack_overflow`.
     pub(super) fn caught(&mut self, overflow: &StackOverflow) {
         self.stack_overflow = overflow.to_string();
+    }
+
+    /// Closes the display that a program left open, or that it asks to close,
+    /// and prints the lines that were under the frame.
+    pub(super) fn close_display(&mut self) {
+        for line in self.host.close_frames() {
+            self.print(&line);
+        }
     }
 
     /// Writes a line to the stdout of the program. A stdout that is closed
@@ -102,14 +157,14 @@ pub(super) fn errno(result: Result<(), Errno>) -> i32 {
     }
 }
 
-fn bytes(memory: &[u8], address: i32, size: usize) -> Result<&[u8], Errno> {
+pub(super) fn bytes(memory: &[u8], address: i32, size: usize) -> Result<&[u8], Errno> {
     let start = address as u32 as usize;
     memory
         .get(start..start.saturating_add(size))
         .ok_or(Errno::Fault)
 }
 
-fn bytes_mut(memory: &mut [u8], address: i32, size: usize) -> Result<&mut [u8], Errno> {
+pub(super) fn bytes_mut(memory: &mut [u8], address: i32, size: usize) -> Result<&mut [u8], Errno> {
     let start = address as u32 as usize;
     memory
         .get_mut(start..start.saturating_add(size))
@@ -122,7 +177,7 @@ fn load_u32(memory: &[u8], address: i32) -> Result<u32, Errno> {
     Ok(u32::from_le_bytes(word))
 }
 
-fn store(memory: &mut [u8], address: i32, value: &[u8]) -> Result<(), Errno> {
+pub(super) fn store(memory: &mut [u8], address: i32, value: &[u8]) -> Result<(), Errno> {
     bytes_mut(memory, address, value.len())?.copy_from_slice(value);
     Ok(())
 }
@@ -252,6 +307,10 @@ pub(super) fn fd_write(
     count: i32,
     size: i32,
 ) -> Result<(), Errno> {
+    if fd == 1 && shown_under_frame(memory, state, iovecs, count)? {
+        let written = (0..count).try_fold(0, |sum, i| Ok(sum + iovec(memory, iovecs, i)?.1))?;
+        return store_u32(memory, size, written);
+    }
     let out = match fd {
         1 => &mut state.io.stdout,
         2 => &mut state.io.stderr,
@@ -266,6 +325,25 @@ pub(super) fn fd_write(
     }
     out.flush().map_err(|_| Errno::Io)?;
     store_u32(memory, size, written)
+}
+
+/// Returns `true` if the buffers are whole lines that the terminal shows under
+/// the frame of a world, `false` otherwise.
+fn shown_under_frame(
+    memory: &[u8],
+    state: &ProgramState,
+    iovecs: i32,
+    count: i32,
+) -> Result<bool, Errno> {
+    let mut text = Vec::new();
+    for i in 0..count {
+        let (buffer, length) = iovec(memory, iovecs, i)?;
+        text.extend_from_slice(bytes(memory, buffer, length)?);
+    }
+    let line = str::from_utf8(&text)
+        .ok()
+        .and_then(|text| text.strip_suffix('\n'));
+    Ok(line.is_some_and(|line| state.host.show_under_frame(line)))
 }
 
 /// Writes the text of the last stack overflow that `wasm_try` caught at
@@ -293,6 +371,7 @@ mod tests {
         Errno, MONOTONIC, ProgramState, REALTIME, clock_time_get, fd_read, fd_write, load_u32,
         store, store_u32,
     };
+    use crate::host::HostOptions;
     use crate::webassembly::Io;
     use crate::webassembly::tests::Output;
 
@@ -321,7 +400,7 @@ mod tests {
             stdout: Box::new(Broken),
             stderr: Box::new(Broken),
         };
-        ProgramState::new(&[], io)
+        ProgramState::new(&[], io, HostOptions::default())
     }
 
     /// A memory with an iovec at 0, of the `text` at 16.
@@ -341,7 +420,7 @@ mod tests {
             stdout: Box::new(stdout.clone()),
             stderr: Box::new(stderr.clone()),
         };
-        let mut state = ProgramState::new(&[], io);
+        let mut state = ProgramState::new(&[], io, HostOptions::default());
         for (fd, text) in [(1, "out"), (2, "error")] {
             let mut memory = memory(text);
             assert_eq!(fd_write(&mut memory, &mut state, fd, 0, 1, 8), Ok(()));

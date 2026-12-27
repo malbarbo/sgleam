@@ -2,9 +2,17 @@
 source: cli/tests/integration.rs
 ---
 STDOUT
+style_eq.gleam:7
+True
+style_eq.gleam:8
+True
+style_eq.gleam:10
+True
+style_eq.gleam:11
+True
+style_eq.gleam:12
+style.join([fill.red, stroke.blue, stroke.width(5)])
+style_eq.gleam:13
+True
+style.join([stroke.width(4), stroke.dash_array([12, 6])])
 STDERR
-error: Target not supported
-
-`smain` of `style_eq.gleam` uses `sgleam/image.circle`, which the WebAssembly target does not have.
-
-Hint: Run it with `sgleam run`.

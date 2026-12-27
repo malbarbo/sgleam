@@ -2,9 +2,7 @@
 source: cli/tests/integration.rs
 ---
 STDOUT
+inspect_world.gleam:9
+#(//world, //animation)
+[//world]
 STDERR
-error: Target not supported
-
-`smain` of `inspect_world.gleam` uses `sgleam/image.circle`, which the WebAssembly target does not have.
-
-Hint: Run it with `sgleam run`.

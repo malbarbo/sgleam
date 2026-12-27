@@ -2,9 +2,9 @@
 source: cli/tests/integration.rs
 ---
 STDOUT
+world_create_from.gleam:7
+[]
+Image
+Image
+Image
 STDERR
-error: Target not supported
-
-`smain` of `world_create_from.gleam` uses `sgleam/image.circle`, which the WebAssembly target does not have.
-
-Hint: Run it with `sgleam run`.
