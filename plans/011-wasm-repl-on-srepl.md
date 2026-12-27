@@ -123,6 +123,14 @@ the run. The size of the session does not matter, since a program has only what
 it reaches. The `1 + 2` program has 721 functions, nearly all of the hooks and
 of the runtime.
 
+The user accepted this time on 2026-12-27, and said that sgleam will probably
+run on WAMR alone and drop wasmtime. WAMR interprets a program and does not
+compile it to machine code, so the column of wasmtime does not hold there. Steps
+2 and 3 are the same for both engines. Before step 4, measure an entry on WAMR
+with the same programs, and ask the user which engine the REPL starts on, since
+what this plan says of the runtime of srepl and of the runner of sgleam is
+written for wasmtime.
+
 ## The design
 
 ### What crosses between two inputs
