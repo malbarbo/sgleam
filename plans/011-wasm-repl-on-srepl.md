@@ -12,13 +12,13 @@ code and with experiments:
   the sections on the collector and on a long session, and the lines of a stack
   overflow by the name of the module.
 - One checked the REPL of sgleam and what the student sees. Because of it there
-  are the two passes of an input, the printer chosen by the type, the place of
-  an error, and the sections on the engine, the command and the tests.
+  are the printer chosen by the type, the place of an error, and the sections
+  on the engine, the command and the tests.
 
 The author read the result again, and ran or read again the unreachable
 functions of a constructor, the output before a type error, and a generic `fn`
-in a `let` that works at two types on QuickJS. The "Open decisions" wait for the
-user.
+in a `let` that works at two types on QuickJS. After the review the
+user kept the flow of one item at a time. The "Open decisions" wait for the user.
 
 A REPL of sgleam that compiles each input to WebAssembly and runs it with
 [srepl](https://github.com/malbarbo/srepl), in the native binary, on wasmtime.
@@ -336,38 +336,19 @@ without a type.
 Until the step that does this, the REPL refuses such a `let` with a message
 that says that it is missing.
 
-### Compile first, run later
+### One item at a time
 
-An input is compiled whole before any of it runs (decided by the user on
-2026-12-26, in decision 6 of `plans/done/001-first-version.md` of srepl).
-Today `echo "a" 1 + "a"` prints `a` and then the type error, and it will print
-only the error. (The decision has the example with `io.println`, but sgleam
-leaves `gleam/io` out of the stdlib.) Whether the REPLs on QuickJS, in the
-terminal and in the browser, change too is the first of the "Open decisions".
+The REPLs keep the flow of today (decided by the user on 2026-12-27): the
+imports of an input go in first, then its definitions, and then each statement
+compiles and runs before the next one compiles. `echo "a" 1 + "a"` prints `a`
+and then the type error, and what ran or went in before the error stays. The
+commit `31bdf29ff` has the reason: the output is on the screen, so undoing the
+bindings makes the two disagree. OCaml does the same, and it is `p; q` as `p`
+and then `q`.
 
-`run_source` has two passes in the place of the loop of `run_statements`:
-
-- **Compile.** The imports, the definitions and each statement compile in the
-  order of today. After a `let` compiles, its names enter the scope at once,
-  as if it had run, so that `let x = 1 let x = x + 1 x` still works. Each
-  compiled item keeps its module, and the scope as it was before the item.
-- **Run.** The items run in order. When one fails, the scope goes back to the
-  one kept with it, which has the names of the items before it and an older
-  value that a later `let` of the input shadowed. The imports and the
-  definitions stay.
-
-An error in the first pass gives back the snapshot of the whole input, and not
-of one item, as `guarded` does today. The refusal of a `use` outside a block
-belongs to the first pass too. The warnings of every item, and the modules that
-`:debug` shows, come before the output of the first item. `:time` still adds up
-only the runs. The JavaScript modules load when an item runs, so on QuickJS the
-second pass needs nothing new, and `const_refusal` does not change.
-
-Three tests of `cli/tests/cli.rs` expect the output of an item before the error
-of a later one, and change: `repl_input_stops_at_the_first_error`,
-`repl_rollback_drops_the_values_it_saved` and
-`repl_binding_that_did_not_run_is_not_bound`.
-`repl_input_stops_at_a_runtime_error` stays as it is.
+Decision 6 of `plans/done/001-first-version.md` of srepl, that an input is
+compiled whole before any of it runs, does not hold for sgleam. srepl does not
+ask for it: the engine calls `Session::run` with the cells of one item.
 
 ### What srepl gains
 
@@ -470,7 +451,7 @@ srepl. `Drc` is several times slower in a program that allocates
 Gleam makes. The risk is in the `PENDING.md` of srepl: spython found a program
 that `Copying` runs wrong, on wasmtime 48, and did not keep it. The sources of
 48.0.8, the version of sgleam, differ from those of 48.0.3 in nothing of the
-collector. srepl brings the feature `gc-drc`, so the tests of step 6 run the
+collector. srepl brings the feature `gc-drc`, so the tests of step 5 run the
 sessions on the two collectors and compare. A difference stops the plan.
 
 ### A long session
@@ -645,18 +626,6 @@ on QuickJS, with the reason:
 
 ## Open decisions
 
-- **Where an input is compiled whole.** Decision 6 of srepl says that sgleam
-  "will print only the error", without naming the REPL on QuickJS, which stays
-  the default here, or the one of the browser, which has the same code.
-  Options: change the three REPLs, or only `wasm-repl`, with both flows in
-  `repl.rs`. Recommended: the three, as one flow is less code and the tests
-  compare the engines.
-- **What stays of an input that does not compile.** Today, after
-  `type T { A } 1 + "a"`, the type `T` stays, and so does the first of two
-  imports when the second is wrong. Options: nothing of the input stays, or the
-  imports and the definitions stay, as today. Recommended: nothing, which is
-  what "compiled whole" says, and the student corrects the input and sends it
-  again.
 - **An open `let` in a generic function.** After `let xs = []`,
   `fn g(ys: List(a)) { list.append(ys, xs) }` works today for a list of any
   type. On WebAssembly the value has one type, and `a` is not one. Options:
@@ -706,23 +675,21 @@ Each step ends with its tests and the checks of the project it changes.
 4. **srepl:** the runtime over the state and the functions of the language, with
    the rest of "What srepl gains". Its tests give a cell a function of the host
    with a state, a memory of its own, and a tag of an earlier cell.
-5. **sgleam:** the REPL compiles an input whole and then runs it, on QuickJS,
-   with the three tests that change. It needs none of the steps before it.
-6. **sgleam:** the split of `webassembly/wasmtime.rs`, and the engine that runs
+5. **sgleam:** the split of `webassembly/wasmtime.rs`, and the engine that runs
    the cells with `srepl::Session`. Tests in `engine/tests/` give it programs,
    on the two collectors: a stack overflow through two programs, a Ctrl-C in a
    loop, in a `sleep` and between two items, and an input after each failure.
-7. **sgleam:** `sgleam/internal/repl`, with the printer and the places. The
+6. **sgleam:** `sgleam/internal/repl`, with the printer and the places. The
    tests of `engine/tests/` run its functions.
-8. **sgleam:** the public constructor of the project, the changes in the trait
+7. **sgleam:** the public constructor of the project, the changes in the trait
    `Engine`, and the source that the REPL writes for WebAssembly. Tests in
    `engine/tests/` run a `Repl` over the new engine.
    `docs/repl-redefinition.md`, which shows `repl_memo`, says what differs.
-9. **sgleam:** `sgleam wasm-repl [-d MODE] [-q] [FILE]`, the few default tests
+8. **sgleam:** `sgleam wasm-repl [-d MODE] [-q] [FILE]`, the few default tests
    and the feature that runs the tests of the REPL on both engines, with the
    ones that differ listed with the reason.
-10. **sgleam:** a value whose type has a variable.
-11. Measure again, with a session of 1,000 inputs: the time of an entry, the
+9. **sgleam:** a value whose type has a variable.
+10. Measure again, with a session of 1,000 inputs: the time of an entry, the
     memory and the time of a collection, and a world after them. Close the plan,
     and bring 009 up to date.
 
