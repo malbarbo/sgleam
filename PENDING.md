@@ -6,6 +6,10 @@ What is open, one line each, with where its detail lives.
 
 - **Step-by-step evaluation**: show, one reduction at a time, how an
   expression reaches its value. No plan yet.
+- **images, `load_image` of a known file**: each call of `bitmap_data_uri`
+  decodes the data URI again, on both targets, so a world that calls it in
+  `to_image` pays for it at each frame. A cache by the URI in the host avoids
+  it. Not measured.
 - **wasm, images on the page**: the page has no program on WebAssembly yet, so
   the functions of the module `sgleam` that `lib/sgleam/internal/host.gleam`
   imports exist only in the native binary. The page needs them after steps 2
