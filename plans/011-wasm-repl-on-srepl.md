@@ -423,31 +423,34 @@ nothing, as the one of `engine/wamr/` does. On 2026-12-27 a stack overflow took
 102 to 107 ms without it and left 70 MiB with the instance, and 54 to 56 ms with
 it.
 
-`Wamr` becomes generic over the state of the language, with this interface, whose
-details step 4 settles:
+`Wamr` becomes generic over the state of the language, with this interface:
 
 ```rust
 pub struct Wamr<T: 'static = ()> { /* ... */ }
 
 impl<T: 'static> Wamr<T> {
-    /// A runtime whose cells get `functions`, which come before the ones of
-    /// srepl and of its WASI. `overflow` gets each stack overflow that
-    /// `env.wasm_try` catches.
+    /// A runtime whose cells have `functions`, before the ones of srepl and of
+    /// WASI. `overflow` gets each stack overflow that `env.wasm_try` catches.
     pub fn with_host(
         state: T,
         options: Options,
         functions: Vec<HostFunction<T>>,
-        overflow: impl FnMut(&mut T, &Trap) -> Result<(), Exit> + 'static,
+        overflow: impl Fn(&mut T, &Trap) -> Result<(), Exit> + 'static,
     ) -> Result<Wamr<T>, StartError>;
-    pub fn state_mut(&mut self) -> &mut T;
+    pub fn state_mut(&mut self) -> RefMut<'_, T>;
     /// A function that stops the code that runs, from any thread.
     pub fn stopper(&self) -> impl Fn() + Send + Sync + 'static;
 }
 
-/// A function that a cell imports: its names, its type, of numbers alone, and
-/// what it does with the memory of the cell that calls it and the state. An
-/// `Err` ends the cell, as `Why::Exit`.
-pub struct HostFunction<T> { /* ... */ }
+impl<T> HostFunction<T> {
+    /// `f` takes the memory of the cell that imports it, the state and a tuple
+    /// of numbers. An `Err` ends the cell, as `Why::Exit`.
+    pub fn new<P: Params, R: HostResult>(
+        module: impl Into<String>,
+        name: impl Into<String>,
+        f: impl Fn(&mut [u8], &mut T, P) -> Result<R, Exit> + 'static,
+    ) -> HostFunction<T>;
+}
 
 pub struct Exit(pub i32);
 
@@ -801,6 +804,9 @@ Each step ends with its tests and the checks of the project it changes.
    overflow in a cell that an earlier one called back, and sees the cell go on.
    The contract in `session.rs` and the comments of `Wamr` that say that only
    `env.check_interrupt` sees a Stop change too.
+   Done in `c1ee9d1` to `cd99703` of srepl. What the cells see through WASI is
+   `Options::wasi`, which a language leaves out. A `HostFunction` is made from a
+   function of Rust, whose type gives the one of wasm.
 5. **sgleam:** `sgleam wasm` with the feature `wamr` over srepl, without
    `engine/wamr/` and the part of `engine/build.rs` that builds it. The tests
    that exist, by `make test-wamr`, are the check, with a new one of a constant
