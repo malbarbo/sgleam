@@ -4278,6 +4278,40 @@ fn wasm_interrupt_stops_a_read_of_stdin() {
     assert_eq!(err, "Interrupted.\n");
 }
 
+// `smain` prints nothing before the read, which comes first. A write of more
+// than a pipe holds returns only after the read has begun, and what is left
+// in the pipe is read with no JavaScript between the lines that could see the
+// interrupt.
+#[cfg(unix)]
+#[test]
+fn run_interrupt_stops_a_read_of_stdin() {
+    use std::io::{Read, Write};
+    use std::process::Stdio;
+
+    let source = indoc! {"
+        pub fn smain(input: String) -> String {
+          input
+        }
+    "};
+    let (_dir, mut child) = spawn_sgleam("run", source, Stdio::piped(), Stdio::piped());
+    let mut stdin = child.stdin.take().expect("the stdin of sgleam");
+    stdin
+        .write_all(&b"x\n".repeat(512 * 1024))
+        .expect("write to stdin");
+    interrupt(&child);
+    let status = wait_or_kill(&mut child, std::time::Duration::from_secs(10))
+        .expect("sgleam did not end after Ctrl-C");
+    let mut err = String::new();
+    child
+        .stderr
+        .take()
+        .expect("the stderr of sgleam")
+        .read_to_string(&mut err)
+        .expect("read the stderr");
+    assert_eq!(status.code(), Some(1));
+    assert_eq!(err, "Interrupted.\n");
+}
+
 #[test]
 fn wasm_exits_with_1_after_a_failure() {
     let source = indoc! {"

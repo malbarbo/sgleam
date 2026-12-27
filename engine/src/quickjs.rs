@@ -453,8 +453,38 @@ fn stop_on_interrupt(ctx: &Ctx<'_>) -> Result<()> {
 }
 
 /// The lines of stdin, read to its end, which the kinds of `smain` that take
+/// stdin receive. A thread reads them, as a read that waits does not return on
+/// a Ctrl-C, and the program stops on one while it waits.
+#[cfg(not(target_arch = "wasm32"))]
+fn read_lines(ctx: Ctx<'_>) -> Result<Vec<String>> {
+    use std::sync::mpsc::{self, RecvTimeoutError};
+    use std::time::Duration;
+
+    let (send, receive) = mpsc::channel();
+    std::thread::spawn(move || {
+        // After an interrupt nothing receives the lines, and the process
+        // ends with the thread still waiting on stdin.
+        let _ = send.send(stdin_lines());
+    });
+    loop {
+        match receive.recv_timeout(Duration::from_millis(10)) {
+            Ok(lines) => return Ok(lines),
+            Err(RecvTimeoutError::Timeout) => stop_on_interrupt(&ctx)?,
+            Err(RecvTimeoutError::Disconnected) => {
+                return Err(Exception::throw_message(&ctx, "The read of stdin stopped"));
+            }
+        }
+    }
+}
+
+/// The lines of stdin, read to its end, which the kinds of `smain` that take
 /// stdin receive.
+#[cfg(target_arch = "wasm32")]
 fn read_lines() -> Vec<String> {
+    stdin_lines()
+}
+
+fn stdin_lines() -> Vec<String> {
     std::iter::from_fn(getline).collect()
 }
 

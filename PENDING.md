@@ -28,10 +28,6 @@ What is open, one line each, with where its detail lives.
   the stack (`quickjs.c:2761`), so the engine's `JS_SetMaxStackSize` does not
   hold there. simplecode recreates the instance and the student loses the
   REPL entries. Step 9 of the wasm work takes QuickJS out of the browser.
-- **Ctrl-C while reading stdin** does not stop `sgleam run`. The handler only
-  raises a flag, and QuickJS sees it only when it runs code again, which waits
-  for a line or the EOF. `sgleam wasm` solves it with a thread that ends the
-  process 200 ms after the Ctrl-C (`engine/src/webassembly/ticker.rs`).
 - **`sgleam server` on Windows** fails with `StageError::NoSession`:
   sinteract opens the session only on fd 3 and fd 4, which exist on Unix and
   WASI but not on Windows.
