@@ -145,7 +145,9 @@ uses `std::fs::File` and `std::time::Instant`, which do not work on
 `wasi`, as `builtins-wasm/src/io.rs` already does, and sinteract gains a path
 without `std::time`.
 
-The ABI of the glue only passes numbers, `String`, `List`, tuples and `Result`.
+The glue passes `Int`, `Float`, `String` and the external types of numbers as
+parameters, and a result may also be a `String`, a `Result` or `Nil`
+(`builtins-wasm/ABI.md` of the fork).
 An `Image` stays a Gleam tree, and `==` stays structural (`check_image_trees`).
 Gleam writes the tree in a flat format before it calls Rust.
 `plans/010-images-on-wasm.md` weighs this against the other options, and
