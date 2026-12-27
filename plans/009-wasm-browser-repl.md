@@ -166,8 +166,8 @@ becomes the `B` of the other. The fork then orders the members of each group by
 the qualified name.
 
 An unbound type variable becomes `Never`. A `let id = fn(a) { a }` comes out as
-`fn(Never) -> Never` and cannot be imported later at a concrete type. The first
-use fixes the type (see "Decisions").
+`fn(Never) -> Never` and cannot be imported later at a concrete type. Such a
+`let` is generated with each use (see "Decisions").
 
 Today sgleam compiles the code of the user, the stdlib and `lib/sgleam` as a
 single package, with the name `""` (`engine/src/gleam.rs`). With the backend,
@@ -296,11 +296,10 @@ that the entries were lost.
   multiplication, `MIN / -1`, `absolute_value` and the shifts, and
   `float.truncate` and `float.round` of a value out of range. `int.parse` of a
   large number is still `Error(Nil)`.
-- A `let` of the REPL whose type is still generic, such as `let xs = []`, has
-  its type fixed by the first use (decided on 2026-11-05). After `[1, ..xs]`,
-  `["a", ..xs]` is a type error. Today sgleam accepts both. The entry that fixes
-  the type computes the expression again at that type, once, and the next ones
-  import that value.
+- A `let` of the REPL whose type is still generic, such as `let xs = []`, is
+  generated with each use, so `[1, ..xs]` and then `["a", ..xs]` both work, as
+  today (decided on 2026-12-27, in `plans/011-wasm-repl-on-srepl.md`). It takes
+  the place of the decision of 2026-11-05, where the first use fixed the type.
 - The order of a `dict` may differ between the terminal and the page while the
   native binary uses QuickJS (decided on 2026-11-05). It already differs between
   the backends of Gleam, and sgleam does nothing about it.

@@ -18,7 +18,8 @@ code and with experiments:
 The author read the result again, and ran or read again the unreachable
 functions of a constructor, the output before a type error, and a generic `fn`
 in a `let` that works at two types on QuickJS. After the review the
-user kept the flow of one item at a time. The "Open decisions" wait for the user.
+user kept the flow of one item at a time, and chose to generate a `let` of an
+open type with each use. The "Open decisions" wait for the user.
 
 A REPL of sgleam that compiles each input to WebAssembly and runs it with
 [srepl](https://github.com/malbarbo/srepl), in the native binary, on wasmtime.
@@ -172,26 +173,23 @@ pub enum FailureTag {
     Imported,
 }
 
-/// A function without arguments whose value is computed once in a session.
+/// A function without arguments whose value is computed once in a session. When
+/// its type has variables, only the value with the variables left open is.
 pub struct Once {
     pub module: EcoString,
     pub function: EcoString,
-    /// The type of the value, for a function whose own type has a variable.
-    /// A variable that is left has no values, as in the rest of the backend.
-    pub type_: Option<Arc<Type>>,
 }
 
 impl Once {
     /// The name of the export, and of the import in the module `repl`:
-    /// `<module>.<function>`, with the type when the function is generic.
+    /// `<module>.<function>`.
     pub fn name(&self) -> EcoString;
 }
 ```
 
-One function can be in `computed` with more than one type. A program that
-reaches a function of the list at a type that is not there is an error of the
-compiler, with the function and the type, and never a second evaluation of the
-body.
+A program that reaches a generic function of either list at another type compiles
+its body for that type, as it does with any generic function. "A value whose
+type has a variable" uses this.
 
 The engine calls `webassembly::module`, which is public and gives the bytes, and
 not `WebAssembly::programs`. That one, in each call, parses and checks the
@@ -303,38 +301,39 @@ until the stack overflow 1,000 times and then prints with it.
 
 ### A value whose type has a variable
 
-`let xs = []` has the type of its first use (decided by the user on 2026-11-05,
-in 009). The `let` is compiled with its variable as `Never`, printed, published
-under the name with that type, and marked as open in the scope. The first input
-whose typed code uses it at a type without variables computes it again at that
-type, in a cell of its own that runs before, and prints nothing of the REPL. The
-name is then fixed at that type, and another type is a type error.
+A `let` whose type is still open, such as `let xs = []`, `let n = None` or
+`let id = fn(x) { x }`, is generated with each use (decided by the user on
+2026-12-27, in the place of the rule of 009, where the first use fixed the
+type). `xs` then works as a `List(Int)` in one input and as a `List(String)` in
+the next, and a generic function can use it, as on QuickJS. A `let` with a
+closed type is computed once, and only its value crosses.
 
-The REPL finds the use in the typed module of the input, in the type of each
-reference to the function of the name in the companion module, which both
-`let xs = xs()` and `repl1.xs()` have. To fix the type, it changes the type of
-that function in the `ModuleInterface` of the companion module and checks the
-input again, so a second type is an error of the type checker, and no type is
-written as text. The names of one pattern share a tuple, and a variable that
-only one of them has leaves the others open. An `echo` in the value prints
-again when the type is fixed.
+Nothing looks for the uses. `repl_vals` is a generic function, so the backend
+compiles its body in each program, at each type that the program reaches:
 
-The compiler finds the value by the type at which a program reaches `repl_vals`.
-The function of one name reaches the tuple with only the variables of that name
-bound and the others as `Never`, so that is the type the cell computes. The
-value with `Never` stays published, for the functions that already use the name
-without a type.
+- The input of the `let` computes the value with the variables open, as `Never`,
+  prints it and publishes it. A later use that leaves them open, such as `xs`
+  alone, reads that value.
+- A use at a type evaluates the expression again, in the program of the use.
+- In `let #(n, xs) = #(1, [])` the function of `n` reaches the tuple with the
+  variables open, so `n` is read, and only `xs` is evaluated again.
 
-- A use that leaves the variable open, such as `xs` alone, fixes nothing, and
-  reads the value computed with `Never`.
-- `:type` fixes nothing, since it runs nothing.
-- An input with only definitions can fix a name, and runs the cell that
-  computes it.
-- A generic function can use the name at its own type variable, which is not a
-  type to fix. This is one of the "Open decisions".
+Written by hand as functions, with the program of `sgleam wasm`, a `[]` used in a
+generic function at two types and a `fn(x) { x }` at two types ran on
+2026-12-27.
 
-Until the step that does this, the REPL refuses such a `let` with a message
-that says that it is missing.
+The evaluation again must not show:
+
+- An `echo` would print once more, also one in a function that the expression
+  calls. The function of each name of an open `let` calls `repl_vals` through
+  `quiet`, of `sgleam/internal/repl`, which tells the host to drop what `echo`
+  prints until it returns. The engine clears that before each program, for one
+  that a trap or a Ctrl-C ended.
+- The rest of what the student has is pure, but for the random functions of the
+  stdlib. After `let t = #(int.random(100), [])`, a use of `t` at a type gives
+  another number. The user accepted it, and an annotation that closes the type
+  avoids it.
+- A long computation runs again in each input that uses the value at a type.
 
 ### One item at a time
 
@@ -422,8 +421,7 @@ there. After each cell the engine closes the display that it left open, through
 A backtrace can have frames of several programs. `ProgramState` keeps the
 `gleam.lines` of each program by the name of its module, which the fork already
 writes in the name section, and `wasm_try` and the end of a cell look there. So
-each program of a session has a name of its own, also the cell of the tag and
-the one that computes an open `let` again.
+each program of a session has a name of its own, also the cell of the tag.
 
 Each input runs in `stacker::grow`, as a program does, and the runtime stays
 out of it. wasmtime sets the limit of the stack at each call that comes from
@@ -600,7 +598,7 @@ on QuickJS, with the reason:
 - An `Int` has 64 bits. A larger literal is a compile error (`repl_bigint`), and
   an overflow is a runtime error.
 - `-n` (`world_in_repl_number`).
-- `let xs = []` used at two types, and a generic `fn` in a `let`.
+- A random number in a `let` whose type is open.
 - An external of JavaScript (`repl_fn_external`) and `sgleam/check`.
 - What `:debug` shows (`repl_import_shadow_debug`).
 - The text of NaN and Infinity, and the order of the entries that `dict` gives,
@@ -626,13 +624,6 @@ on QuickJS, with the reason:
 
 ## Open decisions
 
-- **An open `let` in a generic function.** After `let xs = []`,
-  `fn g(ys: List(a)) { list.append(ys, xs) }` works today for a list of any
-  type. On WebAssembly the value has one type, and `a` is not one. Options:
-  refuse the function, with a message that asks for a type annotation in the
-  `let`, or compute the value once for each type that `g` is used at.
-  Recommended: refuse, which agrees with the decision of 009 that a value has
-  one type.
 - **A function compared with `==`.** After `let f = int.add`, `f == int.add` is
   `True` on QuickJS and in one WebAssembly program, and `False` in a later
   input, since the closure of `int.add` in each program is another. Options:
@@ -688,7 +679,9 @@ Each step ends with its tests and the checks of the project it changes.
 8. **sgleam:** `sgleam wasm-repl [-d MODE] [-q] [FILE]`, the few default tests
    and the feature that runs the tests of the REPL on both engines, with the
    ones that differ listed with the reason.
-9. **sgleam:** a value whose type has a variable.
+9. **sgleam:** `quiet`, for a value whose type has a variable. The tests use a
+   `[]` and a `fn` at two types, in one input and in two, inside a generic
+   function, in a pattern with a closed name, and with an `echo`.
 10. Measure again, with a session of 1,000 inputs: the time of an entry, the
     memory and the time of a collection, and a world after them. Close the plan,
     and bring 009 up to date.
