@@ -37,7 +37,7 @@ use crate::host::{self, HostOptions};
 use crate::webassembly_program::{main_program, tests_program};
 use imports::ProgramState;
 use stack_overflow::StackOverflow;
-use ticker::Ticker;
+use ticker::{Ticker, end_if_stuck};
 
 /// The streams of a program.
 pub struct Io {
@@ -117,7 +117,7 @@ fn finish(ending: Ending, state: &mut ProgramState) -> Result<u8, SgleamError> {
         Ending::Trap(trap) => format!("WebAssembly trap: {trap}"),
     };
     // No one may be reading the stdout, and then an interrupt ends the wait.
-    let _ticker = Ticker::start(Arc::default(), || ());
+    let _ticker = Ticker::start(end_if_stuck(Arc::default()));
     state.print(&failure);
     Ok(FAILURE)
 }

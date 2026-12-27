@@ -14,7 +14,7 @@ use super::imports::{
     self, Errno, ProgramState, SGLEAM, Status, WASI, errno, memory_functions, unknown_import,
 };
 use super::stack_overflow::{Call, MAX_FRAMES, StackOverflow, invalid_lines};
-use super::ticker::Ticker;
+use super::ticker::{Ticker, end_if_stuck};
 use crate::error::SgleamError;
 use crate::host::check_interrupt;
 
@@ -61,9 +61,13 @@ fn run_here<R>(
     finish: impl FnOnce(Ending, &mut ProgramState) -> R,
 ) -> Result<R, SgleamError> {
     let engine = Engine::new(&config()).map_err(cannot_run)?;
-    let ticker = Ticker::start(state.host.displaying(), {
+    let ticker = Ticker::start({
         let engine = engine.clone();
-        move || engine.increment_epoch()
+        let mut end_if_stuck = end_if_stuck(state.host.displaying());
+        move || {
+            engine.increment_epoch();
+            end_if_stuck();
+        }
     });
     let module = Module::new(&engine, program).map_err(cannot_run)?;
     let mut linker = Linker::new(&engine);

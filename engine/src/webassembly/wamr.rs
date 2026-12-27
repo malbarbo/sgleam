@@ -14,7 +14,7 @@ use wasmparser::{BinaryReaderError, Parser, Payload};
 use super::Ending;
 use super::imports::{self, ProgramState, SGLEAM, Status, WASI, memory_functions, unknown_import};
 use super::stack_overflow::{MAX_FRAMES, StackOverflow, invalid_lines};
-use super::ticker::Ticker;
+use super::ticker::{Ticker, end_if_stuck};
 use crate::error::SgleamError;
 use crate::host::check_interrupt;
 use call_sites::CallSites;
@@ -86,12 +86,14 @@ pub(super) fn run<R>(
     let mut runtime = Wamr::with_host(state, options, functions(), State::caught)
         .map_err(|err: StartError| cannot_run(&err.to_string()))?;
     let stop = runtime.stopper();
-    let ticker = Ticker::start(displaying, move || {
+    let mut end_if_stuck = end_if_stuck(displaying);
+    let ticker = Ticker::start(move || {
         // At each tick, as the program can clear an exception at the moment
         // that this one comes.
         if check_interrupt() {
             stop();
         }
+        end_if_stuck();
     });
     let result = call_start(&mut runtime, program);
     drop(ticker);
