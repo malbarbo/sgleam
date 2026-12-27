@@ -131,6 +131,22 @@ with the same programs, and ask the user which engine the REPL starts on, since
 what this plan says of the runtime of srepl and of the runner of sgleam is
 written for wasmtime.
 
+The same programs on WAMR, on 2026-12-27, before step 4, in a release build with
+a load of 53 to 57. "Run" is `run_with` of the runner of `sgleam wasm`, from the
+bytes to the end of the program, so on wasmtime it has the compilation. The
+times are the medians of two runs with 25 entries each, in ms:
+
+| Entry | Generate, wasmtime | Run, wasmtime | Total, wasmtime | Generate, WAMR | Run, WAMR | Total, WAMR | CPU, WAMR |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `1 + 2` | 36, 66 | 104, 168 | 141, 223 | 32, 35 | 2.0, 2.1 | 34, 38 | 34, 37 |
+| an image | 43, 84 | 107, 178 | 156, 259 | 42, 48 | 2.8, 2.9 | 45, 51 | 45, 46 |
+| a use of 100 groups of definitions | 36, 40 | 95, 105 | 132, 145 | 49, 57 | 3.2, 5.1 | 52, 63 | 34, 41 |
+
+The generation does not depend on the engine, so its differences are the load of
+the machine. On WAMR it is nearly the whole entry. An entry on QuickJS took 21 to
+24 ms in the same minute. These programs are not of a `Session`, which generates
+the functions of every constructor.
+
 ## The design
 
 ### What crosses between two inputs
@@ -192,7 +208,7 @@ This is the interface that the fork gains, as a parameter of
 /// session.
 pub struct Session<'a> {
     /// The function that this program computes, if any, whose value it exports.
-    pub computes: Option<Once>,
+    pub computes: Option<&'a Once>,
     /// The functions that earlier programs computed.
     pub computed: &'a [Once],
     /// Whether the program defines the tag of a failure or imports it.
@@ -672,13 +688,17 @@ Each step ends with its tests and the checks of the project it changes.
    stays out. An entry is one item, and an input with three items costs three.
    The measurement gives the wall time and the CPU time, with the load of the
    machine, next to the same entry on QuickJS.
+   Done, in "The cost of an entry".
 2. **Fork:** the recursive groups by component and by name, and each name of
-   WASI imported once.
+   WASI imported once. Done in `eaf36dc6a` and `3c94be086` of the fork.
 3. **Fork:** `Session`, with the functions computed once, the export `run`, the
    tag and the constructors. The tests link two programs: a value of each kind
    of type that the second prints and compares, a closure of the first that
    fails in the second, and one that compares a variant that only the second
-   makes.
+   makes. Done in `52b9d280a` of the fork, on node, whose engine compares the
+   types of two programs. A `main` whose type is open keeps it open in a
+   session, and not with `Nil` as in a program alone, or an open `let` would be
+   evaluated and never published.
 4. **srepl:** the runtime over the state and the functions of the language, with
    the rest of "What srepl gains", and the feature `wasi`. Its tests give a cell a function of the host
    with a state, a memory of its own, and a tag of an earlier cell.
