@@ -30,10 +30,11 @@ Checked against the code on 2026-12-12. The commits of the compiler are in the
 | 8, `wasm/` on top of `env` | Open |
 | 9, `rquickjs` out of `wasm/` | Open |
 
-Step 2 waits for a choice. This plan puts the Rust of sgleam in the runtime,
-behind `"builtins"`, and `plans/003-wasm-sgleam.md` puts it in the host, behind
-the environment module `sgleam`, which needs no change in the linker. Sharing
-one memory between the entries of the REPL still asks for the change.
+The Rust of sgleam runs in the host, behind the environment module `sgleam`,
+as `plans/003-wasm-sgleam.md` has it (decided on 2026-12-27, in
+`plans/010-images-on-wasm.md`), so step 2 keeps only the mode in which the
+module imports one shared runtime, which saves memory between the entries of
+the REPL.
 
 What step 4 and the review of `plans/done/002-wasm-review.md` left was closed
 on 2026-11-14:
@@ -128,29 +129,17 @@ runtime instead of copying them into the module.
 
 ### The Rust of sgleam
 
-The externals of `lib/sgleam/` become `@external(webassembly, "builtins", ...)`.
-The crate `sgleam-builtins` depends on `builtins-wasm` as a library and produces
-the cdylib of the runtime. The fork receives in `WebAssemblyConfig` the bytes of
-the runtime and the list of packages that can use the module `"builtins"`, which
-then includes `sgleam`.
+The Rust of sgleam runs in the host, behind the environment module `sgleam`
+(decided on 2026-12-27; `plans/010-images-on-wasm.md` has the comparison).
+The native binary gives the module from its wasmtime and WAMR, through the
+`memory_functions!` of `engine/src/webassembly/imports.rs`, and the page gives
+it from the engine `sgleam.wasm`, which exports the functions to the program.
+The state that lasts between calls, such as the session of the world, the
+clock and the bitmaps of a `Loaded`, lives in the host, so sinteract needs no
+new target and an entry of the REPL sees the bitmaps of the one before.
 
-The arena is the global allocator of `builtins-wasm`, and each call releases it
-at the end. The state that lasts between calls, such as the session of the
-world, the clock and the bitmaps of a `Loaded`, needs an allocator of its own
-outside the arena.
-
-sinteract opens the session on fd 3 and fd 4 only with `target_os = "wasi"`, and
-uses `std::fs::File` and `std::time::Instant`, which do not work on
-`wasm32-unknown-unknown`. The runtime calls WASI directly, through the crate
-`wasi`, as `builtins-wasm/src/io.rs` already does, and sinteract gains a path
-without `std::time`.
-
-The glue passes `Int`, `Float`, `String` and the external types of numbers as
-parameters, and a result may also be a `String`, a `Result` or `Nil`
-(`builtins-wasm/ABI.md` of the fork).
 An `Image` stays a Gleam tree, and `==` stays structural (`check_image_trees`).
-Gleam writes the tree in a flat format before it calls Rust.
-`plans/010-images-on-wasm.md` weighs this against the other options, and
+Gleam writes the tree in a flat format into its memory, and the host reads it.
 `plans/done/001-image.md`, which changed the tree to an opaque class of
 rquickjs, was dropped.
 
@@ -273,9 +262,9 @@ that the entries were lost.
 
 1. The host of simplecode gives `env.draw_svg` in kind 0, reading the memory of
    the module that calls.
-2. In the fork, the runtime through `WebAssemblyConfig`, the list of packages
-   that can use `"builtins"`, and the mode in which the module imports the
-   runtime.
+2. In the fork, the mode in which the module imports the runtime. The runtime
+   through `WebAssemblyConfig` and the list of packages that can use
+   `"builtins"` are no longer needed, as the Rust of sgleam runs in the host.
 3. In sgleam, the stdlib as the package `gleam_stdlib`, and a file without the
    libraries of sgleam runs on `wasmtime`. The tests of `cli/tests/inputs` that
    do not use them pass, with the snapshots reviewed.
@@ -283,10 +272,8 @@ that the entries were lost.
    the labels and the hook of `inspect`, the rewrite of `check`, the list of the
    `*_examples`, the `panic` that can be caught and the option of the overflow
    checks of `Int`.
-5. `sgleam-builtins`, with the allocator of the state and sinteract without
-   `std::time`, and the externals of `lib/sgleam/`, as
-   `plans/010-images-on-wasm.md` chooses. This step decides whether
-   `image_to_svg` is in Gleam or in the host.
+5. The externals of `lib/sgleam/` in the host, as the steps of
+   `plans/010-images-on-wasm.md` say.
 6. In the fork, the import `repl:N`, the order of the recursive groups and the
    option of Stop. Before the REPL, measure in the browser the time to compile
    an entry, as the compiler runs inside `sgleam.wasm`, and the memory of a long

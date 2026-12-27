@@ -199,14 +199,29 @@ and C, written for the choice, are no longer needed.
   2026-12-27).
 - B1 (decided by the user on 2026-12-27). The other options stay above as
   the record of what was weighed.
+- The Rust that reads the buffer runs in the host, behind the environment
+  module `sgleam` (decided by the user on 2026-12-27). Two subagents
+  compared it with Rust linked into the program, one from the fork and one
+  from the hosts, and both chose the host:
+  - The fork needs no change: an environment module takes `Int`, `Float`,
+    `Bool`, the number types and `String`, a program that imports one exports
+    its memory, and sgleam already gives `sgleam.stack_overflow` this way.
+  - The native binary adds the functions to `memory_functions!`, which
+    wasmtime and WAMR share, and they call the `Host` of today. The page
+    gives them from `sgleam.wasm`, which has sinteract.
+  - The state between calls lives in the host, in plain Rust, and outlives
+    an entry of the REPL. In the program, sinteract would need a third
+    target (its `display` does not build for `wasm32-unknown-unknown`, and
+    it uses `Instant`), and the native binary a server of its own.
+  - The risks: a result of variable size takes two calls (the size, then a
+    buffer from `memory.alloc`), as does `text_metrics`; on the page the
+    program calls the engine while the engine is inside its call to the
+    program, so no `RefCell` stays borrowed across it; `ProgramState` of
+    both engines reaches the `Host`.
+  - A standalone program, the binary with the code of the student, fits:
+    the binary is the host. A page of its own needs a wasm with sinteract
+    and the host functions and without the compiler, from the same crate.
 
-## Open questions
-
-1. Where the Rust that reads the buffer runs: linked into the program, as
-   plan 009 has it (`sgleam-builtins`, behind `"builtins"`), or in the host,
-   behind the environment module `sgleam`, as plan 003 has it. B1 works with
-   both: the host reads the memory of the module, as `env.draw_svg` already
-   does. This is the choice that step 2 of plan 009 waits for.
 
 ## Steps
 
@@ -218,7 +233,7 @@ and C, written for the choice, are no longer needed.
    `gleam/wasm/memory`. A test writes each variant and reads it back in Rust.
 4. `scene.rs` builds the `Scene` from the buffer. The image snapshots of
    `cli/tests/images` pass on wasm with the SVG they have on QuickJS.
-5. The externals of `lib/sgleam/` on wasm: `path_box` over the encoded
+5. The externals of `lib/sgleam/` in the host: `path_box` over the encoded
    commands, `text_metrics` as two calls or an encoded result, `load_image`
    and `no_image` with an `Int` that the host interns by content, so `==`
    of two `Loaded` holds and `check_image_trees` passes, and `same_pixels`.
