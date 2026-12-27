@@ -191,16 +191,21 @@ project of years, recorded as a direction, not a step of this plan.
 3. A: port `path_box` and compare it with sinteract over the snapshots, and
    count the host calls that the SVG writer still needs (glyphs, bitmaps).
 
+## Decisions
+
+- sgleam keeps its model in Gleam, and sinteract and spython keep theirs
+  (decided by the user on 2026-12-27). The move of `IMAGE.md` was decided
+  when sgleam had only the JavaScript backend, and sgleam will have only the
+  WebAssembly one. Two models are the best for now. This rules out B2 and C,
+  which move sgleam to `sinteract::image`, and leaves A, A′ and B1.
+
 ## Open questions
 
-1. A keeps two models. Does the decision of `IMAGE.md` stand for the
-   WebAssembly backend?
-2. Does `plans/001-image.md` stay, rewritten for the option chosen, or go?
+1. Does `plans/001-image.md` stay, rewritten for the option chosen, or go?
    On wasm the REPL knows an image by its static type, as
    `webassembly_program.rs` does for `smain`, so `variants()` and `is_image`
    can go.
-3. B1 now and C later, or straight to C? C needs the languages to agree on
-   `==`.
+2. A, A′ or B1?
 
 ## Steps
 
