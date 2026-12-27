@@ -4163,10 +4163,11 @@ fn help_shows_the_help_of_the_command_it_names() {
     assert!(out.contains("Usage: sgleam COMMAND ..."), "got: {out}");
 }
 
-/// Starts `sgleam wasm` on a `main.gleam` with `source`, in the directory that
-/// it returns.
+/// Starts `sgleam command` on a `main.gleam` with `source`, in the directory
+/// that it returns.
 #[cfg(unix)]
-fn spawn_wasm(
+fn spawn_sgleam(
+    command: &str,
     source: &str,
     stdin: std::process::Stdio,
     stderr: std::process::Stdio,
@@ -4175,7 +4176,7 @@ fn spawn_wasm(
     std::fs::write(dir.path().join("main.gleam"), source).expect("write the module");
     let child = std::process::Command::new(assert_cmd::cargo::cargo_bin!("sgleam"))
         .current_dir(dir.path())
-        .args(["wasm", "main.gleam"])
+        .args([command, "main.gleam"])
         .stdin(stdin)
         .stdout(std::process::Stdio::piped())
         .stderr(stderr)
@@ -4222,7 +4223,7 @@ fn interrupt_wasm(source: &str) -> (Option<i32>, String) {
     use std::io::{BufRead, BufReader, Read};
     use std::process::Stdio;
 
-    let (_dir, mut child) = spawn_wasm(source, Stdio::piped(), Stdio::piped());
+    let (_dir, mut child) = spawn_sgleam("wasm", source, Stdio::piped(), Stdio::piped());
     let _stdin = child.stdin.take();
     let mut stdout = BufReader::new(child.stdout.take().expect("the stdout of sgleam"));
     let mut line = String::new();
@@ -4306,7 +4307,8 @@ fn wasm_interrupt_stops_the_message_of_a_failure() {
     use std::process::Stdio;
     use std::time::Duration;
 
-    let (_dir, mut child) = spawn_wasm(
+    let (_dir, mut child) = spawn_sgleam(
+        "wasm",
         indoc! {"
             import gleam/string
             import sgleam/internal/wasi
