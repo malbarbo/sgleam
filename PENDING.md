@@ -22,8 +22,6 @@ What is open, one line each, with where its detail lives.
 
 ## Bugs
 
-- **A constant named as an example**: `pub const c_examples = 1` makes
-  `sgleam test` report "TypeError: not a function".
 - **Stack overflow in the browser**: a recursion that is not a tail call and
   goes past about 1,500 to 2,000 levels exhausts the V8 stack, which throws
   `RangeError` from inside the wasm. QuickJS compiled for WASI does not check

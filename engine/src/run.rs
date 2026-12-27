@@ -56,8 +56,7 @@ pub fn run_modules_tests(
     modules: &[(&Utf8Path, &Module)],
     options: HostOptions,
 ) -> Result<(), SgleamError> {
-    check_examples(modules)?;
-    QuickJsEngine::new(project.fs.clone(), options)?.run_tests(&names(modules))
+    QuickJsEngine::new(project.fs.clone(), options)?.run_tests(modules)
 }
 
 /// Runs the examples as `run_test` does, with the coverage marks in every
@@ -112,7 +111,7 @@ fn run_marked(
         Ok(engine) => engine,
         Err(err) => return (Ok(vec![]), Err(err)),
     };
-    let result = engine.run_tests(&names(modules));
+    let result = engine.run_tests(modules);
     if matches!(result, Err(SgleamError::Interrupted)) {
         return (Ok(vec![]), result);
     }
@@ -127,11 +126,4 @@ fn run_marked(
         region.ran = hits.binary_search(&n).is_ok();
     }
     (Ok(files), result)
-}
-
-fn names<'a>(modules: &[(&Utf8Path, &'a Module)]) -> Vec<&'a str> {
-    modules
-        .iter()
-        .map(|(_, module)| module.name.as_str())
-        .collect()
 }

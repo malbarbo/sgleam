@@ -3201,6 +3201,34 @@ fn a_label_prints_as_the_user_wrote_it() {
     }
 }
 
+// Only a function runs as examples, as the WebAssembly backend does, even
+// when a constant holds one.
+#[test]
+fn a_constant_named_as_examples_does_not_run() {
+    let source = indoc! {"
+        import sgleam/check
+
+        pub const a_examples = 1
+
+        pub const b_examples = c_examples
+
+        pub fn c_examples() {
+          check.eq(1 + 1, 2)
+        }
+    "};
+    let expected = indoc! {"
+        Running tests...
+          d.gleam/c_examples
+        1 test, 1 success, 0 failures and 0 errors.
+    "};
+    let out = out_in_dir(
+        &[("d.gleam", source)],
+        &["test", "--no-coverage", "d.gleam"],
+        None,
+    );
+    assert_eq!(out, expected);
+}
+
 // The output of this module has the name of the JavaScript prelude.
 #[test]
 fn a_module_named_prelude_runs() {

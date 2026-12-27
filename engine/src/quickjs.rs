@@ -1,4 +1,5 @@
 use camino::Utf8Path;
+use gleam_core::build;
 use gleam_core::io::{FileSystemReader, memory::InMemoryFileSystem};
 use indoc::formatdoc;
 use sourcemap::SourceMap;
@@ -26,6 +27,7 @@ use crate::{
     error::SgleamError,
     gleam::Project,
     host::{self, Host, HostOptions, check_interrupt, init, unix_time_ms},
+    program::examples,
     swriteln,
 };
 
@@ -92,7 +94,10 @@ impl Engine for QuickJsEngine {
         })
     }
 
-    fn run_tests(&self, modules: &[&str]) -> std::result::Result<(), SgleamError> {
+    fn run_tests(
+        &self,
+        modules: &[(&Utf8Path, &build::Module)],
+    ) -> std::result::Result<(), SgleamError> {
         run_tests(&self.context, &self.host, modules)
     }
 }
@@ -182,22 +187,26 @@ fn run_main(
 fn run_tests(
     context: &Context,
     host: &Host,
-    modules: &[&str],
+    modules: &[(&Utf8Path, &build::Module)],
 ) -> std::result::Result<(), SgleamError> {
     let mut src = String::new();
     swriteln!(&mut src, r#"import {{ run_tests }} from "{SGLEAM_FFI}";"#);
-    let mut entries = vec![];
+    let mut tests = vec![];
     // Numbered, as a module name holds what a JavaScript name cannot.
-    for (n, module) in modules.iter().enumerate() {
-        swriteln!(&mut src, r#"import * as m{n} from "./{module}.mjs";"#);
-        // The runtime cannot ask for the file name; the module name is it.
-        entries.push(format!(r#"["{module}.gleam", m{n}]"#));
+    for (n, (path, module)) in modules.iter().enumerate() {
+        let name = &module.name;
+        swriteln!(&mut src, r#"import * as m{n} from "./{name}.mjs";"#);
+        // The module's exports also hold its constants, so the list comes
+        // from the compiler, as it does for the WebAssembly backend.
+        for (function, _) in examples(module, path)? {
+            // The runtime cannot ask for the file name; the module name is it.
+            tests.push(format!(
+                r#"{{ file: "{name}.gleam", fn: "{function}", run: m{n}.{function} }}"#
+            ));
+        }
     }
-    let modules = entries.join(", ");
-    swriteln!(
-        &mut src,
-        "globalThis.tests_passed = run_tests([{modules}]);"
-    );
+    let tests = tests.join(", ");
+    swriteln!(&mut src, "globalThis.tests_passed = run_tests([{tests}]);");
     run_script(context, host, src)?;
     // The script ran without raising, so it set this.
     let passed = context.with(|ctx| ctx.globals().get("tests_passed").unwrap_or(false));
@@ -528,6 +537,8 @@ impl Loader for ScriptLoader {
 
 #[cfg(test)]
 mod tests {
+    use camino::Utf8Path;
+
     use super::{QuickJsEngine, resolve_path, source_location};
     use crate::{engine::Engine, gleam::Project, host::HostOptions};
 
@@ -576,11 +587,14 @@ mod tests {
              let _ = False && coverage.hit_true(1.0) && True\n  \
              let _ = True && coverage.hit_true(2.0) && True\n  coverage.hit(2.0)\n}\n",
         );
-        project.compile(false).expect("compile");
+        let modules = project.compile(false).expect("compile");
+        let a = modules.iter().find(|module| module.name == "a").expect("a");
         let engine = QuickJsEngine::new(project.fs.clone(), HostOptions::default())
             .expect("start the engine");
         assert!(engine.coverage().expect("read the marks").is_empty());
-        engine.run_tests(&["a"]).expect("run the examples");
+        engine
+            .run_tests(&[(Utf8Path::new("a.gleam"), a)])
+            .expect("run the examples");
         assert_eq!(engine.coverage().expect("read the marks"), vec![2, 3]);
     }
 }

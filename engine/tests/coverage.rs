@@ -50,9 +50,10 @@ fn the_second_compile_runs_the_marks() {
 
     let engine =
         QuickJsEngine::new(project.fs.clone(), HostOptions::default()).expect("start the engine");
-    engine
-        .run_tests(&["tests/coverage/sign"])
-        .expect("run the examples");
+    // Only the file under test, and not `words.gleam`, which it imports.
+    let mut modules = built.with_paths();
+    modules.truncate(1);
+    engine.run_tests(&modules).expect("run the examples");
     assert_eq!(engine.coverage().expect("read the marks"), vec![0, 1, 3]);
 }
 
@@ -109,9 +110,7 @@ fn the_run_writes_back_the_sources() {
     project.compile_quietly().expect("compile the sources");
     let engine =
         QuickJsEngine::new(project.fs.clone(), HostOptions::default()).expect("start the engine");
-    engine
-        .run_tests(&["tests/coverage/sign"])
-        .expect("run the examples");
+    engine.run_tests(&modules).expect("run the examples");
     assert!(engine.coverage().expect("read the marks").is_empty());
 }
 
