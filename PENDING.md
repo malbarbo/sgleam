@@ -22,9 +22,6 @@ What is open, one line each, with where its detail lives.
 
 ## Bugs
 
-- **Labels with a `$` on JavaScript**: the labels `constructor`, `then` and
-  `prototype` print as `constructor$`, `then$` and `prototype$`. `sgleam wasm`
-  prints them right.
 - **A file named `prelude.gleam`** fails in `sgleam run` with "Could not find
   export 'isEqual'". `sgleam wasm` runs it.
 - **A constant named as an example**: `pub const c_examples = 1` makes

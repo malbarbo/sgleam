@@ -3177,6 +3177,30 @@ fn a_list_of_printable_codes_is_not_a_charlist() {
     }
 }
 
+// JavaScript stores these labels with a `$` at the end, which the user
+// never wrote.
+#[test]
+fn a_label_prints_as_the_user_wrote_it() {
+    let source = indoc! {"
+        pub type T {
+          T(constructor: Int, then: Int, prototype: Int)
+        }
+
+        pub fn smain() {
+          echo T(1, 2, 3)
+        }
+    "};
+    let expected = indoc! {"
+        d.gleam:6
+        T(constructor: 1, then: 2, prototype: 3)
+        T(constructor: 1, then: 2, prototype: 3)
+    "};
+    for command in ["run", "wasm"] {
+        let out = out_in_dir(&[("d.gleam", source)], &[command, "d.gleam"], None);
+        assert_eq!(out, expected, "{command}");
+    }
+}
+
 #[test]
 fn smain_string() {
     let input = concat!(
