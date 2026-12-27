@@ -2,6 +2,7 @@
 //// user's package makes `start` run each `main`.
 
 import gleam/wasm/failure
+import sgleam/internal/host
 import sgleam/internal/report
 import sgleam/internal/wasi
 
@@ -12,6 +13,8 @@ pub fn start(main: fn() -> a) -> Nil {
   case failure.catch(main) {
     Ok(_) -> Nil
     Error(failure) -> {
+      // The terminal shows only a few lines under the frame of a world.
+      host.close_display()
       report.print(failure, "Error at " <> report.place(failure), indent: "")
       wasi.exit(1)
     }

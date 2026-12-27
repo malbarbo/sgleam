@@ -4268,6 +4268,61 @@ fn interrupt_wasm(source: &str) -> (Option<i32>, String) {
     (status.code(), err)
 }
 
+/// What the terminal of `script` shows after the alternate screen of a world
+/// goes away, or `None` if it never does.
+#[cfg(target_os = "linux")]
+fn after_the_world(terminal: &str) -> Option<&str> {
+    terminal.rsplit_once("\u{1b}[?1049l").map(|(_, rest)| rest)
+}
+
+/// Starts `sgleam wasm -d blocks` on `source` in a terminal, which `script` of
+/// util-linux makes.
+#[cfg(target_os = "linux")]
+fn spawn_wasm_in_terminal(source: &str) -> (tempfile::TempDir, std::process::Child) {
+    use std::process::Stdio;
+
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    std::fs::write(dir.path().join("game.gleam"), source).expect("write the module");
+    let command = format!(
+        "'{}' wasm -d blocks game.gleam",
+        env!("CARGO_BIN_EXE_sgleam")
+    );
+    let child = std::process::Command::new("script")
+        .current_dir(dir.path())
+        .args(["-qec", &command, "/dev/null"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("run script, of util-linux");
+    (dir, child)
+}
+
+/// The footer under the frame of a world has fewer lines than this failure.
+#[cfg(target_os = "linux")]
+#[test]
+fn wasm_prints_the_whole_failure_of_a_world_in_the_terminal() {
+    let (_dir, mut child) = spawn_wasm_in_terminal(indoc! {r#"
+        import sgleam/fill
+        import sgleam/image
+        import sgleam/world
+
+        pub fn smain() {
+          world.create(0, fn(_) { image.square(10, fill.red) })
+          |> world.on_tick(fn(_) { panic as "a\nb\nc\nd\ne\nf" })
+        }
+    "#});
+    // The end of stdin would reach the world as a key.
+    let stdin = child.stdin.take();
+    let output = child.wait_with_output().expect("wait for script");
+    drop(stdin);
+    let terminal = String::from_utf8_lossy(&output.stdout).replace('\r', "");
+    let after = after_the_world(&terminal).expect("the world leaves the screen");
+    assert!(
+        after.contains("Error at game.gleam (smain:7)\n  a\nb\nc\nd\ne\nf\n"),
+        "{after}"
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn wasm_interrupt_stops_the_program() {
