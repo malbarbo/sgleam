@@ -1,7 +1,7 @@
 # sgleam, plan for the migration to sinteract::image
 
 Status: dropped on 2026-12-27. sgleam keeps its image model in Gleam, as
-the decision of `plans/010-images-on-wasm.md` says: the move to
+the decision of `plans/done/010-images-on-wasm.md` says: the move to
 `sinteract::image` was decided when sgleam had only the JavaScript backend,
 and it will have only the WebAssembly one.
 

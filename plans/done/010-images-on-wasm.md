@@ -1,12 +1,13 @@
 # Images and worlds on the WebAssembly backend
 
-Status: in progress, from 5f95e30d6. Three subagents checked the draft on 2026-12-27, against
-the code: one from the side of the compiler of the fork, one from sinteract
-and spython, and one from the needs of sgleam. They corrected what crosses
-to Rust today, the list of the externals, the size of `sinteract::image`, the
-spython commits and its `==`, and the cost of option A. They added options
-B1 and A′, the prerequisite of the runtime bytes, the cheaper accesses of C,
-the native displays, which take a `Scene`, and new measurements.
+Status: done on 2026-12-27, from 5f95e30d6 to 140ba009d. Three subagents
+checked the draft on 2026-12-27, against the code: one from the side of the
+compiler of the fork, one from sinteract and spython, and one from the needs
+of sgleam. They corrected what crosses to Rust today, the list of the
+externals, the size of `sinteract::image`, the spython commits and its `==`,
+and the cost of option A. They added options B1 and A′, the prerequisite of
+the runtime bytes, the cheaper accesses of C, the native displays, which take
+a `Scene`, and new measurements.
 
 Step 5 of `plans/009-wasm-browser-repl.md` is the largest wall between the
 WebAssembly backend and the page: the functions of `lib/sgleam/` that call the
@@ -293,3 +294,31 @@ choices behind it:
    clock, on the native binary and on the page.
 7. `variants()` and `is_image` leave the wasm path, as the REPL knows an
    image by its static type.
+
+## What landed
+
+- `sgleam wasm` and `sgleam wasm-test` run a program with images, and
+  `sgleam wasm` runs a world, an animation and a world of several players.
+  Both take `-d`, and `sgleam wasm` takes `--players`.
+- The image snapshots pass on wasmtime and on WAMR with the svg of QuickJS.
+  `cli/tests/images/encode_all.gleam` has each command of a path and each
+  option of a style and of a font, and `check_image_assert.gleam` has the
+  bitmaps and `image.same`.
+- `engine/src/scene.rs` reads an image through `ImageReader`, which
+  `scene/javascript.rs` and `scene/encoded.rs` implement. The functions of
+  the module `sgleam` are in `engine/src/webassembly/images.rs`, and
+  `lib/sgleam/internal/host.gleam` imports them.
+- The Gleam compiler and sinteract did not change.
+- The review found two failures of a world in the terminal, both fixed: a long
+  failure lost its first lines, and a Ctrl-C in a slow call of the host left
+  the terminal in the alternate screen.
+
+Left out, and in `PENDING.md`:
+
+- The page of step 6, as it runs no program on WebAssembly yet.
+- The drawing of an image in a failure of `sgleam/check`, which has no
+  WebAssembly version.
+- A faster encoder, and a cache for `load_image`.
+
+`variants()` stays in `image.gleam` for `is_image` of `sgleam_ffi.mjs`, and
+nothing on the WebAssembly target calls it.

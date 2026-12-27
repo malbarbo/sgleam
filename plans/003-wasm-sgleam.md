@@ -853,7 +853,7 @@ no effect on wasm.
    plan is in `plans/done/004-wasmtime.md`.**
 2. Do images on wasm wait for `plans/done/001-image.md` (host values), or become
    bytes encoded by the package? **Not host values: plan 001 was dropped on
-   2026-12-27, and `plans/010-images-on-wasm.md` chooses how images cross.**
+   2026-12-27, and `plans/done/010-images-on-wasm.md` chooses how images cross.**
 3. Does the JS host path (`.mjs`, `gleam:js`) stay in the compiler, or go?
    **It stays. sgleam does not use it, and C3 separates the type without
    constructors from the JS value.**

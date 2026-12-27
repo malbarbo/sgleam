@@ -21,7 +21,7 @@ What is open, one line each, with where its detail lives.
 - **wasm, a faster encoder of images**: the encoding of a large image takes
   longer than its rendering. Calls to the host with `Float` parameters, or a
   store of a float in the compiler ("Measurements before the work" of
-  `plans/010-images-on-wasm.md`).
+  `plans/done/010-images-on-wasm.md`).
 - **wasm, steps 2 and 6 to 9**: a program that imports the runtime, the REPL
   with one instance per entry, `wasm/` on top of `env`, and `rquickjs` out of
   the browser ("Steps" of `plans/009-wasm-browser-repl.md`).

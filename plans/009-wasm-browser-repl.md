@@ -32,7 +32,7 @@ Checked against the code on 2026-12-12. The commits of the compiler are in the
 
 The Rust of sgleam runs in the host, behind the environment module `sgleam`,
 as `plans/003-wasm-sgleam.md` has it (decided on 2026-12-27, in
-`plans/010-images-on-wasm.md`), so step 2 keeps only the mode in which the
+`plans/done/010-images-on-wasm.md`), so step 2 keeps only the mode in which the
 module imports one shared runtime, which saves memory between the entries of
 the REPL.
 
@@ -130,7 +130,7 @@ runtime instead of copying them into the module.
 ### The Rust of sgleam
 
 The Rust of sgleam runs in the host, behind the environment module `sgleam`
-(decided on 2026-12-27; `plans/010-images-on-wasm.md` has the comparison).
+(decided on 2026-12-27; `plans/done/010-images-on-wasm.md` has the comparison).
 The native binary gives the module from its wasmtime and WAMR, through the
 `memory_functions!` of `engine/src/webassembly/imports.rs`, and the page gives
 it from the engine `sgleam.wasm`, which exports the functions to the program.
@@ -273,7 +273,7 @@ that the entries were lost.
    `*_examples`, the `panic` that can be caught and the option of the overflow
    checks of `Int`.
 5. The externals of `lib/sgleam/` in the host, as the steps of
-   `plans/010-images-on-wasm.md` say.
+   `plans/done/010-images-on-wasm.md` say.
 6. In the fork, the import `repl:N`, the order of the recursive groups and the
    option of Stop. Before the REPL, measure in the browser the time to compile
    an entry, as the compiler runs inside `sgleam.wasm`, and the memory of a long
