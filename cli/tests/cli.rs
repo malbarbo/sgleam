@@ -4312,9 +4312,9 @@ fn wasm_prints_the_whole_failure_of_a_world_in_the_terminal() {
         }
     "#});
     // The end of stdin would reach the world as a key.
-    let stdin = child.stdin.take();
-    let output = child.wait_with_output().expect("wait for script");
-    drop(stdin);
+    let _stdin = child.stdin.take();
+    wait_or_kill(&mut child, std::time::Duration::from_secs(10)).expect("the world did not end");
+    let output = child.wait_with_output().expect("read the terminal");
     let terminal = String::from_utf8_lossy(&output.stdout).replace('\r', "");
     let after = after_the_world(&terminal).expect("the world leaves the screen");
     assert!(
@@ -4356,8 +4356,9 @@ fn wasm_interrupt_in_a_slow_call_gives_the_terminal_back() {
     }
     std::thread::sleep(std::time::Duration::from_millis(100));
     stdin.write_all(b"\x03").expect("send Ctrl-C");
+    wait_or_kill(&mut child, std::time::Duration::from_secs(20))
+        .expect("sgleam did not end after Ctrl-C");
     stdout.read_to_end(&mut terminal).expect("read the rest");
-    child.wait().expect("wait for script");
     let terminal = String::from_utf8_lossy(&terminal);
     let after = after_the_world(&terminal).expect("the world leaves the screen");
     assert!(after.contains("Interrupted."), "{after}");
