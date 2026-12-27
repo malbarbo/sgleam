@@ -1,6 +1,6 @@
 # Images and worlds on the WebAssembly backend
 
-Status: reviewed. Three subagents checked the draft on 2026-12-27, against
+Status: in progress, from 5f95e30d6. Three subagents checked the draft on 2026-12-27, against
 the code: one from the side of the compiler of the fork, one from sinteract
 and spython, and one from the needs of sgleam. They corrected what crosses
 to Rust today, the list of the externals, the size of `sinteract::image`, the
