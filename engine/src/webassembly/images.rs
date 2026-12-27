@@ -214,7 +214,9 @@ pub(super) fn show_image(
     result: i32,
 ) -> Result<(), HostError> {
     let scene = scene_at(memory, state, address, size, width, height)?;
-    let shown = state.host.show_scene(scene).map_err(HostError)?;
+    let shown = state
+        .show_frame(|host| host.show_scene(scene))
+        .map_err(HostError)?;
     Ok(store(memory, result, &[shown.into()])?)
 }
 
@@ -232,8 +234,7 @@ pub(super) fn show_player_image(
 ) -> Result<(), HostError> {
     let scene = scene_at(memory, state, address, size, width, height)?;
     let shown = state
-        .host
-        .show_player_scene(player as u32, scene)
+        .show_frame(|host| host.show_player_scene(player as u32, scene))
         .map_err(HostError)?;
     Ok(store(memory, result, &[shown.into()])?)
 }

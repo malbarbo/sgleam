@@ -28,6 +28,7 @@ use ::wasmtime as _;
 compile_error!("a native sgleam needs the feature `wasmtime` or `wamr`");
 
 use std::io::{Read, Write};
+use std::sync::Arc;
 
 use camino::Utf8PathBuf;
 
@@ -110,7 +111,7 @@ pub fn run_with(
         Ending::Trap(trap) => format!("WebAssembly trap: {trap}"),
     };
     // No one may be reading the stdout, and then an interrupt ends the wait.
-    let _ticker = Ticker::start(|| ());
+    let _ticker = Ticker::start(Arc::default(), || ());
     state.print(&failure);
     Ok(FAILURE)
 }

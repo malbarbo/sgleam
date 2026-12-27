@@ -10,7 +10,7 @@ use std::ffi::{CString, c_char, c_void};
 use std::ptr::{null, null_mut};
 use std::sync::Arc;
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicPtr, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
 
 use gleam_core::webassembly::LinesError;
 use wasmparser::{
@@ -193,6 +193,7 @@ pub(super) fn run(
     init()?;
     check_program(program)?;
     let bytes = program.to_vec();
+    let displaying = state.displaying();
     STATE.set(Some(State {
         program: state,
         exit: None,
@@ -200,7 +201,7 @@ pub(super) fn run(
         call_sites: LazyCell::new(Box::new(move || CallSites::of(&bytes))),
         failure: None,
     }));
-    let result = call_start(program);
+    let result = call_start(program, displaying);
     let state = STATE.take().expect("the state of this call");
     if let Some(failure) = state.failure {
         return Err(cannot_run(&failure));
@@ -463,11 +464,11 @@ impl Drop for InstanceEnv {
 
 /// Calls `_start` of `program`, and returns the text of the exception that
 /// ended it, or `None` when it returned.
-fn call_start(program: &[u8]) -> Result<Option<String>, SgleamError> {
+fn call_start(program: &[u8], displaying: Arc<AtomicBool>) -> Result<Option<String>, SgleamError> {
     // The instance that an interrupt ends. There is none while the start
     // section runs, and then only the ticker ends the process.
     let running: Arc<AtomicPtr<Instance>> = Arc::new(AtomicPtr::new(null_mut()));
-    let ticker = Ticker::start({
+    let ticker = Ticker::start(displaying, {
         let running = running.clone();
         move || {
             let instance = running.load(Ordering::Acquire);

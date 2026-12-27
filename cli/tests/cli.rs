@@ -4323,6 +4323,46 @@ fn wasm_prints_the_whole_failure_of_a_world_in_the_terminal() {
     );
 }
 
+/// The program does not see the Ctrl-C while the host compares the images,
+/// which takes longer than the time that it has to stop.
+#[cfg(target_os = "linux")]
+#[test]
+fn wasm_interrupt_in_a_slow_call_gives_the_terminal_back() {
+    use std::io::{Read, Write};
+
+    let (_dir, mut child) = spawn_wasm_in_terminal(indoc! {"
+        import sgleam/fill
+        import sgleam/image
+        import sgleam/world
+
+        pub fn smain() {
+          world.create(0, fn(_) { image.square(10, fill.red) })
+          |> world.on_tick(fn(n) {
+            let circle = image.circle(4000, fill.red)
+            let _ = image.same(circle, image.rotate(circle, 45))
+            n
+          })
+        }
+    "});
+    let mut stdin = child.stdin.take().expect("the stdin of script");
+    let mut stdout = child.stdout.take().expect("the stdout of script");
+    let mut terminal = Vec::new();
+    let mut buffer = [0; 4096];
+    // The first frame is the last thing before the slow calls.
+    while !String::from_utf8_lossy(&terminal).contains('\u{2580}') {
+        let size = stdout.read(&mut buffer).expect("read the terminal");
+        assert_ne!(size, 0, "sgleam ended before the first frame");
+        terminal.extend(buffer.iter().take(size));
+    }
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    stdin.write_all(b"\x03").expect("send Ctrl-C");
+    stdout.read_to_end(&mut terminal).expect("read the rest");
+    child.wait().expect("wait for script");
+    let terminal = String::from_utf8_lossy(&terminal);
+    let after = after_the_world(&terminal).expect("the world leaves the screen");
+    assert!(after.contains("Interrupted."), "{after}");
+}
+
 #[cfg(unix)]
 #[test]
 fn wasm_interrupt_stops_the_program() {

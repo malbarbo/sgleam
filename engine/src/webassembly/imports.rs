@@ -5,6 +5,8 @@
 
 use std::hash::{BuildHasher, Hasher, RandomState};
 use std::io::{ErrorKind, Write};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Instant, SystemTime};
 
 use super::Io;
@@ -107,6 +109,9 @@ pub(super) struct ProgramState {
     start: Instant,
     /// The displays of the program.
     pub(super) host: Host,
+    /// True while the frames of a world or of an animation have a display, for
+    /// the ticker.
+    displaying: Arc<AtomicBool>,
     /// What the last stack overflow that `wasm_try` caught shows.
     stack_overflow: String,
     /// The answer of the last function of `images.rs` that has one.
@@ -122,6 +127,7 @@ impl ProgramState {
             io,
             start: Instant::now(),
             host: Host::new(options),
+            displaying: Arc::default(),
             stack_overflow: String::new(),
             answer: Vec::new(),
             images: Vec::new(),
@@ -133,10 +139,29 @@ impl ProgramState {
         self.stack_overflow = overflow.to_string();
     }
 
+    pub(super) fn displaying(&self) -> Arc<AtomicBool> {
+        self.displaying.clone()
+    }
+
+    /// Shows a frame with `show`, which may open the display, and returns what
+    /// it returns: `true` if there is a display, `false` otherwise.
+    pub(super) fn show_frame(
+        &self,
+        show: impl FnOnce(&Host) -> Result<bool, String>,
+    ) -> Result<bool, String> {
+        self.displaying.store(true, Ordering::Release);
+        let shown = show(&self.host);
+        self.displaying
+            .store(matches!(shown, Ok(true)), Ordering::Release);
+        shown
+    }
+
     /// Closes the display that a program left open, or that it asks to close,
     /// and prints the lines that were under the frame.
     pub(super) fn close_display(&mut self) {
-        for line in self.host.close_frames() {
+        let lines = self.host.close_frames();
+        self.displaying.store(false, Ordering::Release);
+        for line in lines {
             self.print(&line);
         }
     }
