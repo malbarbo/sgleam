@@ -19,12 +19,6 @@ What is open, one line each, with where its detail lives.
 - **wasm, documents**: bring the top of `plans/done/002-wasm-review.md` up to
   date, and the decision about the native build in
   `plans/009-wasm-browser-repl.md`.
-- **`sgleam wasm` compiles the whole module with cranelift on each run**:
-  an empty program takes about 0.3 s, of which cranelift has about 44% of the
-  samples of `perf record`, and `list.sort` of 200000 ints runs in about 50 ms
-  of the 0.4 s of the command. A cache of the compiled code, or of the
-  standard library, would shorten each run; measure first. The profile also
-  shows cranelift compiling for Pulley, about 2.5% of the samples (check why).
 
 ## Bugs
 
