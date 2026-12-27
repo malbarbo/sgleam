@@ -21,8 +21,15 @@ in a `let` that works at two types on QuickJS. After the review the
 user kept the flow of one item at a time, and chose to generate a `let` of an
 open type with each use. The user approved the plan on 2026-12-27.
 
+On the same day, after steps 1 to 3, the user chose to have the REPL on WAMR
+alone, with no version for wasmtime. The author then wrote again the runtime,
+the runner, the collector, the long session, steps 4, 5, 8 and 10 and the
+dependencies, after experiments in a copy of srepl. The reviews above are of the
+version for wasmtime.
+
 A REPL of sgleam that compiles each input to WebAssembly and runs it with
-[srepl](https://github.com/malbarbo/srepl), in the native binary, on wasmtime.
+[srepl](https://github.com/malbarbo/srepl), in the native binary, on the
+interpreter of WAMR.
 It is a command of its own, `sgleam wasm-repl`, and the REPL on QuickJS stays
 the default. The browser comes in a later plan, with the same compiler, the
 same code of the REPL and the runtime `Host` of srepl.
@@ -34,8 +41,8 @@ have the REPL there. The user chose on 2026-12-27 to start in the terminal. The
 hard part, one module per input that reaches the values of the earlier ones, is
 the same on both, and in the terminal the tests of the REPL that exist run it
 without a page. The decision of 009 that the native binary waits still holds
-for the default REPL: this plan measures an entry on wasmtime, which is what
-that decision waits for, and does not change the default.
+for the default REPL: this plan measures an entry, which is what that decision
+waits for, and does not change the default.
 
 ## Where it stands
 
@@ -43,12 +50,11 @@ Read in the code on 2026-12-27.
 
 **srepl** has what runs the cells. `Session<R>` links a cell to the names that
 the earlier ones published, runs its `run`, and publishes its names when `run`
-returns. `Wasmtime` is its runtime, and gives a cell WASI (of `wasmtime-wasi`),
+returns. `Wamr` is its runtime on WAMR, and gives a cell the WASI of WAMR,
 `env.check_interrupt` and `env.wasm_try`, and nothing else. An export that a
 cell publishes can be a function, a global, a memory, a table or a tag. The
 contract in `session.rs` has the cells share one linear memory, and nothing in
-the code asks for it. A `Session` gives no access to its runtime, nor
-`Wasmtime` to its state.
+the code asks for it. A `Session` gives no access to its runtime.
 
 **The REPL of sgleam** (`engine/src/repl.rs`) already gives each input a module
 of its own, `replN`, which the later ones import
@@ -126,10 +132,8 @@ of the runtime.
 The user accepted this time on 2026-12-27, and said that sgleam will probably
 run on WAMR alone and drop wasmtime. WAMR interprets a program and does not
 compile it to machine code, so the column of wasmtime does not hold there. Steps
-2 and 3 are the same for both engines. Before step 4, measure an entry on WAMR
-with the same programs, and ask the user which engine the REPL starts on, since
-what this plan says of the runtime of srepl and of the runner of sgleam is
-written for wasmtime.
+2 and 3 are the same for both engines. With the numbers below, the user chose on
+the same day to have the REPL on WAMR alone.
 
 The same programs on WAMR, on 2026-12-27, before step 4, in a release build with
 a load of 53 to 57. "Run" is `run_with` of the runner of `sgleam wasm`, from the
@@ -398,56 +402,58 @@ ask for it: the engine calls `Session::run` with the cells of one item.
 
 ### What srepl gains
 
-`Wasmtime` gives a cell only WASI and `env`, and its state is `WasiP1Ctx`. It
-becomes generic over the state of the language, with this interface:
+srepl builds the only WAMR of the binary. `engine/wamr/` of sgleam builds another
+one today, with other options, and the two libraries have the same C symbols, so
+a binary can not have both. The build of srepl gains the thread manager
+(`WAMR_BUILD_THREAD_MGR`), without which a loop does not see a Ctrl-C, since a
+program of Gleam does not call `env.check_interrupt`. `engine/wamr/` goes away.
+
+`Wamr` becomes generic over the state of the language, with this interface, whose
+details step 4 settles:
 
 ```rust
-pub struct Wasmtime<T: 'static = WasiP1Ctx> { /* ... */ }
+pub struct Wamr<T: 'static = ()> { /* ... */ }
 
-impl<T: 'static> Wasmtime<T> {
-    /// A runtime whose modules get what `add` puts in the linker, and nothing
-    /// else.
+impl<T: 'static> Wamr<T> {
+    /// A runtime whose cells get `functions`, which come before the ones of
+    /// srepl and of its WASI.
     pub fn with_host(
         state: T,
         options: Options,
-        add: impl FnOnce(&mut Linker<T>) -> wasmtime::Result<()>,
-    ) -> wasmtime::Result<Wasmtime<T>>;
+        functions: Vec<HostFunction<T>>,
+    ) -> Result<Wamr<T>, StartError>;
     pub fn state_mut(&mut self) -> &mut T;
     /// A function that stops the code that runs, from any thread.
     pub fn stopper(&self) -> impl Fn() + Send + Sync + 'static;
 }
 
+/// A function that a cell imports: its names, its type, of numbers alone, and
+/// what it does with the memory of the cell that calls it and the state. An
+/// `Err` ends the cell, as `Why::Exit`.
+pub struct HostFunction<T> { /* ... */ }
+
+pub struct Exit(pub i32);
+
 impl<R: Runtime> Session<R> {
     pub fn runtime_mut(&mut self) -> &mut R;
 }
-
-/// The error with which a function of the host ends a cell, as `Why::Exit`.
-pub struct Exit(pub i32);
 ```
 
-The constructor of today, with `wasmtime-wasi`, stays for the languages that
-need nothing else. `with_host` adds no `env.wasm_try`, since the one of sgleam
-has to keep the calls of a stack overflow, and a `Linker` refuses a second
-function with the same name.
-
-A copy of srepl with these functions ran on wasmtime 48.0.3 on 2026-12-27, with
-the collector of sgleam and cells written by hand, each with a memory of its
-own. A later cell caught the exception of a closure of an earlier one through
-the shared tag. The closure wrote from the memory of its own cell, and the
-frames of its stack overflow had the name of its module. The session went on
-after an exit, an exception that nothing caught, a heap that filled and a stop.
-
-The rest that sgleam needs:
-
-- `Options` gains the initial size of the GC heap, how many frames a backtrace
-  keeps, and the address space that a linear memory reserves. srepl keeps as
-  many frames as the stack holds, 1 million for the 16 MiB of sgleam. An
-  overflow took 58 ms with them and 15 ms with the 100 of sgleam.
-- `TrapKind` gains the heap that filled (`GcHeapOutOfMemory` and
-  `AllocationTooLarge`) and the exception that nothing caught. Both are `Other`
-  today, and `sgleam wasm` has a message for each.
-- `Frame` gains the index of the function and the offset in it, which are the
-  key of `gleam.lines`. It has only the name and the offset in the module.
+- **The functions are of a runtime, and WAMR registers names for the process.**
+  srepl already writes the import section of a cell again, so it can give the
+  module of the host a name of each runtime. A function has no C signature of its
+  own: WAMR passes the arguments in an array
+  (`wasm_runtime_register_natives_raw`), and an attachment says which function
+  it is. So the `unsafe` code stays in srepl, in the file that has it.
+- **srepl checks the type of each import of the host**, as `check_program` of
+  sgleam does, since WAMR runs a cell until it calls the import.
+- **`env.wasm_try` stays the one of srepl**, and `Options` gains a function that
+  gets the state and the `Trap` of each stack overflow that it catches, for
+  `sgleam.stack_overflow`.
+- `TrapKind` gains the heap that filled and the exception that nothing caught.
+  Both are `Other` today, and `sgleam wasm` has a message for each.
+- `Frame` gains the index of the function, by which sgleam finds the calls in
+  `gleam.lines`.
 - `Why` gains the import that the host does not have, with its module and its
   name. It is `Broken` today, a bug of the compiler, and in sgleam it comes from
   an `@external` of the user (`SgleamError::UnknownImport`).
@@ -457,30 +463,58 @@ The rest that sgleam needs:
 An `@external(webassembly, "repl", "x")` of the user would be linked to a name
 of the session, so the REPL refuses the module `repl` in an external.
 
+**The stop.** `wasm_runtime_terminate`, which `sgleam wasm` uses, takes an
+instance and looks for the code that runs in it. A call from a cell to another
+changes the instance, so a loop in a closure of an earlier input never stopped.
+`wasm_cluster_set_exception` takes the `ExecEnv` of the call. It is not in the
+header of WAMR, as `wasm_runtime_copy_exception` is not. On 2026-12-27, in a copy
+of srepl with the thread manager, with a thread that called it each 2 ms, it
+stopped 900 of 900 loops: 300 in a function of an earlier cell, 300 that called
+a short function of an earlier cell, and 300 inside `env.wasm_try`. After each
+stop both cells were called again and returned. The tests of srepl on WAMR passed
+with the thread manager, and a loop and a recursion took the same time within the
+noise of the machine. The stopper holds a lock that says which `ExecEnv` runs, so
+the call can not end while it stops it.
+
+It does not stop an instantiation, which runs in an `ExecEnv` of WAMR. The start
+of a program of Gleam only makes its constants, which have no loop.
+
+**The two defects of srepl on WAMR.** Its `PENDING.md` has them, and they stay:
+
+- A function imported under a supertype loses its type. A program of a `Session`
+  imports from the earlier ones only globals and the tag, and no function.
+- A tail call from a cell to another takes native stack. It takes two closures of
+  different inputs that call each other in the tail position, and on QuickJS such
+  a loop fills the stack too, since only a function that calls itself becomes a
+  loop there. It ends as a stack overflow, and the session goes on.
+
 ### The runner of sgleam
 
-`webassembly/wasmtime.rs` is split in what configures the engine and adds the
-functions, which the REPL also uses, and what runs one program. `ProgramState`
-lives as long as the session, so a `Loaded` image of an earlier input is still
-there. After each cell the engine closes the display that it left open, through
-`state_mut`, before it prints a failure.
+`webassembly/wamr.rs` changes to use srepl also for `sgleam wasm`: a program is a
+session of one cell, whose `_start` the runner calls in the place of `run`. The
+functions of `imports.rs` become a list of `HostFunction`, which the REPL uses
+too. The declarations of the C API, the load and the checks go away, and with
+them the `unsafe` code of the file and its line in `AGENTS.md`. `sgleam wasm` on
+wasmtime, the default build, does not change, and neither does
+`webassembly/wasmtime.rs`.
 
-A backtrace can have frames of several programs. `ProgramState` keeps the
-`gleam.lines` of each program by the name of its module, which the fork already
-writes in the name section, and `wasm_try` and the end of a cell look there. So
-each program of a session has a name of its own, also the cell of the tag.
+`ProgramState` lives as long as the session, so a `Loaded` image of an earlier
+input is still there. After each cell the engine closes the display that it left
+open, through `state_mut`, before it prints a failure.
 
-Each input runs in `stacker::grow`, as a program does, and the runtime stays
-out of it. wasmtime sets the limit of the stack at each call that comes from
-outside of wasm, so the calls of a session can be on different stacks.
+A stack overflow can have calls of several programs. `ProgramState` keeps the
+`CallSites` of each program by the name of its module, which the fork already
+writes in the name section. So each program of a session has a name of its own,
+also the cell of the tag.
 
 A Ctrl-C goes on through `host::check_interrupt` and `Ticker`, and not through
 the handler of srepl, since the displays and QuickJS depend on it. The line
 editor reads a Ctrl-C at the prompt as a key. A `Ticker` lives while an input
-runs, and calls the `stopper` only when `check_interrupt` is true. Then the
-deadline that `Session::run` sets is enough, without the callback of
-`sgleam wasm`, and a Ctrl-C that comes before the run or between two items also
-stops the code, at the next tick.
+runs, and calls the `stopper` at each tick while `check_interrupt` is true, as a
+program can clear an exception at the moment that this one comes. So a Ctrl-C
+that comes before the run or between two items also stops the code, at the next
+tick. A call that a stop ended can return as if it had not failed, so the result
+counts only when `check_interrupt` is false.
 
 `Ticker` ends the process 200 ms after a Ctrl-C that the program does not see,
 which would end the session: in the REPL it does not. What stays without an
@@ -490,50 +524,35 @@ No input reads stdin, which only the launcher of an `smain` does.
 
 ### The collector
 
-The REPL uses `Copying` with 32 MiB, as `sgleam wasm`, and not the `Drc` of
-srepl. `Drc` is several times slower in a program that allocates
-(`webassembly/wasmtime.rs`), and what it is bad at, a cycle, is not a value that
-Gleam makes. The risk is in the `PENDING.md` of srepl: spython found a program
-that `Copying` runs wrong, on wasmtime 48, and did not keep it. The sources of
-48.0.8, the version of sgleam, differ from those of 48.0.3 in nothing of the
-collector. srepl brings the feature `gc-drc`, so the tests of step 5 run the
-sessions on the two collectors and compare. A difference stops the plan.
+All the cells share the heap of the first instance, which starts with 4 MiB and
+grows in place to 1 GiB, as in `sgleam wasm` on WAMR. WAMR has one collector, so
+there is nothing to choose, and the doubt that srepl has about the `Copying` of
+wasmtime does not matter here.
 
 ### A long session
 
-A `Store` keeps every instance until it goes, with its globals, which are the
+The runtime keeps every instance until it goes, with its globals, which are the
 roots of the collector. So the value of a `let` that another one shadowed stays,
-and so do the strings and the constants of each program. After an input that
-fills the heap, the session goes on, and the process keeps the 4 GiB.
+and so do the strings and the constants of each program.
 
-Measured on 2026-12-27 on x86_64 Linux, with a load of 45 to 80, by
-instantiating again and again the program of `echo 1 + 2`, of 229 kB, without
-its `_start`:
+Measured on 2026-12-27 on x86_64 Linux, with a load of 55 to 60, by instantiating
+again and again the program of `echo 1 + 2`, of 233 kB, on srepl with WAMR. The
+start made the constants, and `_start` did not run:
 
-| Programs | Address space | Resident | Maps |
-|---:|---:|---:|---:|
-| 10 | 47 GiB | 0.18 GiB | 227 |
-| 100 | 0.4 TiB | 0.42 GiB | 767 |
-| 1,000 | 4.0 TiB | 1.4 GiB | 6,165 |
+| Programs | Address space | Resident | Maps | Time of a cell |
+|---:|---:|---:|---:|---:|
+| 10 | 1.1 GiB | 12 MiB | 41 | 1.1 to 1.5 ms |
+| 100 | 1.2 GiB | 84 MiB | 41 | 1.0 to 1.1 ms |
+| 1,000 | 2.8 GiB | 805 MiB | 53 | 1.0 to 1.5 ms |
 
-- **The compiled modules are the memory.** One compiled module instantiated
-  1,000 times takes 0.14 GiB. So a linear memory for each program is fine, and
-  what weighs is the copy of the libraries in each one.
-- **A collection gets slower.** It takes 2 ms after 20 programs and 85 to 170 ms
-  after 1,000, which a world would show as a pause.
-- **The address space.** wasmtime reserves 4 GiB for each memory. That fits the
-  47 bits of x86_64, but a kernel with 39 bits, as some of aarch64, has room for
-  about 120 programs: with a limit of 477 GiB the 114th cell failed. The REPL
-  reserves 2 MiB for each memory, and keeps the 4 GiB of the GC heap, which
-  otherwise follows it. 10,000 small cells then take 0.6 TiB in the place of 40.
-- **The limits.** srepl gives `Why::Full` at 10,000 instances. Linux allows a
-  process 65,530 maps, and 10,000 small cells take 60,200, so a failure of
-  `mmap` can come first. srepl gives it as `Broken`, and has to give `Full`. The
-  REPL shows the limit and asks the student to start another session.
+On wasmtime 1,000 programs took 1.4 GiB, 4.0 TiB of address space and 6,165
+maps, which the user accepted on the same day while the command is hidden. What
+weighs is the copy of the libraries in each program. The time of a collection was
+not measured on WAMR, and step 10 does it.
 
-The user accepted this memory on 2026-12-27, while the command is hidden. Step 2
-of 009, where the programs import one runtime, comes before this REPL becomes
-the default. If step 1 stops at the 200 ms, the question comes then.
+When the memory ends, srepl gives `Why::Full`, and the REPL asks the student to
+start another session. Step 2 of 009, where the programs import one runtime,
+comes before this REPL becomes the default.
 
 ### The printer
 
@@ -627,8 +646,10 @@ name, as the launcher is, so an `assert` in any of them goes through
 `sgleam wasm-repl [-d MODE] [-q] [FILE]` is hidden from `sgleam help`, as `wasm`
 and `wasm-test` are, and so stays out of the user guide, in both languages.
 `sgleam help wasm-repl` shows its help. There is no `-n`, since `Int` always has
-64 bits. The commands are those of the `Shell`, with `:theme`. `:debug` shows
-the Gleam modules, and nothing in the place of the `.mjs`.
+64 bits. In a build without the feature `wamr`, as the default one is, the
+command fails with a message that names the feature. The commands are those of
+the `Shell`, with `:theme`. `:debug` shows the Gleam modules, and nothing in the
+place of the `.mjs`.
 
 ### The tests
 
@@ -637,9 +658,10 @@ the Gleam modules, and nothing in the place of the `.mjs`.
 processes, so to run them on both engines by default does not fit. They run
 twice as `run_sgleam_cmd` already runs them against the browser build, behind
 the feature `wasm-backend`: a feature of the crate `cli` runs each session also
-on `wasm-repl` and compares stdout, stderr and the exit code. A target of the
-`Makefile`, which `make test` calls, turns it on. The default command gets only
-a few tests of `wasm-repl`: a `let` read by a later input, a closure of an
+on `wasm-repl` and compares stdout, stderr and the exit code. `make test-wamr`
+turns it on, since the REPL needs the feature `wamr`. The default command, and
+so the CI, has only the message of a build without it. `make test-wamr` also has
+a few tests of `wasm-repl` alone: a `let` read by a later input, a closure of an
 earlier input that fails, a shadowed type, an `echo`, an image with `-d none`
 and a world.
 
@@ -658,8 +680,14 @@ on QuickJS, with the reason:
 
 ## Options
 
+- **The REPL on wasmtime.** An entry took 2.3 to 5.9 times as long as on WAMR
+  ("The cost of an entry"), and the user expects to drop wasmtime. It works on
+  Windows and macOS and in the CI, where WAMR does not yet.
+- **The runner of `sgleam wasm` as it is, on the WAMR that srepl builds.** It
+  changes less, but two files would declare the same C functions, register the
+  same names for the whole process and stop a program in two ways.
 - **`srepl::Session` with a `Runtime` written in sgleam**, over
-  `webassembly/wasmtime.rs`. It leaves srepl alone, but repeats the
+  `webassembly/wamr.rs`. It leaves srepl alone, but repeats the
   instantiation, the errors of the linking and the traps, and spython would
   write them again. The way chosen changes srepl once.
 - **The `Shell` of srepl.** It replaces `engine/src/shell.rs`, with small
@@ -699,13 +727,17 @@ Each step ends with its tests and the checks of the project it changes.
    types of two programs. A `main` whose type is open keeps it open in a
    session, and not with `Nil` as in a program alone, or an open `let` would be
    evaluated and never published.
-4. **srepl:** the runtime over the state and the functions of the language, with
-   the rest of "What srepl gains", and the feature `wasi`. Its tests give a cell a function of the host
-   with a state, a memory of its own, and a tag of an earlier cell.
-5. **sgleam:** the split of `webassembly/wasmtime.rs`, and the engine that runs
-   the cells with `srepl::Session`. Tests in `engine/tests/` give it programs,
-   on the two collectors: a stack overflow through two programs, a Ctrl-C in a
-   loop, in a `sleep` and between two items, and an input after each failure.
+4. **srepl:** what "What srepl gains" says, for WAMR alone. Its tests give a cell
+   a function of the host with a state, a memory of its own and a tag of an
+   earlier cell, run two runtimes with other functions of the same name, and
+   stop the three loops of "The stop".
+5. **sgleam:** `sgleam wasm` with the feature `wamr` over srepl, without
+   `engine/wamr/`. The tests that exist, by `make test-wamr`, are the check, and
+   the time of a program is measured before and after. Then the engine that runs
+   the cells of a session. Tests in `engine/tests/` give it programs: a stack
+   overflow through two programs, two closures that tail call each other, a
+   constant with a deep value, a Ctrl-C in a loop, in a `sleep` and between two
+   items, and an input after each failure.
 6. **sgleam:** `sgleam/internal/repl`, with the printer and the places. The
    tests of `engine/tests/` run its functions.
 7. **sgleam:** the public constructor of the project, the changes in the trait
@@ -724,36 +756,36 @@ Each step ends with its tests and the checks of the project it changes.
 
 ## Dependencies
 
-`srepl`, from its public repository, with its feature `native` alone, for `engine`, in
-the dependencies that are not of wasm32 and under the feature `wasmtime` of
-`engine`. Its `main` on GitHub is the local one, `77ca36f`.
+`srepl`, from its public repository, with its feature `wamr` alone, for `engine`,
+under the feature `wamr` of `engine` and in the dependencies that are not of
+wasm32. The user approved it on 2026-12-27.
 
-- It asks for `wasmtime` 48.0.3 or later of the 48, so it and sgleam share the
-  48.0.8 of the `Cargo.lock`. The types of wasmtime cross the interface, so the
-  two change to another major version together.
-- `wasmparser` 0.254 is already in the `Cargo.lock`, through wasmtime.
-- `wasmtime-wasi` and `Wasmtime::new` go behind a feature `wasi` of srepl, on by
-  default, which sgleam turns off (decided by the user on 2026-12-27). Without
-  it sgleam would build 18 crates that it does not use, `tokio` among them.
-- The handler of Ctrl-C of srepl is never installed, so the one of Windows,
-  which was never run, does not matter here.
+- With that feature it brings `wasmparser` 0.254, which is in the `Cargo.lock`,
+  `libc`, and `cc` for its build. It brings neither wasmtime nor `wasmtime-wasi`,
+  so the feature `wasi` that the plan had, to leave `tokio` out, is not needed.
+- It needs `WAMR_DIR` and cmake, as `engine` does today with the feature `wamr`,
+  and builds for Linux on x86_64 and aarch64.
+- The `Cargo.lock` names a commit of the public repository, so step 5 needs the
+  commits of step 4 pushed, and those of steps 2 and 3 in the fork before step 7.
+- The handler of Ctrl-C of srepl is never installed.
 
 ## Out of this plan
 
 - The browser: the memory that the programs share, since Chromium takes about
   124 instances with a memory, and the call of `env.check_interrupt` at the
   entry of a function, for Stop. In the terminal each program has its own
-  memory, and the epoch of wasmtime stops the code. Nothing of this plan is
+  memory, and the thread manager of WAMR stops the code. Nothing of this plan is
   in the way: a slot of `wasm_instantiate` takes a handle of any export, a tag
   and a global of the GC too. The host of simplecode has no function for the
   module `sgleam`, and refuses the import. The engine has to give its own
   exports, which `Host` of srepl can not name today, and read the memory of the
   program through a handle. The frames there have the offset in the module, and
   neither the module nor the index of the function.
-- WAMR. `sgleam wasm-repl` in a binary with the feature `wamr`, which turns the
-  runner on wasmtime off, says that it needs wasmtime. The runtime of srepl on
-  WAMR links a tag, but has no function of the language, and its `PENDING.md`
-  has two defects that the REPL would find: a tail call between cells takes
-  native stack, and a function imported under a supertype loses its type.
+- WAMR on Windows and macOS, and in a static binary with musl, where calls
+  between cells on the main thread overflow between 70 and 80 deep. The fix of
+  the last one is in the fork of WAMR, and `PENDING.md` of srepl has the three.
+  The CI has no access to the source of WAMR.
+- Taking wasmtime out of `sgleam wasm`, which waits for WAMR on the targets that
+  sgleam releases.
 - The REPL on QuickJS, which stays the default.
 - The runtime imported by the programs (step 2 of 009).
