@@ -188,6 +188,34 @@ V8, wasmtime and WAMR. If the encoding is not small next to the rendering,
 the work stops and the plan comes back to the user. The measurements of A
 and C, written for the choice, are no longer needed.
 
+Taken on 2026-12-27, on a machine with other work (load of about 55 on 20
+threads), so each number is the least of 4 runs for the carpet and of 30 for
+the world. The carpet is `colored_carpet`, the largest snapshot, and takes
+5.5 MB. The world is a frame of 800 by 600 with 100 circles and 100 squares,
+and takes 37 KB. The host decodes, builds the `Scene`, and renders the svg or
+the pixmap.
+
+| | Encode | Decode and `Scene` | svg | Pixmap |
+|---|---|---|---|---|
+| carpet, wasmtime | 52 ms | 9.6 ms | 16 ms | 12 ms |
+| carpet, WAMR | 298 ms | 9.4 ms | 16 ms | 12 ms |
+| carpet, V8 | 22 to 30 ms | | | |
+| world, wasmtime | 0.23 ms | 0.09 ms | 0.17 ms | 1.3 ms |
+| world, WAMR | 1.8 ms | 0.09 ms | 0.17 ms | 1.3 ms |
+| world, V8 | about 0.2 ms | | | |
+
+The encoding is not small next to the rendering: it takes twice the time of
+the decode and the svg of the carpet on wasmtime. The runtime writes a float
+of a `BitArray` one byte at a time, about 60 ns for each float. The whole
+`to_svg` of the carpet takes 77 ms on wasmtime and 43 ms on QuickJS, where a
+shape that is in many places is read once, and the one of the world takes
+0.4 ms and 0.6 ms.
+
+A prototype gave the numbers to the host in calls with `Float` parameters, and
+the host built the same buffer. The encoding on WAMR fell to 71 ms and 0.42 ms.
+On wasmtime it took 59 ms and 0.37 ms, in a run where the decode was also 1.5
+times slower, so it gains little there.
+
 ## Decisions
 
 - sgleam keeps its model in Gleam, and sinteract and spython keep theirs
