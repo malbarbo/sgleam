@@ -1,6 +1,6 @@
 # The REPL on WebAssembly, on srepl, in the terminal
 
-Status: reviewed. Three subagents checked the draft on 2026-12-27, against the
+Status: in progress, from c3320eef7. Three subagents checked the draft on 2026-12-27, against the
 code and with experiments:
 
 - One checked the compiler. Because of it every constructor counts as
@@ -19,7 +19,7 @@ The author read the result again, and ran or read again the unreachable
 functions of a constructor, the output before a type error, and a generic `fn`
 in a `let` that works at two types on QuickJS. After the review the
 user kept the flow of one item at a time, and chose to generate a `let` of an
-open type with each use. The "Open decisions" wait for the user.
+open type with each use. The user approved the plan on 2026-12-27.
 
 A REPL of sgleam that compiles each input to WebAssembly and runs it with
 [srepl](https://github.com/malbarbo/srepl), in the native binary, on wasmtime.
@@ -630,13 +630,6 @@ on QuickJS, with the reason:
 - **Run every input again.** It repeats the effects.
 - **Replace the REPL on QuickJS at once.** It waits for the measurement.
 
-## Open decisions
-
-- **`wasmtime-wasi` in srepl.** The feature `native` brings it, with 18 crates
-  that sgleam does not have, `tokio` among them. Options: put it and
-  `Wasmtime::new` behind a feature `wasi` of srepl, on by default, or let
-  sgleam build it without use. Recommended: the feature.
-
 ## Steps
 
 Each step ends with its tests and the checks of the project it changes.
@@ -659,7 +652,7 @@ Each step ends with its tests and the checks of the project it changes.
    fails in the second, and one that compares a variant that only the second
    makes.
 4. **srepl:** the runtime over the state and the functions of the language, with
-   the rest of "What srepl gains". Its tests give a cell a function of the host
+   the rest of "What srepl gains", and the feature `wasi`. Its tests give a cell a function of the host
    with a state, a memory of its own, and a tag of an earlier cell.
 5. **sgleam:** the split of `webassembly/wasmtime.rs`, and the engine that runs
    the cells with `srepl::Session`. Tests in `engine/tests/` give it programs,
@@ -683,7 +676,7 @@ Each step ends with its tests and the checks of the project it changes.
 
 ## Dependencies
 
-`srepl`, from its public repository, with its feature `native`, for `engine`, in
+`srepl`, from its public repository, with its feature `native` alone, for `engine`, in
 the dependencies that are not of wasm32 and under the feature `wasmtime` of
 `engine`. Its `main` on GitHub is the local one, `77ca36f`.
 
@@ -691,7 +684,9 @@ the dependencies that are not of wasm32 and under the feature `wasmtime` of
   48.0.8 of the `Cargo.lock`. The types of wasmtime cross the interface, so the
   two change to another major version together.
 - `wasmparser` 0.254 is already in the `Cargo.lock`, through wasmtime.
-- `wasmtime-wasi` is one of the "Open decisions".
+- `wasmtime-wasi` and `Wasmtime::new` go behind a feature `wasi` of srepl, on by
+  default, which sgleam turns off (decided by the user on 2026-12-27). Without
+  it sgleam would build 18 crates that it does not use, `tokio` among them.
 - The handler of Ctrl-C of srepl is never installed, so the one of Windows,
   which was never run, does not matter here.
 
