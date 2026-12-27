@@ -1,35 +1,26 @@
-//! The svg of an `Image` of `sgleam/image`. The image is a value of the
-//! compiled JavaScript, and this module reads it into a sinteract [`Scene`],
-//! which the svg renderer of sinteract writes out.
+//! What draws an `Image` of `sgleam/image`. An [`ImageReader`] reads the image
+//! out of the program, and this module makes a sinteract [`Scene`] of it, which
+//! the svg renderer of sinteract writes out, a display shows, or a pixmap
+//! compares.
 //!
 //! The size of a text comes from here too, so the text measures with the
 //! face that draws it, and so does the box of a path.
 
-use std::collections::HashMap;
-use std::collections::hash_map::Entry;
+pub mod javascript;
+
 use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use kurbo::{BezPath, ParamCurveExtrema, Point, Rect, SvgArc, Vec2};
-use rquickjs::atom::PredefinedAtom;
-use rquickjs::class::{JsClass, Readable, Trace, Tracer};
-use rquickjs::function::This;
-use rquickjs::{
-    Class, Constructor, Ctx, Exception, FromJs, Function, JsLifetime, Object, Result, Value,
-    convert::List,
-};
-use sinteract::asset::{ImageFormat, ImageHead, decode_data_uri};
+use sinteract::asset::{ImageFormat, decode_data_uri};
 use sinteract::renderer::Renderer;
 use sinteract::renderer::pixmap::render_to_pixmap;
 use sinteract::renderer::svg::{IdPrefix, SvgRenderer};
 use sinteract::scene::{
-    Affine, ArcSize, Bitmap, ClipPath, Dash, FillRule, FontStyle, Image, LineCap, LineJoin, Paint,
-    Path, PathFill, PathStroke, PathStyle, Rgba, Sampling, Scene, Segment, StrokeWidth, Sweep,
-    Text, TextSpec, TextStyle, Weight,
+    Affine, ArcSize, Bitmap, ClipPath, Dash, FillRule, Image, LineCap, LineJoin, Paint, Path,
+    PathFill, PathStroke, PathStyle, Rgba, Sampling, Scene, Segment, StrokeWidth, Sweep, Text,
+    TextSpec, TextStyle,
 };
-
-use crate::host::Host;
-use crate::quickjs::throw_host_error;
 
 /// The number in the id prefix of the next svg. The page puts every svg of a
 /// run into one HTML document, so two svgs must not share an id.
@@ -39,70 +30,160 @@ static NEXT_SVG: AtomicUsize = AtomicUsize::new(0);
 /// count as one.
 const FP_EPSILON: f64 = 1.0e-10;
 
-/// The svg of `image` on a canvas of `width` by `height`.
-pub fn to_svg<'js>(image: Object<'js>, width: f64, height: f64) -> Result<String> {
-    let scene = to_scene(&image, width, height)?;
+/// Reads the image of a program, one node at a time.
+pub trait ImageReader {
+    /// Where the reader finds an image inside another.
+    type Image;
+    type Error;
+
+    /// The node at the top of `image`. The reader of `leaves` reads the nodes
+    /// in drawing order: a node, then all of its first child, then all of its
+    /// second one.
+    fn node(&mut self, image: Self::Image) -> Result<Node<Self::Image>, Self::Error>;
+}
+
+/// The top of an `Image`, whose children are each an `I`.
+pub enum Node<I> {
+    /// `None` is a path that draws nothing.
+    Path(Option<Rc<Shape>>),
+    Line {
+        style: Style,
+        from: (f64, f64),
+        to: (f64, f64),
+    },
+    Combination {
+        a: I,
+        a_at: Offset,
+        b: I,
+        b_at: Offset,
+    },
+    Crop {
+        area: ImageBox,
+        image: I,
+        at: Offset,
+    },
+    Text {
+        style: Style,
+        area: ImageBox,
+        text: FontText,
+    },
+    Bitmap {
+        area: ImageBox,
+        /// `None` is the image of `system.no_image`.
+        image: Option<Loaded>,
+    },
+}
+
+/// A `Box` of `sgleam/image`.
+pub struct ImageBox {
+    center: (f64, f64),
+    x_axis: (f64, f64),
+    y_axis: (f64, f64),
+}
+
+impl ImageBox {
+    /// The map that takes the unit square centred on the origin to the box
+    /// moved by `at`.
+    fn affine(&self, at: Offset) -> Affine {
+        let narrow = |(x, y): (f64, f64)| (x as f32, y as f32);
+        Affine {
+            x_axis: narrow(self.x_axis),
+            y_axis: narrow(self.y_axis),
+            origin: narrow(moved(at, self.center)),
+        }
+    }
+}
+
+/// A text in a `Font` of `sgleam/font`.
+pub struct FontText {
+    spec: TextSpec,
+    underline: bool,
+}
+
+impl FontText {
+    /// The width and the height of the box around the text. sinteract
+    /// measures, with the fonts that it embeds, so a text has the same size on
+    /// every target. A size that cannot draw measures nothing.
+    pub fn metrics(&self) -> (f64, f64) {
+        match sinteract::text::measure(&self.spec) {
+            Some(m) => (f64::from(m.width()), f64::from(m.height())),
+            None => (0.0, 0.0),
+        }
+    }
+}
+
+/// The image of a `Bitmap`, so a frame draws the image with no decode.
+#[derive(Clone)]
+pub struct Loaded {
+    image: Image,
+    /// Whether the image is a PNG, the one format that the pixmap decodes.
+    png: bool,
+}
+
+/// Two images are equal when their files are, as sinteract compares them.
+impl PartialEq for Loaded {
+    fn eq(&self, other: &Loaded) -> bool {
+        self.image == other.image
+    }
+}
+
+/// The width and the height of the image in `data_uri`, and its image, or
+/// `None` when the data URI holds no image. An image larger than the limit of
+/// sinteract shrinks, and the size stays the one of the original.
+pub fn load_image(data_uri: &str) -> Option<(f64, f64, Loaded)> {
+    let (image, head) = Image::fit_with_head(decode_data_uri(data_uri)?).ok()?;
+    if head.width == 0 || head.height == 0 {
+        return None;
+    }
+    let png = head.format == ImageFormat::Png;
+    Some((
+        f64::from(head.width),
+        f64::from(head.height),
+        Loaded { image, png },
+    ))
+}
+
+/// The svg of `scene`.
+pub fn to_svg(scene: &Scene) -> String {
     let prefix = format!("s{}-", NEXT_SVG.fetch_add(1, Ordering::Relaxed));
     let prefix = IdPrefix::new(&prefix).expect("a valid id prefix");
     let mut renderer = SvgRenderer::with_id_prefix(prefix).keep_image_formats();
-    let Ok(svg) = renderer.render(&scene);
-    Ok(svg.to_owned())
-}
-
-/// Prints `image` in the terminal on a canvas of `width` by `height`.
-/// Returns `true` if the image went out, `false` otherwise, and then the repl
-/// prints the word `Image`.
-#[cfg(not(target_arch = "wasm32"))]
-pub fn print_image(host: &Host, image: Object<'_>, width: f64, height: f64) -> Result<bool> {
-    Ok(host.print_scene(&to_scene(&image, width, height)?))
-}
-
-/// Shows `image` as a frame of a world, on a canvas of `width` by `height`.
-/// Returns `true` if the display of the world is open, `false` otherwise, and
-/// then the world prints the word `Image`. A display that fails to open
-/// throws its error.
-pub fn show_image(host: &Host, image: Object<'_>, width: f64, height: f64) -> Result<bool> {
-    host.show_scene(to_scene(&image, width, height)?)
-        .map_err(|error| throw_host_error(image.ctx(), &error))
-}
-
-/// Keeps `image` as the next frame of one player of a multiplayer world. A
-/// display that fails to open throws its error.
-pub fn show_player_image(
-    host: &Host,
-    player: u32,
-    image: Object<'_>,
-    width: f64,
-    height: f64,
-) -> Result<bool> {
-    host.show_player_scene(player, to_scene(&image, width, height)?)
-        .map_err(|error| throw_host_error(image.ctx(), &error))
+    let Ok(svg) = renderer.render(scene);
+    svg.to_owned()
 }
 
 /// `image` drawn on a canvas of `width` by `height`.
-fn to_scene(image: &Object, width: f64, height: f64) -> Result<Scene> {
+pub fn to_scene<R: ImageReader>(
+    reader: &mut R,
+    image: R::Image,
+    width: f64,
+    height: f64,
+) -> Result<Scene, R::Error> {
     let mut scene = Scene::new(width as f32, height as f32);
-    draw(leaves(image)?, &mut scene);
+    draw(leaves(reader, image)?, &mut scene);
     Ok(scene)
 }
 
-/// `same_pixels` of `sgleam/image` returns `true` if `a` and `b` draw the
-/// same pixels on a canvas of `width` by `height`, `false` otherwise. The
-/// pixmap draws a marker for an image that is not a PNG, so the bitmaps of
-/// such images also have to show the same images in the same order.
-pub fn same_pixels<'js>(
-    ctx: Ctx<'js>,
-    a: Object<'js>,
-    b: Object<'js>,
-    width: f64,
-    height: f64,
-) -> Result<bool> {
-    let a = leaves(&a)?;
-    let b = leaves(&b)?;
+/// Images too large for a pixmap, which `same_pixels` can not compare.
+#[derive(Debug)]
+pub struct TooLarge;
+
+impl std::fmt::Display for TooLarge {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the images are too large to compare by their pixels")
+    }
+}
+
+/// `same_pixels` of `sgleam/image` returns `true` if the elements `a` and `b`,
+/// which `leaves` gives, draw the same pixels on a canvas of `width` by
+/// `height`, `false` otherwise. The pixmap draws a marker for an image that is
+/// not a PNG, so the bitmaps of such images also have to show the same images
+/// in the same order.
+pub fn same_pixels(a: Vec<Run>, b: Vec<Run>, width: f64, height: f64) -> Result<bool, TooLarge> {
     if other_images(&a) != other_images(&b) {
         return Ok(false);
     }
-    Ok(pixels(&ctx, a, width, height)? == pixels(&ctx, b, width, height)?)
+    Ok(pixels(a, width, height)? == pixels(b, width, height)?)
 }
 
 /// The images of the bitmaps in `runs` that are not a PNG.
@@ -117,15 +198,12 @@ fn other_images(runs: &[Run]) -> Vec<&Image> {
 }
 
 /// The pixels of `runs` on a canvas of `width` by `height`.
-fn pixels(ctx: &Ctx, runs: Vec<Run>, width: f64, height: f64) -> Result<Vec<u8>> {
+fn pixels(runs: Vec<Run>, width: f64, height: f64) -> Result<Vec<u8>, TooLarge> {
     let mut scene = Scene::new(width as f32, height as f32);
     draw(runs, &mut scene);
     match render_to_pixmap(&scene, 1.0) {
         Ok(pixmap) => Ok(pixmap.take()),
-        Err(_) => Err(Exception::throw_range(
-            ctx,
-            "the images are too large to compare by their pixels",
-        )),
+        Err(_) => Err(TooLarge),
     }
 }
 
@@ -154,17 +232,17 @@ fn draw(runs: Vec<Run>, scene: &mut Scene) {
 /// The area that the crops around an element leave visible, as the corners
 /// of a convex polygon. `None` is no crop, and no corners is an area with
 /// nothing in it.
-type Region = Option<Vec<(f64, f64)>>;
+pub type Region = Option<Vec<(f64, f64)>>;
 
 /// How far the nodes above an element move it, as the offsets of the
 /// children of `Combination` and `Crop` say.
-type Offset = (f64, f64);
+pub type Offset = (f64, f64);
 
 /// Elements in a row that share a region.
-type Run = (Region, Vec<Leaf>);
+pub type Run = (Region, Vec<Leaf>);
 
 /// An element of the scene, before it goes into a clip.
-enum Leaf {
+pub enum Leaf {
     Path(Path),
     Text(Text),
     Bitmap { bitmap: Bitmap, png: bool },
@@ -194,55 +272,38 @@ impl Leaf {
 /// The elements of `image`, in runs that share a region, in drawing order.
 /// The nodes wait on a stack of their own, so a deep image does not overflow
 /// the stack of the thread.
-fn leaves<'js>(image: &Object<'js>) -> Result<Vec<Run>> {
+pub fn leaves<R: ImageReader>(reader: &mut R, image: R::Image) -> Result<Vec<Run>, R::Error> {
     let mut runs: Vec<Run> = Vec::new();
-    let mut pending = vec![(image.clone(), (0.0, 0.0), Rc::new(None))];
-    // A program often places one shape in many places, so each `Path` is
-    // read from JavaScript once.
-    let mut shapes: HashMap<Value<'js>, Option<Shape>> = HashMap::new();
+    let mut pending = vec![(image, (0.0, 0.0), Rc::new(None))];
     while let Some((image, at, region)) = pending.pop() {
-        let leaf = match class(&image)?.as_str() {
-            "Path" => {
-                let shape = match shapes.entry(image.as_value().clone()) {
-                    Entry::Occupied(entry) => entry.into_mut(),
-                    Entry::Vacant(entry) => entry.insert(shape(&image)?),
-                };
-                shape.as_ref().map(|shape| Leaf::Path(shape.at(at)))
-            }
-            "Line" => line(&image, at)?.map(Leaf::Path),
-            "Combination" => {
+        let leaf = match reader.node(image)? {
+            Node::Path(shape) => shape.map(|shape| Leaf::Path(shape.at(at))),
+            Node::Line { style, from, to } => line(&style, from, to, at).map(Leaf::Path),
+            Node::Combination { a, a_at, b, b_at } => {
                 // The stack gives back the last node first, and `a` draws
                 // before `b`.
-                let b_at = moved(at, image.get("b_at")?)?;
-                pending.push((image.get("b")?, b_at, region.clone()));
-                let a_at = moved(at, image.get("a_at")?)?;
-                pending.push((image.get("a")?, a_at, region.clone()));
+                pending.push((b, moved(at, b_at), region.clone()));
+                pending.push((a, moved(at, a_at), region.clone()));
                 None
             }
-            "Crop" => {
-                let corners = corners(affine(&image.get("box")?, at)?);
-                let inside = intersect(&region, &corners);
-                let inner = moved(at, image.get("at")?)?;
-                pending.push((image.get("image")?, inner, Rc::new(inside)));
+            Node::Crop {
+                area,
+                image,
+                at: inner,
+            } => {
+                let inside = intersect(&region, &corners(area.affine(at)));
+                pending.push((image, moved(at, inner), Rc::new(inside)));
                 None
             }
-            "Text" => text(&image, at)?.map(Leaf::Text),
-            "Bitmap" => {
-                let transform = affine(&image.get("box")?, at)?;
-                let loaded: MaybeLoaded = image.get("image")?;
-                loaded.map(|loaded| {
-                    let loaded = loaded.borrow();
-                    Leaf::Bitmap {
-                        bitmap: Bitmap {
-                            image: loaded.image.clone(),
-                            transform,
-                            sampling: Sampling::Smooth,
-                        },
-                        png: loaded.png,
-                    }
-                })
-            }
-            other => return Err(type_error(image.ctx(), &format!("cannot draw a {other}"))),
+            Node::Text { style, area, text } => text_leaf(&style, &area, text, at).map(Leaf::Text),
+            Node::Bitmap { area, image } => image.map(|loaded| Leaf::Bitmap {
+                bitmap: Bitmap {
+                    image: loaded.image,
+                    transform: area.affine(at),
+                    sampling: Sampling::Smooth,
+                },
+                png: loaded.png,
+            }),
         };
         let Some(leaf) = leaf else {
             continue;
@@ -263,8 +324,15 @@ fn leaves<'js>(image: &Object<'js>) -> Result<Vec<Run>> {
 }
 
 /// `at` moved by the point `by`.
-fn moved(at: Offset, by: Object) -> Result<Offset> {
-    Ok((at.0 + float(&by, "x")?, at.1 + float(&by, "y")?))
+fn moved(at: Offset, by: (f64, f64)) -> Offset {
+    (at.0 + by.0, at.1 + by.1)
+}
+
+/// `v`, or 0 when it is within [`FP_EPSILON`] of 0. A sine or a cosine leaves
+/// a residue near 0 that differs from one libm to another, and the svg would
+/// write the residue in full. A reader passes every coordinate through here.
+fn coordinate(v: f64) -> f64 {
+    if v.abs() < FP_EPSILON { 0.0 } else { v }
 }
 
 /// The corners of the box of `m`, in the convention of
@@ -422,91 +490,16 @@ fn cross(p: (f64, f64), q: (f64, f64), r: (f64, f64)) -> f64 {
     (q.0 - p.0) * (r.1 - p.1) - (q.1 - p.1) * (r.0 - p.0)
 }
 
-/// The image of a `Bitmap`, so a frame draws the image with no decode. The
-/// garbage collector of JavaScript frees the image with the last bitmap that
-/// holds it.
-pub struct Loaded {
-    image: Image,
-    /// Whether the image is a PNG, the one format that the pixmap decodes.
-    png: bool,
-}
-
-impl Loaded {
-    fn new(image: Image, head: ImageHead) -> Self {
-        let png = head.format == ImageFormat::Png;
-        Self { image, png }
-    }
-}
-
-unsafe impl<'js> JsLifetime<'js> for Loaded {
-    type Changed<'to> = Loaded;
-}
-
-impl<'js> Trace<'js> for Loaded {
-    fn trace<'a>(&self, _tracer: Tracer<'a, 'js>) {}
-}
-
-impl<'js> JsClass<'js> for Loaded {
-    const NAME: &'static str = "Loaded";
-
-    type Mutable = Readable;
-
-    /// The prototype has the `equals` that the `==` of Gleam calls. Two
-    /// images are equal when their files are, as sinteract compares them.
-    /// Without it, `==` would find no field to compare and take any two
-    /// bitmaps as equal.
-    fn prototype(ctx: &Ctx<'js>) -> Result<Option<Object<'js>>> {
-        let proto = Object::new(ctx.clone())?;
-        let equals = |this: This<Class<'js, Loaded>>, other: Value<'js>| {
-            other
-                .as_object()
-                .and_then(Class::<Loaded>::from_object)
-                .is_some_and(|other| this.borrow().image == other.borrow().image)
-        };
-        proto.set("equals", Function::new(ctx.clone(), equals)?)?;
-        Ok(Some(proto))
-    }
-
-    fn constructor(_ctx: &Ctx<'js>) -> Result<Option<Constructor<'js>>> {
-        Ok(None)
-    }
-}
-
-/// The image of a bitmap, or `None` for the one of `system.no_image`.
-type MaybeLoaded<'js> = Option<Class<'js, Loaded>>;
-
-/// The width and the height of an image, and the image.
-type Sized<'js> = List<(f64, f64, Class<'js, Loaded>)>;
-
-/// `system.load_image` gives the width and the height of the image in
-/// `data_uri`, and its image, or nothing when the data URI holds no image. An
-/// image larger than the limit of sinteract shrinks, and the size stays the
-/// one of the original.
-pub fn load_image<'js>(ctx: Ctx<'js>, data_uri: String) -> Result<Option<Sized<'js>>> {
-    let Some((image, head)) =
-        decode_data_uri(&data_uri).and_then(|blob| Image::fit_with_head(blob).ok())
-    else {
-        return Ok(None);
-    };
-    if head.width == 0 || head.height == 0 {
-        return Ok(None);
-    }
-    Ok(Some(List((
-        f64::from(head.width),
-        f64::from(head.height),
-        Class::instance(ctx, Loaded::new(image, head))?,
-    ))))
-}
-
 /// A `Path` in the coordinates of the image, before a place moves it.
-struct Shape {
+pub struct Shape {
     style: PathStyle,
     aligned: bool,
     start: (f64, f64),
     commands: Vec<Command>,
 }
 
-enum Command {
+#[derive(Clone, Copy)]
+pub enum Command {
     Move((f64, f64)),
     Line((f64, f64)),
     Quad((f64, f64), (f64, f64)),
@@ -521,29 +514,23 @@ enum Command {
     },
 }
 
-/// The shape of a `Path`, or `None` when its commands do not start with a
-/// move, which svg does not draw either.
-fn shape(image: &Object) -> Result<Option<Shape>> {
-    let style = Style::read(&image.get("style")?)?;
-    let commands: Vec<Object> = list(image.get("commands")?)?;
-    let Some((first, rest)) = commands.split_first() else {
-        return Ok(None);
-    };
-    if class(first)? != "MoveTo" {
-        return Ok(None);
-    }
-    let Some(path_style) = style.path_style(image.get("closed")?) else {
-        return Ok(None);
-    };
-    Ok(Some(Shape {
-        style: path_style,
-        aligned: style.aligned(),
-        start: point(first.get("0")?)?,
-        commands: rest.iter().map(command).collect::<Result<_>>()?,
-    }))
-}
-
 impl Shape {
+    /// The shape of a `Path`, or `None` when it draws nothing: its style marks
+    /// nothing, or its commands do not start with a move, which svg does not
+    /// draw either.
+    fn new(style: &Style, commands: Vec<Command>, closed: bool) -> Option<Shape> {
+        let mut commands = commands.into_iter();
+        let Some(Command::Move(start)) = commands.next() else {
+            return None;
+        };
+        Some(Shape {
+            style: style.path_style(closed)?,
+            aligned: style.aligned(),
+            start,
+            commands: commands.collect(),
+        })
+    }
+
     /// The path of the shape moved by `at`.
     fn at(&self, at: Offset) -> Path {
         let p = |(x, y): (f64, f64)| {
@@ -604,21 +591,25 @@ impl Shape {
 
 /// The path of a `Line`, from one end to the other, or `None` when its style
 /// marks nothing.
-fn line(image: &Object, at: Offset) -> Result<Option<Path>> {
-    let style = Style::read(&image.get("style")?)?;
+fn line(style: &Style, from: (f64, f64), to: (f64, f64), at: Offset) -> Option<Path> {
     let aligned = style.aligned();
-    let p = |name: &str| -> Result<(f32, f32)> {
-        let (x, y) = point(image.get(name)?)?;
-        Ok((
-            snap(aligned, x + at.0) as f32,
-            snap(aligned, y + at.1) as f32,
-        ))
+    let p = |point: (f64, f64)| {
+        let (x, y) = moved(at, point);
+        (snap(aligned, x) as f32, snap(aligned, y) as f32)
     };
-    let (x, y) = p("from")?;
-    let (to_x, to_y) = p("to")?;
-    Ok(style
-        .path_style(false)
-        .map(|style| Path::builder(style, x, y).line_to(to_x, to_y).build()))
+    let (x, y) = p(from);
+    let (to_x, to_y) = p(to);
+    let style = style.path_style(false)?;
+    Some(Path::builder(style, x, y).line_to(to_x, to_y).build())
+}
+
+/// The text of a `Text`, or `None` when it draws nothing.
+fn text_leaf(style: &Style, area: &ImageBox, text: FontText, at: Offset) -> Option<Text> {
+    let style = style.path_style(false)?;
+    let FontText { spec, underline } = text;
+    let mut text = spec.fit_transform(area.affine(at), TextStyle::from(style))?;
+    text.underline = underline;
+    Some(text)
 }
 
 /// A coordinate of a path. A thin outline on a half pixel covers one row of
@@ -633,38 +624,12 @@ fn snap(aligned: bool, v: f64) -> f64 {
     }
 }
 
-/// A `Pointf`.
-fn point(p: Object) -> Result<(f64, f64)> {
-    Ok((float(&p, "x")?, float(&p, "y")?))
-}
-
-/// The command of `cmd`.
-fn command(cmd: &Object) -> Result<Command> {
-    let at = |name: &str| point(cmd.get(name)?);
-    Ok(match class(cmd)?.as_str() {
-        "MoveTo" => Command::Move(at("0")?),
-        "LineTo" => Command::Line(at("0")?),
-        "QuadTo" => Command::Quad(at("control")?, at("end")?),
-        "CubicTo" => Command::Cubic(at("c1")?, at("c2")?, at("end")?),
-        "ArcTo" => Command::Arc {
-            rx: float(cmd, "rx")?,
-            ry: float(cmd, "ry")?,
-            rotation: float(cmd, "rotation")?,
-            large_arc: cmd.get("large_arc")?,
-            sweep: cmd.get("sweep")?,
-            end: at("end")?,
-        },
-        other => return Err(type_error(cmd.ctx(), &format!("cannot draw a {other}"))),
-    })
-}
-
 /// `path_box` of `sgleam/image` gives the box around the path of
 /// `commands` as the least x, the least y, the greatest x and the greatest y.
 /// An arc counts as the cubics that sinteract draws for it.
-pub fn path_box<'js>(commands: Object<'js>) -> Result<List<(f64, f64, f64, f64)>> {
+pub fn path_box(commands: &[Command]) -> (f64, f64, f64, f64) {
     let mut path = BezPath::new();
-    for cmd in list::<Object>(commands)? {
-        let cmd = command(&cmd)?;
+    for &cmd in commands {
         let (Command::Move(end)
         | Command::Line(end)
         | Command::Quad(_, end)
@@ -710,13 +675,13 @@ pub fn path_box<'js>(commands: Object<'js>) -> Result<List<(f64, f64, f64, f64)>
     // A move adds its point even when no segment leaves it.
     let mut points = path.elements().iter().filter_map(|el| el.end_point());
     let Some(first) = points.next() else {
-        return Ok(List((0.0, 0.0, 0.0, 0.0)));
+        return (0.0, 0.0, 0.0, 0.0);
     };
     let rect = points.fold(Rect::from_points(first, first), |rect, p| rect.union_pt(p));
     let rect = path
         .segments()
         .fold(rect, |rect, seg| rect.union(seg.bounding_box()));
-    Ok(List((rect.x0, rect.y0, rect.x1, rect.y1)))
+    (rect.x0, rect.y0, rect.x1, rect.y1)
 }
 
 /// The tolerance that sinteract takes to turn an arc of `radius` into
@@ -725,72 +690,8 @@ fn arc_tolerance(radius: f64) -> f64 {
     0.1f64.max(1.1163 * radius / 64f64.powi(6))
 }
 
-/// The text of a `Text`, or `None` when it draws nothing.
-fn text(image: &Object, at: Offset) -> Result<Option<Text>> {
-    let style = Style::read(&image.get("style")?)?;
-    let font: Object = image.get("font")?;
-    let spec = text_spec(image.get("text")?, &font)?;
-    let Some(style) = style.path_style(false) else {
-        return Ok(None);
-    };
-    let transform = affine(&image.get("box")?, at)?;
-    let Some(mut text) = spec.fit_transform(transform, TextStyle::from(style)) else {
-        return Ok(None);
-    };
-    text.underline = font.get("underline")?;
-    Ok(Some(text))
-}
-
-/// `system.text_metrics` gives the width and the height of the box around
-/// `text` in `font`, a `Font` of `sgleam/font`. sinteract measures, with the
-/// fonts that it embeds, so a text has the same size on every target. A size
-/// that cannot draw measures nothing.
-pub fn text_metrics<'js>(text: String, font: Object<'js>) -> Result<List<(f64, f64)>> {
-    let spec = text_spec(text, &font)?;
-    let size = match sinteract::text::measure(&spec) {
-        Some(m) => (f64::from(m.width()), f64::from(m.height())),
-        None => (0.0, 0.0),
-    };
-    Ok(List(size))
-}
-
-/// The spec of `text` in `font`, a `Font` of `sgleam/font`.
-fn text_spec(text: String, font: &Object) -> Result<TextSpec> {
-    Ok(TextSpec {
-        size: font.get::<_, f64>("size")? as f32,
-        family: font.get::<_, String>("family")?.into(),
-        weight: match class(&font.get("font_weight")?)?.as_str() {
-            "Light" => Weight::LIGHT,
-            "Bold" => Weight::BOLD,
-            _ => Weight::REGULAR,
-        },
-        font_style: match class(&font.get("font_style")?)?.as_str() {
-            "Italic" => FontStyle::Italic,
-            "Slant" => FontStyle::Oblique,
-            _ => FontStyle::Normal,
-        },
-        text,
-    })
-}
-
-/// The affine of a `Box`, which takes the unit square centred on the origin
-/// to the box moved by `at`.
-fn affine(b: &Object, at: Offset) -> Result<Affine> {
-    let point = |name: &str| -> Result<(f32, f32)> {
-        let p: Object = b.get(name)?;
-        Ok((float(&p, "x")? as f32, float(&p, "y")? as f32))
-    };
-    let (cx, cy) = moved(at, b.get("center")?)?;
-    let (cx, cy) = (cx as f32, cy as f32);
-    Ok(Affine {
-        x_axis: point("x_axis")?,
-        y_axis: point("y_axis")?,
-        origin: (cx, cy),
-    })
-}
-
 /// A `Style` of `sgleam/style`, with a default for each attribute left out.
-struct Style {
+pub struct Style {
     fill: Option<Color>,
     fill_opacity: f32,
     fill_rule: FillRule,
@@ -803,60 +704,6 @@ struct Style {
 }
 
 impl Style {
-    /// Reads `style`, a `Style` of `sgleam/style`.
-    fn read(style: &Object) -> Result<Self> {
-        let bad = |field: &str, other: &str| {
-            type_error(
-                style.ctx(),
-                &format!("the {field} of a style cannot be a {other}"),
-            )
-        };
-        let color_at = |name| -> Result<Option<Color>> {
-            some::<Object>(style, name)?.map(|c| color(&c)).transpose()
-        };
-        let dash = match some::<Object>(style, "stroke_dash_array")? {
-            Some(values) => {
-                let values: Vec<Value> = list(values)?;
-                Some(values.iter().map(|v| number(v) as f32).collect())
-            }
-            None => None,
-        };
-        Ok(Style {
-            fill: color_at("fill")?,
-            fill_opacity: some::<f64>(style, "fill_opacity")?.map_or(1.0, |v| v as f32),
-            fill_rule: match some::<Object>(style, "fill_rule")? {
-                None => FillRule::NonZero,
-                Some(rule) => match class(&rule)?.as_str() {
-                    "NonZero" => FillRule::NonZero,
-                    "EvenOdd" => FillRule::EvenOdd,
-                    other => return Err(bad("fill_rule", other)),
-                },
-            },
-            stroke: color_at("stroke")?,
-            stroke_width: some::<f64>(style, "stroke_width")?.map(|v| v as f32),
-            stroke_opacity: some::<f64>(style, "stroke_opacity")?.map_or(1.0, |v| v as f32),
-            dash,
-            line_cap: match some::<Object>(style, "stroke_linecap")? {
-                None => None,
-                Some(cap) => Some(match class(&cap)?.as_str() {
-                    "CapButt" => LineCap::Butt,
-                    "CapRound" => LineCap::Round,
-                    "CapSquare" => LineCap::Square,
-                    other => return Err(bad("stroke_linecap", other)),
-                }),
-            },
-            line_join: match some::<Object>(style, "stroke_linejoin")? {
-                None => None,
-                Some(join) => Some(match class(&join)?.as_str() {
-                    "JoinBevel" => LineJoin::Bevel,
-                    "JoinMiter" => LineJoin::default(),
-                    "JoinRound" => LineJoin::Round,
-                    other => return Err(bad("stroke_linejoin", other)),
-                }),
-            },
-        })
-    }
-
     /// Returns `true` if the path draws a thin outline on half pixels, `false`
     /// otherwise. A width of 1 is the width an outline has by default, so it
     /// draws the same, and a fill that paints nothing counts as no fill.
@@ -927,69 +774,4 @@ fn paint(c: Color, opacity: f32) -> Option<Paint> {
         b: c.b,
         a: a.round() as u8,
     })
-}
-
-/// A `Color` of `sgleam/color`. `None` has no alpha.
-fn color(c: &Object) -> Result<Color> {
-    if class(c)? == "None" {
-        return Ok(Color::default());
-    }
-    let channel = |name: &str| -> Result<u8> { Ok(number(&c.get(name)?).clamp(0.0, 255.0) as u8) };
-    Ok(Color {
-        r: channel("0")?,
-        g: channel("1")?,
-        b: channel("2")?,
-        a: c.get::<_, f64>("3")? as f32,
-    })
-}
-
-/// The name of the constructor of `value`, which is the name of its variant.
-fn class(value: &Object) -> Result<String> {
-    value
-        .get::<_, Object>(PredefinedAtom::Constructor)?
-        .get(PredefinedAtom::Name)
-}
-
-/// The value in the `Option` of `gleam/option` at `obj.name`.
-fn some<'js, T: FromJs<'js>>(obj: &Object<'js>, name: &str) -> Result<Option<T>> {
-    let option: Object = obj.get(name)?;
-    if class(&option)? == "Some" {
-        Ok(Some(option.get("0")?))
-    } else {
-        Ok(None)
-    }
-}
-
-/// The elements of a Gleam list.
-fn list<'js, T: FromJs<'js>>(mut list: Object<'js>) -> Result<Vec<T>> {
-    let mut items = Vec::new();
-    while class(&list)? == "NonEmpty" {
-        items.push(list.get("head")?);
-        list = list.get("tail")?;
-    }
-    Ok(items)
-}
-
-/// The number at `obj.name`, or 0 when it is within [`FP_EPSILON`] of 0. A
-/// sine or a cosine leaves a residue near 0 that differs from one libm to
-/// another, and the svg would write the residue in full.
-fn float(obj: &Object, name: &str) -> Result<f64> {
-    let v: f64 = obj.get(name)?;
-    Ok(if v.abs() < FP_EPSILON { 0.0 } else { v })
-}
-
-/// A number, which an `Int` is too, as a `BigInt` when the program runs with
-/// big integers. Anything else is 0.
-fn number(v: &Value) -> f64 {
-    if let Some(n) = v.as_number() {
-        n
-    } else if let Some(n) = v.as_big_int() {
-        n.clone().to_i64().map_or(0.0, |n| n as f64)
-    } else {
-        0.0
-    }
-}
-
-fn type_error(ctx: &Ctx, message: &str) -> rquickjs::Error {
-    Exception::throw_type(ctx, message)
 }

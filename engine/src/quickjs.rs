@@ -337,7 +337,7 @@ fn add_sgleam<'js>(ctx: &Ctx<'js>, fs: InMemoryFileSystem, host: &Rc<Host>) -> R
             &sgleam,
             "print_image",
             move |image: Object<'js>, width, height| {
-                crate::scene::print_image(&h, image, width, height)
+                crate::scene::javascript::print_image(&h, image, width, height)
             },
         )?;
         let h = host.clone();
@@ -347,23 +347,33 @@ fn add_sgleam<'js>(ctx: &Ctx<'js>, fs: InMemoryFileSystem, host: &Rc<Host>) -> R
     set_fn(
         &sgleam,
         "show_image",
-        move |image: Object<'js>, width, height| crate::scene::show_image(&h, image, width, height),
+        move |image: Object<'js>, width, height| {
+            crate::scene::javascript::show_image(&h, image, width, height)
+        },
     )?;
     let h = host.clone();
     set_fn(
         &sgleam,
         "show_player_image",
         move |player, image: Object<'js>, width, height| {
-            crate::scene::show_player_image(&h, player, image, width, height)
+            crate::scene::javascript::show_player_image(&h, player, image, width, height)
         },
     )?;
     let h = host.clone();
     set_fn(&sgleam, "close_display", move || h.close_frames())?;
-    set_fn(&sgleam, "text_metrics", crate::scene::text_metrics)?;
-    set_fn(&sgleam, "load_image", crate::scene::load_image)?;
-    set_fn(&sgleam, "image_to_svg", crate::scene::to_svg)?;
-    set_fn(&sgleam, "path_box", crate::scene::path_box)?;
-    set_fn(&sgleam, "same_pixels", crate::scene::same_pixels)?;
+    set_fn(
+        &sgleam,
+        "text_metrics",
+        crate::scene::javascript::text_metrics,
+    )?;
+    set_fn(&sgleam, "load_image", crate::scene::javascript::load_image)?;
+    set_fn(&sgleam, "image_to_svg", crate::scene::javascript::to_svg)?;
+    set_fn(&sgleam, "path_box", crate::scene::javascript::path_box)?;
+    set_fn(
+        &sgleam,
+        "same_pixels",
+        crate::scene::javascript::same_pixels,
+    )?;
     set_fn(&sgleam, "source_location", move |path, line, column| {
         source_location(&fs, path, line, column).map(List)
     })?;
