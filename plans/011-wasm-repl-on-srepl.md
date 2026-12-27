@@ -816,6 +816,13 @@ Each step ends with its tests and the checks of the project it changes.
    overflow through two programs, two closures that tail call each other, a
    constant with a deep value, a Ctrl-C in a loop, in a `sleep` and between two
    items, and an input after each failure.
+   Done in `0c309f68a` to `146162841`. The programs of the tests are written in
+   wasm, as the source of the REPL for WebAssembly comes in step 7, and only the
+   ones of Ctrl-C are in `engine/tests/`, since the interrupt is of the whole
+   process. The engine is `webassembly::Session`, which runs one program at a
+   time. The constant is of 10,000 objects, in wasm, on WAMR alone: wasmtime
+   takes more than a minute to compile it. One of 20,000 numbers in Gleam ran by
+   hand on both. The times of a program are in the message of the first commit.
 6. **sgleam:** `sgleam/internal/repl`, with the printer and the places. The
    tests of `engine/tests/` run its functions.
 7. **sgleam:** the public constructor of the project, the changes in the trait
