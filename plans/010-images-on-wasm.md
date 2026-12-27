@@ -53,8 +53,9 @@ reescrever a biblioteca no prelude"). The choice here should serve both.
   for the native side.
 - `~/projetos/sinteract/IMAGE.md` decided that the model of spython and of
   sgleam moves to `sinteract::image`, in Rust. spython has moved (`67d0c72`,
-  `75a3e1a`). For sgleam it is step 5 of that file, and `plans/001-image.md`,
-  a draft written for QuickJS, makes the tree an opaque class of rquickjs.
+  `75a3e1a`). For sgleam it was step 5 of that file, and `plans/done/001-image.md`,
+  a draft written for QuickJS that made the tree an opaque class of
+  rquickjs, was dropped (see "Decisions").
 - `sinteract::image` is about 3,500 lines of code, plus 3,200 of tests.
   `Image(Arc<Node>)`, and a `Node` keeps the drawn bounds of a `Path` and of a
   `Combination`, and the offset of each part. `Style(Arc<[Attribute]>)`,
@@ -198,14 +199,14 @@ project of years, recorded as a direction, not a step of this plan.
   when sgleam had only the JavaScript backend, and sgleam will have only the
   WebAssembly one. Two models are the best for now. This rules out B2 and C,
   which move sgleam to `sinteract::image`, and leaves A, A′ and B1.
+  `plans/done/001-image.md`, the move, is dropped (decided by the user on
+  2026-12-27).
 
 ## Open questions
 
-1. Does `plans/001-image.md` stay, rewritten for the option chosen, or go?
-   On wasm the REPL knows an image by its static type, as
-   `webassembly_program.rs` does for `smain`, so `variants()` and `is_image`
-   can go.
-2. A, A′ or B1?
+1. A, A′ or B1? On wasm the REPL knows an image by its static type, as
+   `webassembly_program.rs` does for `smain`, so `variants()` and
+   `is_image` can go in any of them.
 
 ## Steps
 

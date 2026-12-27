@@ -147,9 +147,10 @@ without `std::time`.
 
 The ABI of the glue only passes numbers, `String`, `List`, tuples and `Result`.
 An `Image` stays a Gleam tree, and `==` stays structural (`check_image_trees`).
-Gleam writes the tree in a flat format before it calls Rust. Commit 2 of
-`plans/001-image.md`, which changes the tree to an opaque class of rquickjs, has
-to be rewritten for wasm.
+Gleam writes the tree in a flat format before it calls Rust.
+`plans/010-images-on-wasm.md` weighs this against the other options, and
+`plans/done/001-image.md`, which changed the tree to an opaque class of
+rquickjs, was dropped.
 
 `random.coerce` is the identity on JavaScript. With monomorphization it has no
 equivalent, and the mock of `random.gleam` needs another design.
@@ -281,9 +282,9 @@ that the entries were lost.
    `*_examples`, the `panic` that can be caught and the option of the overflow
    checks of `Int`.
 5. `sgleam-builtins`, with the allocator of the state and sinteract without
-   `std::time`, and the externals of `lib/sgleam/`, together with
-   `plans/001-image.md` rewritten. This step decides whether `image_to_svg` is
-   in Gleam or in the host.
+   `std::time`, and the externals of `lib/sgleam/`, as
+   `plans/010-images-on-wasm.md` chooses. This step decides whether
+   `image_to_svg` is in Gleam or in the host.
 6. In the fork, the import `repl:N`, the order of the recursive groups and the
    option of Stop. Before the REPL, measure in the browser the time to compile
    an entry, as the compiler runs inside `sgleam.wasm`, and the memory of a long

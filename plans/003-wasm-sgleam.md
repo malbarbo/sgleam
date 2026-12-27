@@ -457,7 +457,7 @@ decides the text. The runtime's `inspect`, without a printer, shows
 becomes `externref`. There is no new attribute on the type.
 
 **Use in sgleam [package].** Only if images are host values (Q2 with
-`plans/001-image.md`), and then for `Image` and `Loaded`: `equal` and
+`plans/done/001-image.md`), and then for `Image` and `Loaded`: `equal` and
 `hash` are package functions that call the host.
 
 ### C4. Each `assert` in a function
@@ -806,9 +806,9 @@ no effect on wasm.
   package reserves a buffer with `memory.alloc`, and the second fills it.
 - **A host failure** comes as a status, and the package does `panic` (R16).
 - **Images** are left for Q2:
-  - **(a)** with `plans/001-image.md`, the image belongs to the host
+  - **(a)** with `plans/done/001-image.md`, the image belongs to the host
     (`externref`) and uses the C3 hooks;
-  - **(b)** without `plans/001-image.md`, the package encodes the Gleam tree
+  - **(b)** without `plans/done/001-image.md`, the package encodes the Gleam tree
     in bytes, and the host decodes it into a `Scene`. For `Loaded`, an `Int`
     that the host interns by content is enough, and then `==` works.
 
@@ -851,8 +851,9 @@ no effect on wasm.
 1. Embed wasmtime in native sgleam, or keep the `wasmtime` executable and
    reject images and worlds in `sgleam wasm`? **Embed (2026-11-14). The
    plan is in `plans/done/004-wasmtime.md`.**
-2. Do images on wasm wait for `plans/001-image.md` (host values), or become
-   bytes encoded by the package? **Decide in the host step.**
+2. Do images on wasm wait for `plans/done/001-image.md` (host values), or become
+   bytes encoded by the package? **Not host values: plan 001 was dropped on
+   2026-12-27, and `plans/010-images-on-wasm.md` chooses how images cross.**
 3. Does the JS host path (`.mjs`, `gleam:js`) stay in the compiler, or go?
    **It stays. sgleam does not use it, and C3 separates the type without
    constructors from the JS value.**

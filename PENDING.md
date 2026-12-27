@@ -6,10 +6,9 @@ What is open, one line each, with where its detail lives.
 
 - **Step-by-step evaluation**: show, one reduction at a time, how an
   expression reaches its value. No plan yet.
-- **wasm, step 5**: `sgleam-builtins`, the externals of `lib/sgleam/`, and
-  `plans/001-image.md` rewritten, with the decision to write `image_to_svg`
-  in Gleam or in the host (`plans/009-wasm-browser-repl.md`,
-  `plans/003-wasm-sgleam.md`).
+- **wasm, step 5**: `sgleam-builtins` and the externals of `lib/sgleam/`,
+  for images and worlds (`plans/010-images-on-wasm.md`,
+  `plans/009-wasm-browser-repl.md`).
 - **wasm, steps 2 and 6 to 9**: a program that imports the runtime, the REPL
   with one instance per entry, `wasm/` on top of `env`, and `rquickjs` out of
   the browser ("Steps" of `plans/009-wasm-browser-repl.md`).
@@ -48,8 +47,6 @@ What is open, one line each, with where its detail lives.
 ## Waiting for a decision
 
 - **Live programming**, as in <https://nullprogram.com/blog/2014/12/23/>.
-- **Migration to `sinteract::image`**: only the plan exists, and it depends
-  on its own open questions (`plans/001-image.md`).
 - **Coverage, what was left out**: a `:coverage` command in the terminal REPL,
   the export to LCOV, and the marks in the replay of a simplecode recording
   ("What landed" of `plans/done/007-coverage.md`).
