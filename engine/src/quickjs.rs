@@ -114,6 +114,7 @@ fn create_context(fs: InMemoryFileSystem, host: &Rc<Host>) -> Result<Context> {
     context
         .with(|ctx| {
             seed_bigint_flag(&ctx)?;
+            turn_off_charlist(&ctx)?;
             raise_stack_trace_limit(&ctx)?;
             add_console(&ctx, host)?;
             add_sgleam(&ctx, fs, host)
@@ -124,6 +125,12 @@ fn create_context(fs: InMemoryFileSystem, host: &Rc<Host>) -> Result<Context> {
 fn seed_bigint_flag(ctx: &Ctx) -> Result<()> {
     let flag = gleam_core::javascript::is_bigint_enabled();
     ctx.globals().set("__sgleam_bigint", flag)
+}
+
+/// Students never write a charlist, so inspect and echo print a list of
+/// printable codes as the list, as the WebAssembly target does.
+fn turn_off_charlist(ctx: &Ctx) -> Result<()> {
+    ctx.globals().set("gleam_inspect_charlist", false)
 }
 
 /// A stack overflow shows the cycle of the recursion, and the 10 frames of

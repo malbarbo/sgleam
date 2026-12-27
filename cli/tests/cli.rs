@@ -3138,6 +3138,45 @@ fn smain_prints_a_dynamic_by_its_type() {
     }
 }
 
+// A list of printable codes prints as the list, as the WebAssembly target
+// prints it, and not as the charlist that gleam writes on JavaScript.
+#[test]
+fn a_list_of_printable_codes_is_not_a_charlist() {
+    let source = indoc! {r#"
+        import gleam/string
+
+        pub type Box {
+          Box(codes: List(Int))
+        }
+
+        pub fn smain() {
+          let codes = [70, 85, 90]
+          echo [codes]
+          #(Box(codes), string.inspect(codes))
+        }
+    "#};
+    let expected = indoc! {r#"
+        d.gleam:9
+        [[70, 85, 90]]
+        #(Box(codes: [70, 85, 90]), "[70, 85, 90]")
+    "#};
+    for args in [
+        &["run", "d.gleam"][..],
+        &["run", "-n", "d.gleam"],
+        &["wasm", "d.gleam"],
+    ] {
+        assert_eq!(
+            out_in_dir(&[("d.gleam", source)], args, None),
+            expected,
+            "{args:?}"
+        );
+    }
+    for args in [&["repl"][..], &["repl", "-n"]] {
+        let out = out_in_dir(&[], args, Some("[70, 85, 90]\n"));
+        assert!(out.ends_with("[70, 85, 90]\n"), "{args:?}: {out}");
+    }
+}
+
 #[test]
 fn smain_string() {
     let input = concat!(

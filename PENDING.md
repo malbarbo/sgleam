@@ -22,9 +22,6 @@ What is open, one line each, with where its detail lives.
 
 ## Bugs
 
-- **A list of numbers shows as a charlist on JavaScript**: `[70, 85, 90]`
-  prints `charlist.from_string("FUZ")` in the REPL, `smain` and
-  `string.inspect`. `sgleam wasm` prints the list.
 - **Labels with a `$` on JavaScript**: the labels `constructor`, `then` and
   `prototype` print as `constructor$`, `then$` and `prototype$`. `sgleam wasm`
   prints them right.
