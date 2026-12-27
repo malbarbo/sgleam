@@ -487,6 +487,10 @@ its `_start`:
   `mmap` can come first. srepl gives it as `Broken`, and has to give `Full`. The
   REPL shows the limit and asks the student to start another session.
 
+The user accepted this memory on 2026-12-27, while the command is hidden. Step 2
+of 009, where the programs import one runtime, comes before this REPL becomes
+the default. If step 1 stops at the 200 ms, the question comes then.
+
 ### The printer
 
 `repl_print` and `repl_print_binding` of `sgleam_ffi.mjs` get a version in
@@ -628,12 +632,6 @@ on QuickJS, with the reason:
 
 ## Open decisions
 
-- **The memory of a long session.** At 1.3 MiB for each program, 1,000 inputs
-  take 1.4 GiB, and a collection takes about 0.1 s. Options: accept it in this
-  plan, or bring here step 2 of 009, where the programs import one runtime,
-  which also makes an entry faster to compile. Recommended: accept, since the
-  command is hidden, and do step 2 of 009 before the REPL becomes the default.
-  If step 1 stops at the 200 ms, the question comes then.
 - **`wasmtime-wasi` in srepl.** The feature `native` brings it, with 18 crates
   that sgleam does not have, `tokio` among them. Options: put it and
   `Wasmtime::new` behind a feature `wasi` of srepl, on by default, or let
