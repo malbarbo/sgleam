@@ -3121,6 +3121,23 @@ fn smain_prints_its_string_as_it_is() {
     assert_eq!((out.as_str(), err.as_str()), ("a\nb\n", ""));
 }
 
+// The type smain declares, not the value it gives back, decides how the run
+// prints it. On JavaScript a `Dynamic` string is a string and a `Dynamic` nil
+// is `undefined`, but both print as `string.inspect` writes them.
+#[test]
+fn smain_prints_a_dynamic_by_its_type() {
+    for (value, expected) in [
+        ("dynamic.string(\"a\")", "\"a\"\n"),
+        ("dynamic.nil()", "Nil\n"),
+    ] {
+        let source = format!("import gleam/dynamic\n\npub fn smain() {{\n  {value}\n}}\n");
+        for command in ["run", "wasm"] {
+            let out = out_in_dir(&[("d.gleam", &source)], &[command, "d.gleam"], None);
+            assert_eq!(out, expected, "{command} {value}");
+        }
+    }
+}
+
 #[test]
 fn smain_string() {
     let input = concat!(

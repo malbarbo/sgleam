@@ -142,7 +142,7 @@ fn run_main(
 ) -> std::result::Result<(), SgleamError> {
     let name = main.name();
     let kind = main.kind();
-    let show_output = main.show_output();
+    let output = main.output();
     // The runtime turns a place in a generated module back into a place in
     // the input, and the lines of each file tell it how. Every file goes in on
     // every run, and not one file as the compiler makes it, so an input that
@@ -166,7 +166,7 @@ fn run_main(
     let code = formatdoc! {r#"
         import {{ try_main }} from "{SGLEAM_FFI}";
         import {{ {name} }} from "./{module}.mjs";
-        try_main({name}, "{kind}", {show_output}, [{repl_files}]);
+        try_main({name}, "{kind}", "{output}", [{repl_files}]);
         "#
     };
     run_script(context, host, code)

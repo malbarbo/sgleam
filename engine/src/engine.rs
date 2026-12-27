@@ -1,5 +1,5 @@
 use crate::error::SgleamError;
-use crate::program::{EntryPoint, SmainKind};
+use crate::program::{EntryPoint, SmainKind, SmainResult};
 
 /// A module written by the repl.
 #[derive(Debug, Clone, PartialEq)]
@@ -54,7 +54,7 @@ impl MainFunction {
     pub fn kind(&self) -> &'static str {
         match self {
             MainFunction::Program(EntryPoint::Main) => "Main",
-            MainFunction::Program(EntryPoint::Smain(kind)) => match kind {
+            MainFunction::Program(EntryPoint::Smain(kind, _)) => match kind {
                 SmainKind::NoArgument => "Smain",
                 SmainKind::Stdin => "SmainStdin",
                 SmainKind::StdinLines => "SmainStdinLines",
@@ -64,10 +64,15 @@ impl MainFunction {
         }
     }
 
-    /// Returns `true` if the run prints what the entry point gives back. Only
-    /// an `smain` is written to be read that way; the repl prints its own.
-    pub fn show_output(&self) -> bool {
-        matches!(self, MainFunction::Program(EntryPoint::Smain(_)))
+    /// How `try_main` prints what the entry point gives back. Only an
+    /// `smain` is written to be read that way; the repl prints its own.
+    pub fn output(&self) -> &'static str {
+        match self {
+            MainFunction::Program(EntryPoint::Smain(_, SmainResult::String)) => "AsIs",
+            MainFunction::Program(EntryPoint::Smain(_, SmainResult::Other)) => "Value",
+            MainFunction::Program(EntryPoint::Main | EntryPoint::Smain(_, SmainResult::Nil))
+            | MainFunction::Repl { .. } => "Nothing",
+        }
     }
 }
 

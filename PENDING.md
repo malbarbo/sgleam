@@ -32,8 +32,6 @@ What is open, one line each, with where its detail lives.
   export 'isEqual'". `sgleam wasm` runs it.
 - **A constant named as an example**: `pub const c_examples = 1` makes
   `sgleam test` report "TypeError: not a function".
-- **A `Dynamic` string has no quotes in `sgleam run`**: an `smain` that returns
-  `dynamic.string("a")` prints `a`. The REPL and `sgleam wasm` print `"a"`.
 - **Stack overflow in the browser**: a recursion that is not a tail call and
   goes past about 1,500 to 2,000 levels exhausts the V8 stack, which throws
   `RangeError` from inside the wasm. QuickJS compiled for WASI does not check

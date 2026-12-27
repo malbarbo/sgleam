@@ -58,18 +58,31 @@ pub enum SmainKind {
     Env,
 }
 
+/// What an `smain` gives back, by the type it declares. On JavaScript a
+/// `Dynamic` string is a string and a `Dynamic` nil is `undefined`, so the
+/// value alone cannot say how to print it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SmainResult {
+    /// Printed as it is.
+    String,
+    /// Printed as nothing.
+    Nil,
+    /// Printed as `string.inspect` writes it, or shown, as an image is.
+    Other,
+}
+
 /// The function that a run of a file calls.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EntryPoint {
     Main,
-    Smain(SmainKind),
+    Smain(SmainKind, SmainResult),
 }
 
 impl EntryPoint {
     pub fn name(self) -> &'static str {
         match self {
             EntryPoint::Main => "main",
-            EntryPoint::Smain(_) => SMAIN,
+            EntryPoint::Smain(..) => SMAIN,
         }
     }
 }
@@ -122,7 +135,7 @@ pub(crate) fn entry_point(
         // `smain`, when there is one.
         smain => get_main(program, target, smain.and_then(Result::err)),
     }?;
-    if !args.is_empty() && main != EntryPoint::Smain(SmainKind::Env) {
+    if !args.is_empty() && !matches!(main, EntryPoint::Smain(SmainKind::Env, _)) {
         return Err(SgleamError::ArgsWithoutEnv {
             path: program.path.into(),
             has_smain: main != EntryPoint::Main,
@@ -185,7 +198,16 @@ fn get_smain(program: Program, target: Target) -> Option<Result<EntryPoint, Sgle
         .iter()
         .find(|signature| (signature.accepts)(&types));
     Some(match signature {
-        Some(signature) => Ok(EntryPoint::Smain(signature.kind)),
+        Some(signature) => Ok(EntryPoint::Smain(
+            signature.kind,
+            if smain.return_type.is_string() {
+                SmainResult::String
+            } else if smain.return_type.is_nil() {
+                SmainResult::Nil
+            } else {
+                SmainResult::Other
+            },
+        )),
         None => Err(SgleamError::InvalidSMain {
             module: module.name.clone(),
             signature: fn_type_to_string(module, &types[..], smain.return_type.clone()).into(),

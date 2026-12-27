@@ -22,7 +22,7 @@ pub fn main_program(paths: &[Utf8PathBuf], args: &[String]) -> Result<Vec<u8>, S
     let mut build = WebAssemblyBuild::new(paths)?;
     let program = Program::first(build.built())?;
     Ok(match entry_point(program, Target::WebAssembly, args)? {
-        EntryPoint::Smain(kind) => {
+        EntryPoint::Smain(kind, _) => {
             let launcher = smain_launcher(program, smain_argument(kind))?;
             build.launcher_program(&launcher)?
         }
