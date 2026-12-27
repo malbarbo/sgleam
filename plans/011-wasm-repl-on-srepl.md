@@ -115,8 +115,11 @@ since a module of Gleam has no state, and a generic function works at a new
 type. Two things are not the same:
 
 - A function compared with `==`. Each program has its own closure of a function
-  of a module, and `==` of functions is `ref.eq`. This is one of the "Open
-  decisions".
+  of a module, and `==` of functions is `ref.eq`. After `let f = int.add`,
+  `f == int.add` is `True` on QuickJS and `False` in a later input here. The
+  user accepted the difference on 2026-12-27, since the way out, to publish the
+  closure of each function used as a value, adds a kind of name to the session
+  for something rare in the code of a student.
 - `gleam/wasm/global`, whose value is of each program. In `lib/sgleam` only
   `sgleam/internal/tests` uses it, for the test that is running, and no test
   runs in the REPL.
@@ -599,6 +602,7 @@ on QuickJS, with the reason:
   an overflow is a runtime error.
 - `-n` (`world_in_repl_number`).
 - A random number in a `let` whose type is open.
+- `==` of a function of a module with itself, taken in another input.
 - An external of JavaScript (`repl_fn_external`) and `sgleam/check`.
 - What `:debug` shows (`repl_import_shadow_debug`).
 - The text of NaN and Infinity, and the order of the entries that `dict` gives,
@@ -624,13 +628,6 @@ on QuickJS, with the reason:
 
 ## Open decisions
 
-- **A function compared with `==`.** After `let f = int.add`, `f == int.add` is
-  `True` on QuickJS and in one WebAssembly program, and `False` in a later
-  input, since the closure of `int.add` in each program is another. Options:
-  accept the difference and list it with the tests that differ, or publish the
-  closure of each function that a program uses as a value, for the later ones to
-  import, which adds a kind of name to the session and to `Session`.
-  Recommended: accept, as comparing functions is rare in the code of a student.
 - **The memory of a long session.** At 1.3 MiB for each program, 1,000 inputs
   take 1.4 GiB, and a collection takes about 0.1 s. Options: accept it in this
   plan, or bring here step 2 of 009, where the programs import one runtime,
