@@ -9,6 +9,8 @@
 #[cfg(not(target_arch = "wasm32"))]
 use std::cell::OnceCell;
 use std::cell::RefCell;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -65,6 +67,8 @@ mod target;
 pub(crate) struct Host {
     options: HostOptions,
     frames: RefCell<Worlds>,
+    /// True while the frames have a display.
+    displaying: Arc<AtomicBool>,
     start: Instant,
     // Empty until the first print, so the printer asks the terminal nothing
     // until a run prints an image. `None` inside means there is no terminal to
@@ -78,6 +82,7 @@ impl Host {
         Host {
             options,
             frames: RefCell::new(Worlds::new("sgleam", move || target::stage_mode(options))),
+            displaying: Arc::default(),
             start: Instant::now(),
             #[cfg(not(target_arch = "wasm32"))]
             printer: OnceCell::new(),
@@ -88,7 +93,19 @@ impl Host {
     /// times its ticks by it, so a change of the system clock does not move
     /// them.
     pub fn elapsed_ms(&self) -> u64 {
-        self.start.elapsed().as_millis() as u64
+        self.elapsed().as_millis() as u64
+    }
+
+    /// The time since the host started.
+    pub fn elapsed(&self) -> Duration {
+        self.start.elapsed()
+    }
+
+    /// True while the frames have a display, for a thread that would end the
+    /// process, as only the close of the display gives the terminal back.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn displaying(&self) -> Arc<AtomicBool> {
+        self.displaying.clone()
     }
 
     /// Shows a frame of a world, in a window or the terminal, or in a session
@@ -103,7 +120,7 @@ impl Host {
                 "an animation takes no players, and --players asks for {players}"
             ));
         }
-        self.shown(self.frames.borrow_mut().show(scene))
+        self.show(&mut self.frames.borrow_mut(), |frames| frames.show(scene))
     }
 
     /// Chooses the players of a multiplayer world and returns alternating
@@ -134,12 +151,21 @@ impl Host {
         let Some(&player) = frames.players().iter().find(|p| p.number().get() == player) else {
             return Ok(false);
         };
-        self.shown(frames.show_to(player, scene))
+        self.show(&mut frames, |frames| frames.show_to(player, scene))
     }
 
-    /// Returns `true` if the frame reaches a display, `false` if there is
-    /// none, and the error of a display that failed to open.
-    fn shown(&self, result: Result<(), ShowError>) -> Result<bool, String> {
+    /// Shows a frame with `show`, which may open the display. Returns `true` if
+    /// the frame reaches a display, `false` if there is none, and the error of a
+    /// display that failed to open.
+    fn show(
+        &self,
+        frames: &mut Worlds,
+        show: impl FnOnce(&mut Worlds) -> Result<(), ShowError>,
+    ) -> Result<bool, String> {
+        self.displaying.store(true, Ordering::Release);
+        let result = show(frames);
+        self.displaying
+            .store(frames.is_open() && self.shows_frames(), Ordering::Release);
         match result {
             Ok(()) => Ok(self.shows_frames()),
             Err(ShowError::Unavailable | ShowError::NoPlayer(_)) => Ok(false),
@@ -164,7 +190,15 @@ impl Host {
     /// them, as they go under it after the close.
     #[must_use]
     pub fn close_frames(&self) -> Vec<String> {
-        self.frames.borrow_mut().close()
+        let lines = self.frames.borrow_mut().close();
+        self.displaying.store(false, Ordering::Release);
+        lines
+    }
+
+    /// Returns `true` if a world or an animation is running, `false` otherwise.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn frames_open(&self) -> bool {
+        self.frames.borrow().is_open()
     }
 
     /// Returns `true` if the terminal shows `line` under the frame of a world,

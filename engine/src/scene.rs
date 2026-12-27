@@ -167,14 +167,9 @@ pub fn to_scene<R: ImageReader>(
 }
 
 /// Images too large for a pixmap, which `same_pixels` can not compare.
-#[derive(Debug)]
+#[derive(Debug, thiserror::Error)]
+#[error("the images are too large to compare by their pixels")]
 pub struct TooLarge;
-
-impl std::fmt::Display for TooLarge {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("the images are too large to compare by their pixels")
-    }
-}
 
 /// `same_pixels` of `sgleam/image` returns `true` if the elements `a` and `b`,
 /// which `leaves` gives, draw the same pixels on a canvas of `width` by

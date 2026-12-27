@@ -5,9 +5,7 @@
 
 use std::hash::{BuildHasher, Hasher, RandomState};
 use std::io::{ErrorKind, Write};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Instant, SystemTime};
+use std::time::SystemTime;
 
 use super::Io;
 pub(super) use super::images::{
@@ -42,7 +40,7 @@ macro_rules! memory_functions {
             WASI fd_write(fd: i32, iovecs: i32, count: i32, size: i32);
             SGLEAM stack_overflow(buffer: i32, capacity: i32, size: i32);
             SGLEAM answer_size();
-            SGLEAM answer(buffer: i32, capacity: i32);
+            SGLEAM answer(buffer: i32);
             SGLEAM path_box(commands: i32, size: i32, result: i32);
             SGLEAM text_metrics(text: i32, size: i32, result: i32);
             SGLEAM load_image(data_uri: i32, size: i32, result: i32);
@@ -106,12 +104,8 @@ const PROGRAM: &str = "program.wasm";
 pub(super) struct ProgramState {
     args: Vec<String>,
     io: Io,
-    start: Instant,
     /// The displays of the program.
     pub(super) host: Host,
-    /// True while the frames of a world or of an animation have a display, for
-    /// the ticker.
-    displaying: Arc<AtomicBool>,
     /// What the last stack overflow that `wasm_try` caught shows.
     stack_overflow: String,
     /// The answer of the last function of `images.rs` that has one.
@@ -125,9 +119,7 @@ impl ProgramState {
         ProgramState {
             args: args.to_vec(),
             io,
-            start: Instant::now(),
             host: Host::new(options),
-            displaying: Arc::default(),
             stack_overflow: String::new(),
             answer: Vec::new(),
             images: Vec::new(),
@@ -139,29 +131,10 @@ impl ProgramState {
         self.stack_overflow = overflow.to_string();
     }
 
-    pub(super) fn displaying(&self) -> Arc<AtomicBool> {
-        self.displaying.clone()
-    }
-
-    /// Shows a frame with `show`, which may open the display, and returns what
-    /// it returns: `true` if there is a display, `false` otherwise.
-    pub(super) fn show_frame(
-        &self,
-        show: impl FnOnce(&Host) -> Result<bool, String>,
-    ) -> Result<bool, String> {
-        self.displaying.store(true, Ordering::Release);
-        let shown = show(&self.host);
-        self.displaying
-            .store(matches!(shown, Ok(true)), Ordering::Release);
-        shown
-    }
-
     /// Closes the display that a program left open, or that it asks to close,
     /// and prints the lines that were under the frame.
     pub(super) fn close_display(&mut self) {
-        let lines = self.host.close_frames();
-        self.displaying.store(false, Ordering::Release);
-        for line in lines {
+        for line in self.host.close_frames() {
             self.print(&line);
         }
     }
@@ -189,7 +162,7 @@ pub(super) fn bytes(memory: &[u8], address: i32, size: usize) -> Result<&[u8], E
         .ok_or(Errno::Fault)
 }
 
-pub(super) fn bytes_mut(memory: &mut [u8], address: i32, size: usize) -> Result<&mut [u8], Errno> {
+fn bytes_mut(memory: &mut [u8], address: i32, size: usize) -> Result<&mut [u8], Errno> {
     let start = address as u32 as usize;
     memory
         .get_mut(start..start.saturating_add(size))
@@ -277,7 +250,7 @@ pub(super) fn clock_time_get(
         REALTIME => SystemTime::now()
             .duration_since(SystemTime::UNIX_EPOCH)
             .map_err(|_| Errno::Io)?,
-        MONOTONIC => state.start.elapsed(),
+        MONOTONIC => state.host.elapsed(),
         _ => return Err(Errno::Inval),
     };
     let nanoseconds = u64::try_from(elapsed.as_nanos()).map_err(|_| Errno::Io)?;
@@ -332,43 +305,31 @@ pub(super) fn fd_write(
     count: i32,
     size: i32,
 ) -> Result<(), Errno> {
-    if fd == 1 && shown_under_frame(memory, state, iovecs, count)? {
-        let written = (0..count).try_fold(0, |sum, i| Ok(sum + iovec(memory, iovecs, i)?.1))?;
-        return store_u32(memory, size, written);
-    }
     let out = match fd {
         1 => &mut state.io.stdout,
         2 => &mut state.io.stderr,
         _ => return Err(Errno::Badf),
     };
-    let mut written = 0;
-    for i in 0..count {
-        let (buffer, length) = iovec(memory, iovecs, i)?;
-        out.write_all(bytes(memory, buffer, length)?)
-            .map_err(|_| Errno::Io)?;
-        written += length;
-    }
-    out.flush().map_err(|_| Errno::Io)?;
-    store_u32(memory, size, written)
-}
-
-/// Returns `true` if the buffers are whole lines that the terminal shows under
-/// the frame of a world, `false` otherwise.
-fn shown_under_frame(
-    memory: &[u8],
-    state: &ProgramState,
-    iovecs: i32,
-    count: i32,
-) -> Result<bool, Errno> {
     let mut text = Vec::new();
     for i in 0..count {
         let (buffer, length) = iovec(memory, iovecs, i)?;
         text.extend_from_slice(bytes(memory, buffer, length)?);
     }
-    let line = str::from_utf8(&text)
-        .ok()
-        .and_then(|text| text.strip_suffix('\n'));
-    Ok(line.is_some_and(|line| state.host.show_under_frame(line)))
+    if fd != 1 || !shown_under_frame(&state.host, &text) {
+        out.write_all(&text).map_err(|_| Errno::Io)?;
+        out.flush().map_err(|_| Errno::Io)?;
+    }
+    store_u32(memory, size, text.len())
+}
+
+/// Returns `true` if `text` is whole lines that the terminal shows under the
+/// frame of a world, `false` otherwise.
+fn shown_under_frame(host: &Host, text: &[u8]) -> bool {
+    host.frames_open()
+        && str::from_utf8(text)
+            .ok()
+            .and_then(|text| text.strip_suffix('\n'))
+            .is_some_and(|line| host.show_under_frame(line))
 }
 
 /// Writes the text of the last stack overflow that `wasm_try` caught at

@@ -51,7 +51,7 @@ pub(super) fn run(
 
 fn run_here(program: &[u8], state: ProgramState) -> Result<(Ending, ProgramState), SgleamError> {
     let engine = Engine::new(&config()).map_err(cannot_run)?;
-    let _ticker = Ticker::start(state.displaying(), {
+    let _ticker = Ticker::start(state.host.displaying(), {
         let engine = engine.clone();
         move || engine.increment_epoch()
     });

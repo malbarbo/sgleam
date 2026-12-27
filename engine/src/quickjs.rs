@@ -28,6 +28,7 @@ use crate::{
     gleam::Project,
     host::{self, Host, HostOptions, check_interrupt, init, unix_time_ms},
     program::examples,
+    scene::javascript,
     swriteln,
 };
 
@@ -337,7 +338,7 @@ fn add_sgleam<'js>(ctx: &Ctx<'js>, fs: InMemoryFileSystem, host: &Rc<Host>) -> R
             &sgleam,
             "print_image",
             move |image: Object<'js>, width, height| {
-                crate::scene::javascript::print_image(&h, image, width, height)
+                javascript::print_image(&h, image, width, height)
             },
         )?;
         let h = host.clone();
@@ -347,33 +348,23 @@ fn add_sgleam<'js>(ctx: &Ctx<'js>, fs: InMemoryFileSystem, host: &Rc<Host>) -> R
     set_fn(
         &sgleam,
         "show_image",
-        move |image: Object<'js>, width, height| {
-            crate::scene::javascript::show_image(&h, image, width, height)
-        },
+        move |image: Object<'js>, width, height| javascript::show_image(&h, image, width, height),
     )?;
     let h = host.clone();
     set_fn(
         &sgleam,
         "show_player_image",
         move |player, image: Object<'js>, width, height| {
-            crate::scene::javascript::show_player_image(&h, player, image, width, height)
+            javascript::show_player_image(&h, player, image, width, height)
         },
     )?;
     let h = host.clone();
     set_fn(&sgleam, "close_display", move || close_frames(&h))?;
-    set_fn(
-        &sgleam,
-        "text_metrics",
-        crate::scene::javascript::text_metrics,
-    )?;
-    set_fn(&sgleam, "load_image", crate::scene::javascript::load_image)?;
-    set_fn(&sgleam, "image_to_svg", crate::scene::javascript::to_svg)?;
-    set_fn(&sgleam, "path_box", crate::scene::javascript::path_box)?;
-    set_fn(
-        &sgleam,
-        "same_pixels",
-        crate::scene::javascript::same_pixels,
-    )?;
+    set_fn(&sgleam, "text_metrics", javascript::text_metrics)?;
+    set_fn(&sgleam, "load_image", javascript::load_image)?;
+    set_fn(&sgleam, "image_to_svg", javascript::to_svg)?;
+    set_fn(&sgleam, "path_box", javascript::path_box)?;
+    set_fn(&sgleam, "same_pixels", javascript::same_pixels)?;
     set_fn(&sgleam, "source_location", move |path, line, column| {
         source_location(&fs, path, line, column).map(List)
     })?;

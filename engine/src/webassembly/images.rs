@@ -4,7 +4,7 @@
 
 use sinteract::scene::Scene;
 
-use super::imports::{Errno, ProgramState, Status, bytes, bytes_mut, store};
+use super::imports::{Errno, ProgramState, Status, bytes, store};
 use crate::host;
 use crate::scene::encoded::{Encoded, Malformed};
 use crate::scene::{self, Loaded, Run};
@@ -43,32 +43,27 @@ pub(super) fn answer_size(_memory: &mut [u8], state: &mut ProgramState) -> i32 {
     state.answer.len() as i32
 }
 
-/// Writes the answer at `buffer`, which has `capacity` bytes. The host keeps
-/// it no more.
+/// Writes the answer at `buffer`, which has the size that `answer_size` gave.
+/// The host keeps it no more.
 pub(super) fn answer(
     memory: &mut [u8],
     state: &mut ProgramState,
     buffer: i32,
-    capacity: i32,
 ) -> Result<(), Errno> {
-    let answer = std::mem::take(&mut state.answer);
-    bytes_mut(memory, buffer, capacity as u32 as usize)?
-        .get_mut(..answer.len())
-        .ok_or(Errno::Inval)?
-        .copy_from_slice(&answer);
-    Ok(())
+    store(memory, buffer, &std::mem::take(&mut state.answer))
 }
 
-/// Reads the `size` bytes at `address`, with `images` as the ones that a bitmap
-/// can name.
-fn encoded<'a>(
+/// What `read` reads from the `size` bytes at `address`, with `images` as the
+/// ones that a bitmap can name.
+fn decode<'a, T>(
     memory: &'a [u8],
     images: &'a [Loaded],
     address: i32,
     size: i32,
-) -> Result<Encoded<'a>, Errno> {
+    read: impl FnOnce(&mut Encoded<'a>) -> Result<T, Malformed>,
+) -> Result<T, HostError> {
     let bytes = bytes(memory, address, size as u32 as usize)?;
-    Ok(Encoded::new(bytes, images))
+    Ok(Encoded::read_all(bytes, images, read)?)
 }
 
 fn store_floats(memory: &mut [u8], address: i32, floats: &[f64]) -> Result<(), Errno> {
@@ -84,9 +79,8 @@ pub(super) fn path_box(
     size: i32,
     result: i32,
 ) -> Result<(), HostError> {
-    let mut encoded = encoded(memory, &[], address, size)?;
-    let commands = encoded.commands()?;
-    let (x0, y0, x1, y1) = scene::path_box(&encoded.end(commands)?);
+    let commands = decode(memory, &[], address, size, |encoded| encoded.commands())?;
+    let (x0, y0, x1, y1) = scene::path_box(&commands);
     Ok(store_floats(memory, result, &[x0, y0, x1, y1])?)
 }
 
@@ -98,9 +92,8 @@ pub(super) fn text_metrics(
     size: i32,
     result: i32,
 ) -> Result<(), HostError> {
-    let mut encoded = encoded(memory, &[], address, size)?;
-    let text = encoded.text()?;
-    let (width, height) = encoded.end(text)?.metrics();
+    let text = decode(memory, &[], address, size, |encoded| encoded.text())?;
+    let (width, height) = text.metrics();
     Ok(store_floats(memory, result, &[width, height])?)
 }
 
@@ -113,9 +106,9 @@ fn scene_at(
     width: f64,
     height: f64,
 ) -> Result<Scene, HostError> {
-    let mut encoded = encoded(memory, &state.images, address, size)?;
-    let scene = scene::to_scene(&mut encoded, (), width, height)?;
-    Ok(encoded.end(scene)?)
+    decode(memory, &state.images, address, size, |encoded| {
+        scene::to_scene(encoded, (), width, height)
+    })
 }
 
 /// Answers the svg of the image at `address`.
@@ -177,9 +170,9 @@ pub(super) fn same_pixels(
     result: i32,
 ) -> Result<(), HostError> {
     let leaves_at = |address, size| -> Result<Vec<Run>, HostError> {
-        let mut encoded = encoded(memory, &state.images, address, size)?;
-        let leaves = scene::leaves(&mut encoded, ())?;
-        Ok(encoded.end(leaves)?)
+        decode(memory, &state.images, address, size, |encoded| {
+            scene::leaves(encoded, ())
+        })
     };
     let same = scene::same_pixels(leaves_at(a, a_size)?, leaves_at(b, b_size)?, width, height)
         .map_err(|error| HostError(error.to_string()))?;
@@ -214,9 +207,7 @@ pub(super) fn show_image(
     result: i32,
 ) -> Result<(), HostError> {
     let scene = scene_at(memory, state, address, size, width, height)?;
-    let shown = state
-        .show_frame(|host| host.show_scene(scene))
-        .map_err(HostError)?;
+    let shown = state.host.show_scene(scene).map_err(HostError)?;
     Ok(store(memory, result, &[shown.into()])?)
 }
 
@@ -234,7 +225,8 @@ pub(super) fn show_player_image(
 ) -> Result<(), HostError> {
     let scene = scene_at(memory, state, address, size, width, height)?;
     let shown = state
-        .show_frame(|host| host.show_player_scene(player as u32, scene))
+        .host
+        .show_player_scene(player as u32, scene)
         .map_err(HostError)?;
     Ok(store(memory, result, &[shown.into()])?)
 }

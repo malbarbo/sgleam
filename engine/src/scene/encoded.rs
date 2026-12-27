@@ -104,8 +104,19 @@ impl ImageReader for Encoded<'_> {
 }
 
 impl<'a> Encoded<'a> {
-    pub fn new(bytes: &'a [u8], images: &'a [Loaded]) -> Encoded<'a> {
-        Encoded { bytes, images }
+    /// What `read` reads from `bytes`, which have nothing after it.
+    pub fn read_all<T>(
+        bytes: &'a [u8],
+        images: &'a [Loaded],
+        read: impl FnOnce(&mut Encoded<'a>) -> Result<T>,
+    ) -> Result<T> {
+        let mut encoded = Encoded { bytes, images };
+        let value = read(&mut encoded)?;
+        if encoded.bytes.is_empty() {
+            Ok(value)
+        } else {
+            Err(Malformed)
+        }
     }
 
     fn take(&mut self, size: usize) -> Result<&'a [u8]> {
@@ -239,15 +250,6 @@ impl<'a> Encoded<'a> {
             underline: self.bool()?,
         })
     }
-
-    /// `value`, when there are no more bytes.
-    pub fn end<T>(self, value: T) -> Result<T> {
-        if self.bytes.is_empty() {
-            Ok(value)
-        } else {
-            Err(Malformed)
-        }
-    }
 }
 
 #[cfg(test)]
@@ -282,9 +284,8 @@ mod tests {
     fn count_leaves(bytes: &[u8]) -> Result<usize, Malformed> {
         let (_, _, dot) = load_image(DOT).expect("an image");
         let images = [dot];
-        let mut encoded = Encoded::new(bytes, &images);
-        let runs = leaves(&mut encoded, ())?;
-        encoded.end(runs.iter().map(|(_, leaves)| leaves.len()).sum())
+        let runs = Encoded::read_all(bytes, &images, |encoded| leaves(encoded, ()))?;
+        Ok(runs.iter().map(|(_, leaves)| leaves.len()).sum())
     }
 
     #[test]

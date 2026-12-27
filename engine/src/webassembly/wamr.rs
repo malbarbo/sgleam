@@ -193,7 +193,7 @@ pub(super) fn run(
     init()?;
     check_program(program)?;
     let bytes = program.to_vec();
-    let displaying = state.displaying();
+    let displaying = state.host.displaying();
     STATE.set(Some(State {
         program: state,
         exit: None,

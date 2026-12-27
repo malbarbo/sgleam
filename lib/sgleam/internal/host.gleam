@@ -12,6 +12,7 @@ import gleam/bit_array
 import gleam/list
 import gleam/result
 import gleam/wasm.{type I32}
+import gleam/wasm/failure.{type Failure}
 import gleam/wasm/memory
 
 /// The least x, the least y, the greatest x and the greatest y of the path of
@@ -183,13 +184,19 @@ fn check(status: I32) -> Nil {
   }
 }
 
+/// Returns `True` if `failure` is one of the host, which has no place that the
+/// user knows, `False` otherwise.
+pub fn is_failure(failure: Failure) -> Bool {
+  failure.module == "sgleam/internal/host"
+}
+
 /// The answer of the last function of the host that has one.
 fn answer() -> BitArray {
   let bytes = {
     use <- memory.scope
     let size = wasm.i32_to_int(host_answer_size())
     use address <- result.try(memory.alloc(size))
-    let _ = host_answer(i32(address), i32(size))
+    let _ = host_answer(i32(address))
     memory.read(address, size)
   }
   case bytes {
@@ -208,7 +215,7 @@ fn host_answer_size() -> I32 {
 }
 
 @external(webassembly, "sgleam", "answer")
-fn host_answer(_buffer: I32, _capacity: I32) -> I32 {
+fn host_answer(_buffer: I32) -> I32 {
   panic as "only on the WebAssembly target"
 }
 
