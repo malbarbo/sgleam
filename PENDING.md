@@ -32,7 +32,11 @@ What is open, one line each, with where its detail lives.
   write waits for a reader, and the handler only raises a flag. A `smain`
   that returns a string of 200,000 characters, with nobody reading stdout,
   shows it. `sgleam wasm` ends the process 200 ms after the Ctrl-C
-  (`engine/src/webassembly/ticker.rs`).
+  (`engine/src/webassembly/ticker.rs`). One fix moves that thread out of
+  `webassembly/` for `sgleam run` too, but the exit skips `close_frames`,
+  which gives the terminal back after a world. Another writes stdout from a
+  thread, and the program waits in slices, as `read_lines` in
+  `engine/src/quickjs.rs` does for stdin.
 - **`sgleam server` on Windows** fails with `StageError::NoSession`:
   sinteract opens the session only on fd 3 and fd 4, which exist on Unix and
   WASI but not on Windows.
