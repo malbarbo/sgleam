@@ -1,108 +1,166 @@
 # Images and worlds on the WebAssembly backend
 
-Status: draft
+Status: reviewed. Three subagents checked the draft on 2026-12-27, against
+the code: one from the side of the compiler of the fork, one from sinteract
+and spython, and one from the needs of sgleam. They corrected what crosses
+to Rust today, the list of the externals, the size of `sinteract::image`, the
+spython commits and its `==`, and the cost of option A. They added options
+B1 and A′, the prerequisite of the runtime bytes, the cheaper accesses of C,
+the native displays, which take a `Scene`, and new measurements.
 
 Step 5 of `plans/009-wasm-browser-repl.md` is the largest wall between the
 WebAssembly backend and the page: the functions of `lib/sgleam/` that call the
 host, for images and worlds. This plan weighs where the image model lives and
 how a value crosses between Gleam and Rust. spython has the same open
-question in step 10 of its `plans/003-wasmgc-backend.md`: "call the Rust Image
-of sinteract across the boundary, or rewrite the library in the prelude". The
-choice here should serve both.
+question in step 10 of its `plans/003-wasmgc-backend.md` (in Portuguese:
+"falta decidir entre chamar o Image em Rust do sinteract pela fronteira e
+reescrever a biblioteca no prelude"). The choice here should serve both.
 
 ## Where it stands
 
 - In sgleam, the model of an image is Gleam: `lib/sgleam/image.gleam` (about
   2,200 lines) has the tree, the transforms and the box of each image, kept in
-  the `drawn` field of `Path` and `Combination`. Rust does only what Gleam does
-  not: `path_box` (the box of a path with curves, which sinteract computes with
-  `kurbo`), `text_metrics` (fonts), `load_image` (decoding a bitmap),
-  `same_pixels` (rendering), `image_to_svg`, and showing a world
-  (`show_image`, `wait_event`, `open_mworld`). `engine/src/scene.rs` walks the
-  JavaScript tree by the names of its classes to build the `Scene`.
+  the `drawn` field of `Path` and `Combination`. `check.same` is Gleam too: a
+  test of the sizes, then `==`, then `same_pixels`.
+- Rust does the rest: `path_box` (the box of a path, where an arc counts as
+  the cubics that sinteract draws for it, computed with `kurbo`),
+  `text_metrics`, `load_image` and `no_image` (a bitmap, and the `Loaded` that
+  `variants()` uses), `same_pixels`, `image_to_svg`, and the display:
+  `print_image` for the REPL and the checks in the terminal, `show_image` and
+  `show_player_image` for the frames, `open_mworld`, `close_display`,
+  `wait_event`, and the clock (`sleep`, `elapsed_ms`, `unix_time_ms`).
+  `engine/src/scene.rs` walks the JavaScript tree by the names of its classes
+  to build the `Scene`. `==` of two `Loaded` is the `equals` of the class of
+  rquickjs, which compares the `sinteract::asset::Image`, and
+  `check_image_trees` depends on it.
+- `random` and `math` call JavaScript, not Rust. They need a home on wasm too,
+  but are outside this plan (plan 009 already notes `random.coerce`).
+- `image_to_svg` is `to_scene` in `scene.rs` (crops, pixel snapping, affine
+  maps, styles, dashes, text) plus the SVG renderer of sinteract
+  (`src/renderer/svg.rs`, about 1,150 lines), which draws text as the outlines
+  of the glyphs of the embedded fonts and writes bitmaps as data URLs.
+- The page shows an SVG (`env.draw_svg` in simplecode, step 1 of plan 009).
+  The terminal, the worlds, `mworld` and `sgleam server` take a sinteract
+  `Scene` (`Host::show_scene`, `show_player_scene`, `print_scene`), which
+  Rust builds from the tree. So every option keeps a Rust reader of the tree
+  for the native side.
 - `~/projetos/sinteract/IMAGE.md` decided that the model of spython and of
-  sgleam moves to `sinteract::image`, in Rust. spython has moved (spython
-  `7dcdb8b`, `67d0c72` and `75a3e1a`). For sgleam it is step 5 of that file,
-  and `plans/001-image.md`, a draft written for QuickJS, makes the tree an
-  opaque class of rquickjs.
-- `sinteract::image` is about 6,700 lines. `Image(Arc<Node>)`, and a `Node`
-  keeps what it measured: the drawn bounds of a `Path` and a `Combination`,
-  and the offset of each part. It uses `kurbo`, `ttf-parser` and, for
-  `same`, `tiny-skia`.
-- The backend of the fork passes to Rust only numbers, `String`, `List`,
-  tuples and `Result`, copied into linear memory by glue that the compiler
-  generates (`builtins-wasm/ABI.md`). Rust can call back into Gleam. Only the
-  standard library and the runtime may declare an external type or use
-  `AnyRef`.
+  sgleam moves to `sinteract::image`, in Rust. spython has moved (`67d0c72`,
+  `75a3e1a`). For sgleam it is step 5 of that file, and `plans/001-image.md`,
+  a draft written for QuickJS, makes the tree an opaque class of rquickjs.
+- `sinteract::image` is about 3,500 lines of code, plus 3,200 of tests.
+  `Image(Arc<Node>)`, and a `Node` keeps the drawn bounds of a `Path` and of a
+  `Combination`, and the offset of each part. `Style(Arc<[Attribute]>)`,
+  `Font` and `Color` are Rust objects too. Its `==` flattens nested
+  combinations, so the grouping does not count, and spython's `==` compares
+  pixels. `kurbo` and `ttf-parser` are always on, and `tiny-skia`, which
+  `same` needs, is behind the feature `pixmap`.
+- The two models are close in shape: sinteract took sgleam's tree of offsets,
+  and its `ImageBox` is sgleam's `Box`. They differ in the n-ary
+  `Combination` (binary in Gleam), the `start` of a `Path`, the rules of the
+  box of a path, the validation (Gleam corrects the input or gives `empty`,
+  sinteract gives typed errors), the rounding of the canvas, the math of the
+  angles, and `text("")`.
+- The backend of the fork passes to Rust only `Int`, `Float`, `String` and
+  the external types of numbers as parameters, and a result may also be a
+  `String`, a `Result` or `Nil` (`builtins-wasm/ABI.md`). Every import of the
+  Rust becomes an import of the host: no path sends one to a generated
+  function. Only the standard library may put `@external(webassembly, ...)`
+  on a type, and only the runtime may use `AnyRef`. Any package may call the
+  functions of an environment module, such as `env`, with wasm values.
+- The Rust of the runtime is a constant of the compiler (`BUILTINS_WASM`,
+  built by `compiler-core/build.rs`), and no package can add Rust. Options
+  B1, B2 and C need the runtime bytes of `WebAssemblyConfig`, step 2 of
+  plan 009.
 - WebAssembly has no finalizers. A value that Rust owns and that a Gleam value
-  points to is never freed when the program drops it.
-
-## What any option needs from the host
-
-The page and the native binary give, whatever the option: the display of a
-frame (`env.draw_svg` exists in simplecode, step 1 of plan 009), the events of
-a world, the fonts, and the clock. These cross as numbers and bytes.
+  points to is never freed when the program drops it. An `Int` id of a bitmap
+  has the same problem in every option, so it does not separate them.
 
 ## Options
 
-### A. The model stays in Gleam
+### A. The model stays in Gleam, and Gleam writes the SVG
 
-`image.gleam` keeps the model, as today. `path_box` is ported to Gleam (the
-extrema of the quadratic and cubic curves and of the arcs), and
-`image_to_svg` is written in Gleam. The host keeps `text_metrics`,
-`load_image` (which gives an `Int` that the host interns by content, so `==`
-holds) and the pixels of `same`.
+`image.gleam` keeps the model. `path_box` is ported to Gleam: the arc
+converted from its end points to its centre and split into cubics with the
+tolerance of `kurbo`, and the roots of the quadratic and cubic curves, about
+200 to 300 lines that must match `kurbo` to the bit, as the rounding of the
+width sets the canvas. `image_to_svg` is written in Gleam: `to_scene` and the
+SVG renderer, about 1,000 to 1,500 lines, with a host call for the outlines
+of the glyphs, checked byte by byte against the 154 snapshots of images.
 
-- No boundary for the model, `==` stays structural, nothing to free.
-- Goes against the decision of `IMAGE.md`: sgleam and spython keep two
-  models, which already differ today, and spython still has to choose for its
-  backend. Needs the user.
-- The SVG of the page and of the terminal must agree with sinteract, which
-  draws the frames, so the SVG writer in Gleam duplicates a part of
-  sinteract.
+- No boundary for the model on the page, `==` stays structural.
+- The native side still needs the Rust reader of the tree, so A does not
+  remove the serialization: it duplicates `scene.rs` in Gleam for the page.
+- Goes against the decision of `IMAGE.md`. Needs the user.
 
-### B. `sinteract::image` across the boundary, by serialization
+### A′. The model stays in Gleam, and Rust draws it through a trait
 
-The tree stays a Gleam value. Each call that needs Rust writes the tree in a
-flat format into linear memory, and Rust builds an `Image` from it, uses it,
-and drops it at the end of the call, with the arena.
+The Gleam model builds the tree, and only `draw` and `to_scene` of sinteract
+(and with them the SVG and `same`) become generic over a trait that reads a
+node. No serialization and no port of the SVG. But the bounds that Gleam
+computed follow other rules than sinteract's, and the trait needs the
+accessors of C.
 
-- One model for both languages, nothing to free.
-- Each call walks the whole tree. If the measures are computed in Rust, a
-  `beside` in a loop over a growing image is quadratic, unless the Gleam tree
-  keeps the measures that Rust gave, as `drawn` does today.
+### B1. Today's model, encoded in a flat format
+
+What plan 009 chose ("An `Image` stays a Gleam tree... Gleam writes the tree
+in a flat format before it calls Rust"). The model and its `drawn` stay in
+Gleam. Gleam writes the tree into linear memory through `gleam/wasm/memory`
+(`write(BitArray)`, `store_u32`), `scene.rs` reads that buffer in place of
+the JavaScript objects, `path_box` takes the commands in the same format,
+and a `Loaded` becomes an `Int` that the host interns by content, so `==`
+holds. The Rust stays in `sgleam-builtins`.
+
+- Nothing new in the compiler besides step 2, and no port to Gleam.
+- Rust sees the tree only to draw it, which is linear in the tree anyway, so
+  there is nothing quadratic.
+- Defers the decision of `IMAGE.md` without reversing it.
+
+### B2. `sinteract::image`, encoded in a flat format
+
+As B1, but Rust builds a `sinteract::image::Image` from the buffer, and the
+Gleam tree keeps the measures that Rust gave, as `drawn` does today, so a
+`beside` sends only the boxes of its parts, as numbers. The model of
+sinteract, with its rules, serves both languages. The order of the cost is
+the one of B1.
 
 ### C. `sinteract::image` over handles, without serialization
 
-Rust never holds a GC reference: `rustc` can keep an `externref` only in a
-local or a table, never in linear memory. Rust holds a `u32`, an index into a
-table of `anyref` of the module, which lives for one call, with a mark and a
-release like the arena. Rust keeps no handle after the call, so the GC keeps
-every image alive and nothing needs a finalizer.
+Rust has no type for a GC reference (wasm-bindgen gets an `externref` by
+rewriting the output after the build), so Rust holds a `u32`, an index into a
+table of references of the module, which lives for one call, with a mark and
+a release like the arena. Rust keeps no handle after the call, so the GC
+keeps every image alive.
 
-- **Accessors and constructors made by the compiler.** For a type that a
-  package names, the compiler generates functions of numbers and handles,
-  such as `image_tag(h) -> i32`, `image_f64(h, field) -> f64`,
-  `image_child(h, i) -> h` and `image_beside(parts, ...) -> h`, as the
-  compiler builtins of `ABI.md` already work on GC values. Rust imports them,
-  and they are direct calls inside the module.
-- **A trait in `sinteract::image`.** The algorithms (measure, draw, SVG,
-  `same`) become generic over a trait that reads and builds a node. Natively
-  the trait is the `Arc<Node>` of today, and monomorphization keeps its cost
-  at zero; on wasm it is the handles.
-- **The GC object keeps what a `Node` keeps.** Rust builds it, through the
-  imported constructor, with the bounds and the offsets, so a measure reads a
-  field and never walks the tree. `==` stays structural.
-- Only the text of a `text` and the bytes of a bitmap are copied, and a
-  bitmap can be an interned id.
-- spython's backend generates the same accessors for its `Image` class, and
-  the same Rust serves both.
-- The cost: a new mechanism in the fork, for a package outside the standard
-  library, and the change of 6,700 lines of `sinteract::image` to a trait.
-  Each access is a `table.get` and a `ref.cast`, whose price in V8 and in
-  wasmtime is not measured.
-- The Rust is linked into the program, so step 2 of plan 009 goes to the
-  runtime side for images, and the display and the events stay in `env`.
+- **In the compiler.** `declare_functions` in `link.rs` maps the imports of a
+  reserved module to the `FunctionId`s of generated functions, which the
+  linking by remapping of indexes makes small. The linker gains a table of
+  references besides the one of `funcref` (`val_type` refuses reference
+  types today). The accessors reuse the layout: the tag of a union
+  (`UnionTag::Tagged`) and the index of each field (`UnionFieldLayout`). The
+  nearest annotation is `@external` on a function with a reserved module. A
+  generic type has one struct per instantiation, so the mechanism refuses
+  one or names the instantiation.
+- **Cheaper accesses.** A typed table, `(ref null $Image)`, needs no
+  `ref.cast`. One call per node that writes all its numbers into the arena
+  crosses once per node and not once per field.
+- **In sinteract.** `Node` is matched only in `tree.rs` (about 730 lines of
+  code) and in `draw`, so the seam of reading and building is narrow, but
+  every public constructor returns an `Image`, so all 3,500 lines gain a type
+  parameter. `EMPTY`, a static compared by pointer, needs one per backend. The
+  accessors cover `Style`, `Attribute`, `Font` and `Color` too, not only the
+  nodes.
+- **`==`.** The derived `==` of a GC object counts the grouping, and
+  sinteract's does not, and spython's compares pixels. The languages agree
+  on `==` before the same Rust can serve both.
+- **The runtime.** Step 2 of plan 009 makes each program import one shared
+  instance of the runtime. In that mode the accessors, generated for each
+  program, reach the runtime at run time, as funcrefs or a table each program
+  fills, and the GC types must match across the modules, which the
+  canonicalization of the recursion groups gives when they are the same. In
+  the mode that copies the runtime into each program, they are direct calls.
+- spython's wasmgc runtime emits its types from Rust and links a `wasm32`
+  crate (its plan 003), so it can generate the same accessors.
 
 ### D. A WebAssembly GC backend for Rust
 
@@ -114,18 +172,26 @@ project of years, recorded as a direction, not a step of this plan.
 
 ## Measurements before the choice
 
-1. The cost of an access in C: a loop of `table.get`, `ref.cast` and
-   `struct.get` against `struct.get` alone, in V8 and in wasmtime.
-2. The cost of B: the bytes and the time to write the tree of a `beside` of
-   1,000 images, in a loop that measures after each `beside`.
-3. For A: the lines of `path_box` and of `image_to_svg` in Gleam, from the
-   Rust that does it now.
+1. B1: the time to encode the largest image of the snapshots against the
+   time to render it, and the time of one frame of a world (encode, decode,
+   render), on V8, wasmtime and WAMR. If the encoding is small next to the
+   rendering, B1 is enough.
+2. C: a loop of accesses through a table with `ref.cast`, through a typed
+   table, and with one call per node, against `struct.get` alone, on V8,
+   wasmtime and WAMR.
+3. A: port `path_box` and compare it with sinteract over the snapshots, and
+   count the host calls that the SVG writer still needs (glyphs, bitmaps).
 
 ## Open questions
 
 1. A keeps two models. Does the decision of `IMAGE.md` stand for the
    WebAssembly backend?
 2. Does `plans/001-image.md` stay, rewritten for the option chosen, or go?
+   On wasm the REPL knows an image by its static type, as
+   `webassembly_program.rs` does for `smain`, so `variants()` and `is_image`
+   can go.
+3. B1 now and C later, or straight to C? C needs the languages to agree on
+   `==`.
 
 ## Steps
 
