@@ -5,6 +5,7 @@ import gleam/int
 import gleam/list
 import gleam/option
 import gleam/wasm/failure.{type Asserted, type Failure}
+import sgleam/internal/host
 import sgleam/internal/inspect
 import sgleam/internal/path
 import sgleam/internal/wasi
@@ -16,11 +17,9 @@ pub fn print(failure: Failure, title: String, indent indent: String) -> Nil {
     option.lazy_unwrap(failure.message, fn() {
       failure.default_message(failure.kind)
     })
-  case failure.file {
-    // The host failed, and the user never opened this file.
-    "src/sgleam/internal/host.gleam" ->
-      wasi.println(indent <> "Error: " <> message)
-    _ -> {
+  case host.is_failure(failure) {
+    True -> wasi.println(indent <> "Error: " <> message)
+    False -> {
       wasi.println(indent <> title)
       wasi.println(indent <> "  " <> message)
     }

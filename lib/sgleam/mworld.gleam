@@ -5,7 +5,6 @@ import gleam/result
 import sgleam/env.{type Env}
 import sgleam/image.{type Image}
 import sgleam/internal/display
-import sgleam/internal/host
 import sgleam/internal/system
 import sgleam/key
 import sgleam/pad
@@ -195,14 +194,14 @@ pub fn variant() -> MultiWorld(Nil) {
 @internal
 pub fn run(world: MultiWorld(a)) {
   let players =
-    open_mworld(world.min_players, world.max_players)
+    system.open_mworld(world.min_players, world.max_players)
     |> players_from_start
   let state = world.init(env.from_host(), players)
   let start = system.elapsed_ms()
   let running = Running(world:, players:, state:, start:, last_frame: start)
   show_players(running)
   run_loop(running, start_tick_clock(start, world.rate), False)
-  close_display()
+  system.close_display()
 }
 
 /// A world that runs, with the players of the match and the current state.
@@ -381,7 +380,7 @@ fn apply_player_handler(
 fn show_players(running: Running(a)) {
   list.each(running.players, fn(player) {
     running.world.to_image(running.state, player)
-    |> show_player_image(player.index, _)
+    |> display.show_player_image(player.index, _)
   })
 }
 
@@ -440,19 +439,4 @@ fn pad_event(
     Some(input) -> player_input(players, player, input, event)
     None -> NoEvent
   }
-}
-
-@external(javascript, "../sgleam/sgleam_ffi.mjs", "open_mworld")
-fn open_mworld(min_players: Int, max_players: Int) -> List(String) {
-  host.open_mworld(min_players, max_players)
-}
-
-@external(javascript, "../sgleam/sgleam_ffi.mjs", "show_player_image")
-fn show_player_image(player: Int, image: Image) -> Nil {
-  display.show_player_image(player, image)
-}
-
-@external(javascript, "../sgleam/sgleam_ffi.mjs", "close_display")
-fn close_display() -> Nil {
-  host.close_display()
 }

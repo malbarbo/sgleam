@@ -2,7 +2,6 @@ import gleam/int
 import sgleam/env.{type Env}
 import sgleam/image.{type Image}
 import sgleam/internal/display
-import sgleam/internal/host
 import sgleam/internal/system
 import sgleam/key
 import sgleam/mworld
@@ -27,11 +26,11 @@ pub fn animation_variant() -> Animation {
 @internal
 pub fn run_animation(animation: Animation) -> Nil {
   animate_loop(animation.create_image, 1000 / 28, 0)
-  close_display()
+  system.close_display()
 }
 
 fn animate_loop(create_image: fn(Int) -> Image, delay: Int, frame: Int) -> Nil {
-  frame |> create_image |> show_image
+  frame |> create_image |> display.show_image
   case closed_before(system.elapsed_ms() + delay) {
     True -> Nil
     False -> animate_loop(create_image, delay, frame + 1)
@@ -169,14 +168,4 @@ pub fn variant() -> World(Nil) {
 pub fn run(world: World(a)) {
   let World(inner) = world
   mworld.run(inner)
-}
-
-@external(javascript, "../sgleam/sgleam_ffi.mjs", "show_image")
-fn show_image(image: Image) -> Nil {
-  display.show_image(image)
-}
-
-@external(javascript, "../sgleam/sgleam_ffi.mjs", "close_display")
-fn close_display() -> Nil {
-  host.close_display()
 }

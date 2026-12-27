@@ -23,6 +23,19 @@ pub fn wait_event(ms: Int) -> List(String) {
   host.wait_event(ms)
 }
 
+/// Starts a world, and returns the number and the nickname of each player, one
+/// after the other.
+@external(javascript, "../../sgleam/sgleam_ffi.mjs", "open_mworld")
+pub fn open_mworld(min_players: Int, max_players: Int) -> List(String) {
+  host.open_mworld(min_players, max_players)
+}
+
+/// Ends the display of a world or of an animation.
+@external(javascript, "../../sgleam/sgleam_ffi.mjs", "close_display")
+pub fn close_display() -> Nil {
+  host.close_display()
+}
+
 /// Returns #(width, height) for a piece of text in `font`.
 @external(javascript, "../../sgleam/sgleam_ffi.mjs", "text_metrics")
 pub fn text_metrics(text: String, font: Font) -> #(Float, Float) {
