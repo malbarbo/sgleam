@@ -33,6 +33,13 @@ reescrever a biblioteca no prelude"). The choice here should serve both.
   to build the `Scene`. `==` of two `Loaded` is the `equals` of the class of
   rquickjs, which compares the `sinteract::asset::Image`, and
   `check_image_trees` depends on it.
+- A text measures the same on every target in the families that sinteract
+  embeds (Sinteract Sans, Serif and Mono, with the metrics of Liberation),
+  and the SVG draws it as the outlines of those glyphs, never as `<text>`.
+  Any other family goes to `fontdb` natively and falls back to Sinteract Sans
+  on `wasm32`, which has no `native-fonts`, so its width differs between the
+  terminal and the page. The browser of today is `wasm32` already, and the
+  difference is the same in every option.
 - `random` and `math` call JavaScript, not Rust. They need a home on wasm too,
   but are outside this plan (plan 009 already notes `random.coerce`).
 - `image_to_svg` is `to_scene` in `scene.rs` (crops, pixel snapping, affine
@@ -109,7 +116,9 @@ Gleam. Gleam writes the tree into linear memory through `gleam/wasm/memory`
 (`write(BitArray)`, `store_u32`), `scene.rs` reads that buffer in place of
 the JavaScript objects, `path_box` takes the commands in the same format,
 and a `Loaded` becomes an `Int` that the host interns by content, so `==`
-holds. The Rust stays in `sgleam-builtins`.
+holds. The Rust stays in `sgleam-builtins`. `text_metrics` gives a tuple
+today, which the glue does not take as a result, so it becomes two calls or
+an encoded result.
 
 - Nothing new in the compiler besides step 2, and no port to Gleam.
 - Rust sees the tree only to draw it, which is linear in the tree anyway, so
