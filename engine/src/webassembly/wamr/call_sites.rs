@@ -39,8 +39,6 @@ struct Body {
 /// The calls in the code of a program, with their lines.
 pub(super) struct CallSites {
     bodies: HashMap<u32, Body>,
-    /// How many functions the program imports, which are the first ones.
-    imports: u32,
     lines: Lines,
 }
 
@@ -50,11 +48,9 @@ impl CallSites {
         let Some(lines) = Lines::of(program)? else {
             return Ok(None);
         };
-        let (imports, bodies) = bodies(program)?;
         Ok(Some(CallSites {
-            bodies,
-            imports,
             lines,
+            bodies: bodies(program)?,
         }))
     }
 
@@ -100,7 +96,8 @@ impl CallSites {
             };
             let reached = match callee {
                 Callee::Function(callee) => callee == function,
-                Callee::Foreign => function < self.imports,
+                // Only a function that the program imports has no body.
+                Callee::Foreign => !self.bodies.contains_key(&function),
             };
             if reached {
                 return true;
@@ -115,21 +112,18 @@ impl CallSites {
     }
 }
 
-/// How many functions `program` imports, and the calls of each one that it has,
-/// by the index of the function.
-fn bodies(program: &[u8]) -> wasmparser::Result<(u32, HashMap<u32, Body>)> {
+/// The calls of each function of `program`, by the index of the function.
+fn bodies(program: &[u8]) -> wasmparser::Result<HashMap<u32, Body>> {
     let mut bodies = HashMap::new();
-    let mut imported = 0;
     let mut index = 0;
     for payload in Parser::new(0).parse_all(program) {
         match payload? {
             Payload::ImportSection(imports) => {
                 for import in imports.into_imports() {
                     if let TypeRef::Func(_) | TypeRef::FuncExact(_) = import?.ty {
-                        imported += 1;
+                        index += 1;
                     }
                 }
-                index = imported;
             }
             Payload::CodeSectionEntry(code) => {
                 let start = code.range().start;
@@ -160,7 +154,7 @@ fn bodies(program: &[u8]) -> wasmparser::Result<(u32, HashMap<u32, Body>)> {
             _ => {}
         }
     }
-    Ok((imported, bodies))
+    Ok(bodies)
 }
 
 #[cfg(test)]
