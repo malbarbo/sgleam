@@ -283,7 +283,8 @@ srepl gets a short plan of its own for these, as its rules ask.
    exports, and the guard. In sgleam, the exports of the functions, in `engine`.
    `wasm/src/lib.rs` has it already. Accepted by the user on 2026-12-28.
 2. srepl as a dependency of every build of sgleam, without default features. Today
-   only the feature `wamr` brings it. The shell and the page need it.
+   only the feature `wamr` brings it. The shell and the page need it. Accepted by
+   the user on 2026-12-28.
 3. The tests of step 8 need the host of simplecode, whose repository is private,
    and the CI of sgleam runs `make test-wasm`. The options are to keep the tests
    on JavaScript in the CI, on the host of `wasm/tests/`, and to run the ones on
