@@ -223,7 +223,7 @@ numbers of JavaScript, and the page has no `:debug`.
 ## Steps
 
 Three waves, each with its review at the end. Each step ends with its checks
-passing. Step 7 needs step 2, and steps 3 to 6 need no other wave.
+passing. Step 7 needs steps 1 and 2, and steps 3 to 6 need no other wave.
 
 ### Wave 1, the compiler
 
@@ -281,7 +281,7 @@ srepl gets a short plan of its own for these, as its rules ask.
 1. New places for `unsafe`, in the "Exceptions" of the two `AGENTS.md`. In srepl,
    `src/page.rs` and the toy, for the pointers of the page and the names of the
    exports, and the guard. In sgleam, the exports of the functions, in `engine`.
-   `wasm/src/lib.rs` has it already.
+   `wasm/src/lib.rs` has it already. Accepted by the user on 2026-12-28.
 2. srepl as a dependency of every build of sgleam, without default features. Today
    only the feature `wamr` brings it. The shell and the page need it.
 3. The tests of step 8 need the host of simplecode, whose repository is private,
