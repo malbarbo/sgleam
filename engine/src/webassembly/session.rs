@@ -3,8 +3,9 @@
 
 use std::time::Duration;
 
-use srepl::runtime::{Trap, TrapKind, Why};
+use srepl::runtime::{Frame, Import, Runtime as _, TrapKind, Why};
 use srepl::session::{Cell, Ended, Published, Session as Cells};
+use wasmparser::{BinaryReaderError, Parser, Payload};
 
 use super::engine::{Runtime, runtime, watch};
 use super::imports::{ProgramState, unknown_import};
@@ -30,7 +31,7 @@ pub(super) struct State {
     pub(super) programs: Programs,
     /// Why a function of ours ended the program, when the fault was not the
     /// program's, such as a `gleam.lines` that the compiler wrote wrong.
-    pub(super) failure: Option<String>,
+    failure: Option<String>,
 }
 
 impl State {
@@ -42,10 +43,25 @@ impl State {
         }
     }
 
-    /// The stack overflow of `trap`, or why its lines can not be read.
-    pub(super) fn overflow(&self, trap: &Trap) -> Result<StackOverflow, String> {
+    /// Keeps the stack overflow with `frames`, which `env.wasm_try` caught. If
+    /// its lines can not be read, `ending` says so.
+    pub(super) fn caught(&mut self, frames: &[Frame]) -> Result<(), InvalidLines> {
+        match self.overflow(frames) {
+            Ok(overflow) => {
+                self.program.caught(&overflow);
+                Ok(())
+            }
+            Err(failure) => {
+                self.failure = Some(failure);
+                Err(InvalidLines)
+            }
+        }
+    }
+
+    /// The stack overflow with `frames`, or why its lines can not be read.
+    fn overflow(&self, frames: &[Frame]) -> Result<StackOverflow, String> {
         self.programs
-            .overflow(trap, &self.program.repl_files)
+            .overflow(frames, &self.program.repl_files)
             .map_err(invalid_lines)
     }
 
@@ -65,7 +81,9 @@ impl State {
             Err(Why::Trap(trap)) => match trap.kind {
                 TrapKind::Interrupt => Ending::Interrupted,
                 TrapKind::StackOverflow => {
-                    let overflow = self.overflow(&trap).map_err(|err| cannot_run(&err))?;
+                    let overflow = self
+                        .overflow(&trap.frames)
+                        .map_err(|err| cannot_run(&err))?;
                     Ending::Failed(Failure::StackOverflow(overflow))
                 }
                 TrapKind::FullHeap => Ending::Failed(Failure::OutOfMemory),
@@ -74,6 +92,40 @@ impl State {
             },
         })
     }
+}
+
+/// The lines of a program can not be read, which is a bug of the compiler.
+pub(super) struct InvalidLines;
+
+/// Calls `_start` of `program`. A program can import a name twice, so it does
+/// not run as a cell of a `Session`, which refuses it.
+pub(super) fn call_start(runtime: &mut Runtime, program: &[u8]) -> Result<(), Why> {
+    let count = import_count(program).map_err(|err| Why::Broken(err.to_string()))?;
+    let imports: Vec<_> = (0..count).map(|_| Import::Host).collect();
+    runtime.start();
+    let instance = runtime.instantiate(program, &imports)?;
+    let start = runtime
+        .export(&instance, "_start")
+        .ok_or_else(|| Why::Broken("the program has no _start".into()))?;
+    runtime.call(&start)
+}
+
+fn import_count(program: &[u8]) -> Result<usize, BinaryReaderError> {
+    let mut count = 0;
+    for payload in Parser::new(0).parse_all(program) {
+        match payload? {
+            Payload::ImportSection(imports) => {
+                for import in imports.into_imports() {
+                    import?;
+                    count += 1;
+                }
+            }
+            // The imports come before the code, which is long.
+            Payload::CodeSectionStart { .. } => break,
+            _ => {}
+        }
+    }
+    Ok(count)
 }
 
 /// The programs that ran, with the values that they computed.
@@ -113,16 +165,17 @@ impl Session {
                 export: name,
             })
             .collect();
-        let watch = watch(self.0.runtime_mut());
         let mut elapsed = Duration::ZERO;
-        let result: Result<(), Why> = match self.0.run(&[Cell { wasm, publishes }]) {
+        let watch = watch(self.0.runtime_mut());
+        let ended = self.0.run(&[Cell { wasm, publishes }]);
+        watch.stop();
+        let result: Result<(), Why> = match ended {
             Ended::Returned(time) => {
                 elapsed = time;
                 Ok(())
             }
             Ended::Stopped { why, .. } => Err(why),
         };
-        drop(watch);
         let mut state = self.0.runtime_mut().state_mut();
         // The footer of a display in the terminal has no room for a failure.
         state.program.close_display();

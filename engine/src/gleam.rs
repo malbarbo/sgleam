@@ -380,6 +380,8 @@ pub(crate) fn webassembly_config() -> WebAssemblyConfig {
         echo: function("sgleam/internal/inspect", "print"),
         inspect: function("sgleam/internal/inspect", "show"),
         start: function("sgleam/internal/start", "start"),
+        // A browser stops no code by itself.
+        check_interrupt: cfg!(target_arch = "wasm32"),
         ..Default::default()
     }
 }
@@ -637,11 +639,37 @@ pub(crate) struct WebAssemblyBuild {
 
 impl WebAssemblyBuild {
     pub fn new(paths: &[Utf8PathBuf]) -> Result<WebAssemblyBuild, Error> {
-        let (mut project, mut modules) = Project::new(Backend::WebAssembly);
+        let (mut project, modules) = Project::new(Backend::WebAssembly);
         let files = copy_files(&mut project, paths)?;
+        WebAssemblyBuild::build(project, modules, files, false)
+    }
+
+    /// The build of `source` as the file `path`, or of no file when it is
+    /// blank. It hides the warnings that the REPL hides.
+    #[cfg(target_arch = "wasm32")]
+    pub fn of_source(path: &str, source: &str) -> Result<WebAssemblyBuild, Error> {
+        let (mut project, modules) = Project::new(Backend::WebAssembly);
+        let mut files = vec![];
+        if !source.trim().is_empty() {
+            project.write_source(path, source);
+            files.push(File {
+                path: path.into(),
+                module: path.strip_suffix(".gleam").map(EcoString::from),
+            });
+        }
+        WebAssemblyBuild::build(project, modules, files, true)
+    }
+
+    /// Compiles `project`, which has `files`, over its compiled `modules`.
+    fn build(
+        mut project: Project,
+        mut modules: Vec<Module>,
+        files: Vec<File>,
+        repl: bool,
+    ) -> Result<WebAssemblyBuild, Error> {
         let mut interfaces = project.compiled_modules();
         modules.extend(project.compile_with_modules(
-            Rc::new(ConsoleWarningEmitter::with_repl(false)),
+            Rc::new(ConsoleWarningEmitter::with_repl(repl)),
             &mut interfaces,
             &mut imbl::HashMap::new(),
         )?);
@@ -658,7 +686,7 @@ impl WebAssemblyBuild {
 
     /// The project, whose compilations start from the interfaces of the build,
     /// and every module that a program can reach.
-    #[cfg(all(feature = "wamr", not(target_arch = "wasm32")))]
+    #[cfg(any(feature = "wamr", target_arch = "wasm32"))]
     pub fn into_parts(self) -> (Project, Vec<Module>) {
         let mut project = self.project;
         // For this target the compiler takes no module from its cache, so it
@@ -668,6 +696,8 @@ impl WebAssemblyBuild {
             .delete_directory(Project::source())
             .expect("Delete a directory in memory");
         project.compiled = self.interfaces;
+        // No code of the user can import the module that ran the examples.
+        project.compiled.remove(LAUNCHER);
         (project, self.built.modules)
     }
 

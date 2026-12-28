@@ -35,7 +35,8 @@ What is open, one line each, with where its detail lives.
   counts as a call of another program (`reaches` in
   `engine/src/webassembly/wamr/call_sites.rs`), so a function with an `echo` in
   one line and a closure of another input in the next shows no line. The name of
-  the import would tell the two apart.
+  the import would tell the two apart. The page has the offset of each call, and
+  does not have this.
 - **wasm, the data of `builtins-wasm`**: a program with the text of a `Float` or
   `string.length` still has the 67 kB, and so has the first program of a session,
   but no other input. To take out a part, `link.rs` needs the
@@ -44,7 +45,7 @@ What is open, one line each, with where its detail lives.
 - **wasm, small changes in the compiler and in srepl for the REPL**: the
   compiler copies each module to look for an `assert` in it, also one that has
   none (`asserts::clone_module`). srepl reads the name of a module and counts
-  its imports, and `engine/src/webassembly/wamr/` does it again.
+  its imports, and `engine/src/webassembly/session.rs` does it again.
 - **repl, what differs between the targets**: `engine/src/repl.rs` asks for the
   target in seven functions. One type could have the code that the REPL writes
   for each target.

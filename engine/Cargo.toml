@@ -68,6 +68,11 @@ srepl = { git = "https://github.com/malbarbo/srepl.git", branch = "main", defaul
 flate2 = "1"
 tar = "0.4.41"
 
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+# Finds the lines of a stack overflow of a program (webassembly/page/offsets.rs).
+# It is the version of gleam-core.
+wasmparser = { version = "0.245.1", default-features = false, features = ["std", "features"] }
+
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 # The terminal and the window that show an image natively. In a browser the
 # page shows the svg.

@@ -36,6 +36,10 @@ impl Ticker {
             thread: Some(thread),
         }
     }
+
+    /// Ends the thread, as the drop does.
+    #[cfg(feature = "wamr")]
+    pub(super) fn stop(self) {}
 }
 
 impl Drop for Ticker {

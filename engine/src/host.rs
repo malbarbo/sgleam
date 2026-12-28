@@ -255,11 +255,17 @@ impl Host {
     /// scene went out, `false` otherwise. With `-d none` nothing goes out. A
     /// backend that `-d` names prints to stdout whatever it is, and otherwise
     /// the scene goes out only if stdout is a terminal that shows images. The
-    /// browser draws an svg instead, so it has no such function.
-    #[cfg(not(target_arch = "wasm32"))]
+    /// page always draws it, as an svg.
     pub fn print_scene(&self, scene: &Scene) -> bool {
-        self.printer()
-            .is_some_and(|printer| printer.borrow_mut().print(scene).is_ok())
+        #[cfg(not(target_arch = "wasm32"))]
+        return self
+            .printer()
+            .is_some_and(|printer| printer.borrow_mut().print(scene).is_ok());
+        #[cfg(target_arch = "wasm32")]
+        {
+            target::draw_svg(crate::scene::to_svg(scene));
+            true
+        }
     }
 
     /// Returns `true` if [`Host::print_scene`] has a terminal to print to,

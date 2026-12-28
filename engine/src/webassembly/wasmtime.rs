@@ -11,7 +11,8 @@ use wasmtime::{
 
 use super::finish;
 use super::imports::{
-    self, Errno, ProgramState, SGLEAM, Status, WASI, errno, memory_functions, unknown_import,
+    self, Errno, ProgramState, SGLEAM, Status, WASI, errno, native_functions, sgleam_functions,
+    unknown_import,
 };
 use super::repl_files::ReplFiles;
 use super::stack_overflow::{Call, MAX_FRAMES, StackOverflow, invalid_lines};
@@ -171,10 +172,10 @@ fn overflow(err: &wasmtime::Error, lines: Option<&Lines>) -> StackOverflow {
 /// Adds every function that `program` can import.
 fn add_functions(linker: &mut Linker<ProgramState>, program: &[u8]) -> wasmtime::Result<()> {
     macro_rules! add {
-        ($($module:ident $name:ident($($param:ident: $type:ty),*);)*) => {
+        ($($module:ident $import:literal $name:ident $(as $export:ident)? ($($param:ident: $type:ty),*);)*) => {
             $(linker.func_wrap(
                 $module,
-                stringify!($name),
+                $import,
                 |caller: Caller<'_, ProgramState>, $($param: $type),*| {
                     call_with_memory(caller, |memory, state| {
                         imports::$name(memory, state, $($param),*).status(state)
@@ -183,7 +184,8 @@ fn add_functions(linker: &mut Linker<ProgramState>, program: &[u8]) -> wasmtime:
             )?;)*
         };
     }
-    memory_functions!(add);
+    sgleam_functions!(add);
+    native_functions!(add);
     linker.func_wrap(WASI, "proc_exit", |code: i32| -> wasmtime::Result<()> {
         Err(wasmtime::Error::new(Exit(code)))
     })?;

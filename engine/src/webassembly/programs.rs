@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 
 use gleam_core::webassembly::LinesError;
-use srepl::runtime::{Frame, Trap};
+use srepl::runtime::Frame;
 use wasmparser::{BinaryReader, Name, NameSectionReader, Parser, Payload};
 
 use super::engine::CallSites;
@@ -48,16 +48,21 @@ impl Programs {
         self.0.remove(name);
     }
 
-    /// The stack overflow of `trap`, with `files` as the ones of the REPL. The
-    /// function called last made no call that is known.
+    /// The stack overflow with `frames`, the last call first, and with `files`
+    /// as the ones of the REPL. The function called last made no call that is
+    /// known.
     pub(super) fn overflow(
         &self,
-        trap: &Trap,
+        frames: &[Frame],
         files: &ReplFiles,
     ) -> Result<StackOverflow, &LinesError> {
-        let frames = trap.frames.iter().take(MAX_FRAMES);
         let mut calls = Vec::new();
-        for (callee, caller) in frames.clone().zip(frames.skip(1)) {
+        for (callee, caller) in frames.iter().zip(frames.iter().skip(1)) {
+            // On the page, calls of the engine can come before the ones of the
+            // program.
+            if calls.len() == MAX_FRAMES {
+                break;
+            }
             calls.extend(self.call(caller, callee, files)?);
         }
         Ok(StackOverflow(calls))

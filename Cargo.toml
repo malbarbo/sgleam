@@ -37,6 +37,10 @@ wasmparser.opt-level = 3
 wasmtime.opt-level = 3
 wasmtime-environ.opt-level = 3
 wasmtime-internal-cranelift.opt-level = 3
+# The guard of the functions that a program of the page calls keeps its values
+# out of the memory only with optimizations.
+engine.opt-level = 1
+srepl.opt-level = 1
 
 # A static binary has no dlopen. With `--cfg no_dlopen`, the forks link the
 # libraries that the crates would open with it.

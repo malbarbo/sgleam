@@ -6,7 +6,6 @@
 //! The size of a text comes from here too, so the text measures with the
 //! face that draws it, and so does the box of a path.
 
-#[cfg(not(target_arch = "wasm32"))]
 pub mod encoded;
 pub mod javascript;
 

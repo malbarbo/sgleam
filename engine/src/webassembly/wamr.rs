@@ -5,13 +5,14 @@
 
 mod call_sites;
 
+use srepl::runtime::Trap;
 use srepl::runtime::wamr::{Exit, HostFunction, Options, StartError, Wamr};
-use srepl::runtime::{Import, Runtime as _, Trap, Why};
-use wasmparser::{BinaryReaderError, Parser, Payload};
 
 use super::finish;
-use super::imports::{self, ProgramState, SGLEAM, Status, WASI, memory_functions};
-use super::session::{State, cannot_run};
+use super::imports::{
+    self, ProgramState, SGLEAM, Status, WASI, native_functions, sgleam_functions,
+};
+use super::session::{InvalidLines, State, call_start, cannot_run};
 use super::ticker::{Ticker, end_if_stuck};
 use crate::error::SgleamError;
 use crate::host::check_interrupt;
@@ -27,16 +28,7 @@ const WASM_STACK: u32 = 64 * 1024 * 1024;
 /// Keeps the stack overflow of `trap`, which `env.wasm_try` caught, or ends the
 /// program if its lines can not be read.
 fn caught(state: &mut State, trap: &Trap) -> Result<(), Exit> {
-    match state.overflow(trap) {
-        Ok(overflow) => {
-            state.program.caught(&overflow);
-            Ok(())
-        }
-        Err(failure) => {
-            state.failure = Some(failure);
-            Err(Exit(1))
-        }
-    }
+    state.caught(&trap.frames).map_err(|InvalidLines| Exit(1))
 }
 
 /// Runs `program` over `state`, and returns the code that it exits with.
@@ -89,45 +81,14 @@ pub(super) fn watch(runtime: &Runtime) -> Ticker {
     Ticker::start(stop_if_interrupted(runtime))
 }
 
-/// Calls `_start` of `program`. A program can import a name twice, so it does
-/// not run as a cell of a `Session`, which refuses it.
-fn call_start(runtime: &mut Runtime, program: &[u8]) -> Result<(), Why> {
-    let count = import_count(program).map_err(|err| Why::Broken(err.to_string()))?;
-    let imports: Vec<_> = (0..count).map(|_| Import::Host).collect();
-    runtime.start();
-    let instance = runtime.instantiate(program, &imports)?;
-    let start = runtime
-        .export(&instance, "_start")
-        .ok_or_else(|| Why::Broken("the program has no _start".into()))?;
-    runtime.call(&start)
-}
-
-fn import_count(program: &[u8]) -> Result<usize, BinaryReaderError> {
-    let mut count = 0;
-    for payload in Parser::new(0).parse_all(program) {
-        match payload? {
-            Payload::ImportSection(imports) => {
-                for import in imports.into_imports() {
-                    import?;
-                    count += 1;
-                }
-            }
-            // The imports come before the code, which is long.
-            Payload::CodeSectionStart { .. } => break,
-            _ => {}
-        }
-    }
-    Ok(count)
-}
-
 /// The functions that a program can import, but for `env.wasm_try`, which srepl
 /// has.
 fn functions() -> Vec<HostFunction<State>> {
     macro_rules! functions {
-        ($($module:ident $name:ident($($param:ident: $type:ty),*);)*) => {
+        ($($module:ident $import:literal $name:ident $(as $export:ident)? ($($param:ident: $type:ty),*);)*) => {
             vec![$(HostFunction::new(
                 $module,
-                stringify!($name),
+                $import,
                 |memory, state: &mut State, ($($param,)*): ($($type,)*)| {
                     let state = &mut state.program;
                     Ok(imports::$name(memory, state, $($param),*).status(state))
@@ -135,7 +96,8 @@ fn functions() -> Vec<HostFunction<State>> {
             )),*]
         };
     }
-    let mut functions = memory_functions!(functions);
+    let mut functions = sgleam_functions!(functions);
+    functions.extend(native_functions!(functions));
     functions.push(HostFunction::new(
         WASI,
         "proc_exit",

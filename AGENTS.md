@@ -239,16 +239,18 @@ native binary and in the browser.
 - `engine/src/webassembly_program.rs`: builds the program of `sgleam wasm`.
   `engine/src/webassembly.rs` runs it on wasmtime, or on WAMR with the
   feature `wamr`. The crate `srepl`, of the same author, builds WAMR.
+- `engine/src/webassembly/page.rs`: runs the programs on the page, on the
+  WebAssembly of the browser.
 - `engine/src/shell.rs`: the `:` commands and the keys of the REPL, over the
   shell of `srepl`, for the terminal and for the page.
 - `engine/src/webassembly/repl.rs`: the engine of `sgleam wasm-repl`, which
-  runs on WAMR alone.
+  runs on WAMR alone, and of the page with `target=webassembly`.
 - `cli/`: the `sgleam` binary. `cli/tests/integration.rs` has one test per
   file under `cli/tests/inputs` and `cli/tests/images`; `cli/build.rs`
   writes the list, so adding a file is enough. The expected output lives in
   `cli/tests/snapshots/`, written by `insta`.
-- `wasm/`: exports the engine for the browser; `wasm/tests/` runs it under
-  Deno.
+- `wasm/`: exports the engine for the browser, over `srepl::page`;
+  `wasm/tests/` runs it under Deno, on each target.
 - `lib/sgleam/`: the Gleam libraries and their JavaScript FFI.
   `lib/sgleam/internal/` has the modules that only sgleam calls.
 - `docs/`: the user guide, in `docs/en/` and `docs/pt-br/`. `make docs`
@@ -320,6 +322,8 @@ rewrite of them.
 - `unsafe` is allowed in these places, for the reason given:
   - `wasm/src/lib.rs`: the functions the browser's JavaScript calls, which
     pass pointers and lengths.
+  - `engine/src/webassembly/page.rs`: the exports that `srepl::cell_functions!`
+    writes, which a program of the page calls.
   - `engine/src/quickjs.rs`: direct calls to the C API of QuickJS.
   - `engine/src/host/wasm.rs`: the functions the host imports into the wasm
     (`check_interrupt`, `draw_svg`).

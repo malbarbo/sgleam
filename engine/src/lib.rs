@@ -24,7 +24,6 @@ pub mod scope;
 pub mod shell;
 pub mod source;
 mod target_support;
-#[cfg(not(target_arch = "wasm32"))]
 pub mod webassembly;
 pub mod webassembly_program;
 

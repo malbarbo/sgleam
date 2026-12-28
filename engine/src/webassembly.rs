@@ -1,45 +1,62 @@
-//! Runs the files of the user, and their examples, on WebAssembly, in the
-//! native binary. The program that gleam generates calls the functions that
+//! Runs the files of the user, and their examples, on WebAssembly. The program that gleam generates calls the functions that
 //! `sgleam/internal/wasi` imports, and `env.wasm_try`, which
 //! `failure.isolate` imports. The engine that answers them is wasmtime, or
-//! WAMR with the feature `wamr`.
+//! WAMR with the feature `wamr`. In the browser it is the page.
 
 mod images;
 mod imports;
 mod repl_files;
 mod stack_overflow;
+#[cfg(not(target_arch = "wasm32"))]
 mod ticker;
+#[cfg(not(target_arch = "wasm32"))]
+mod wasi;
 
-#[cfg(feature = "wamr")]
+#[cfg(target_arch = "wasm32")]
+mod page;
+#[cfg(target_arch = "wasm32")]
+use page as engine;
+
+#[cfg(all(feature = "wamr", not(target_arch = "wasm32")))]
 mod wamr;
-#[cfg(feature = "wamr")]
+#[cfg(all(feature = "wamr", not(target_arch = "wasm32")))]
 use wamr as engine;
-#[cfg(feature = "wamr")]
+
+#[cfg(any(feature = "wamr", target_arch = "wasm32"))]
 mod programs;
-#[cfg(feature = "wamr")]
+#[cfg(any(feature = "wamr", target_arch = "wasm32"))]
 mod repl;
-#[cfg(feature = "wamr")]
+#[cfg(any(feature = "wamr", target_arch = "wasm32"))]
 mod session;
-#[cfg(feature = "wamr")]
+#[cfg(target_arch = "wasm32")]
+pub use repl::new_page_repl;
+#[cfg(any(feature = "wamr", target_arch = "wasm32"))]
 pub use repl::{WebAssemblyEngine, new_repl};
-#[cfg(feature = "wamr")]
+#[cfg(any(feature = "wamr", target_arch = "wasm32"))]
 pub use session::{Program, Session};
 
-#[cfg(all(feature = "wasmtime", not(feature = "wamr")))]
+#[cfg(all(
+    feature = "wasmtime",
+    not(any(feature = "wamr", target_arch = "wasm32"))
+))]
 mod wasmtime;
-#[cfg(all(feature = "wasmtime", not(feature = "wamr")))]
+#[cfg(all(
+    feature = "wasmtime",
+    not(any(feature = "wamr", target_arch = "wasm32"))
+))]
 use wasmtime as engine;
 
 // With both features on, WAMR runs the programs and wasmtime is not used,
 // which cargo warns about.
-#[cfg(all(feature = "wasmtime", feature = "wamr"))]
+#[cfg(all(feature = "wasmtime", feature = "wamr", not(target_arch = "wasm32")))]
 use ::wasmtime as _;
 
-#[cfg(not(any(feature = "wasmtime", feature = "wamr")))]
+#[cfg(not(any(feature = "wasmtime", feature = "wamr", target_arch = "wasm32")))]
 compile_error!("a native sgleam needs the feature `wasmtime` or `wamr`");
 
 use std::fmt::{self, Display, Formatter};
 use std::io::{Read, Write};
+#[cfg(not(target_arch = "wasm32"))]
 use std::sync::Arc;
 
 use camino::Utf8PathBuf;
@@ -49,6 +66,7 @@ use crate::host::{self, HostOptions};
 use crate::webassembly_program::{main_program, tests_program};
 use imports::ProgramState;
 use stack_overflow::StackOverflow;
+#[cfg(not(target_arch = "wasm32"))]
 use ticker::{Ticker, end_if_stuck};
 
 /// The streams of a program.
@@ -143,6 +161,7 @@ fn finish(ending: Ending, state: &mut ProgramState) -> Result<u8, SgleamError> {
         Ending::Failed(failure) => {
             // No one may be reading the stdout, and then an interrupt ends
             // the wait.
+            #[cfg(not(target_arch = "wasm32"))]
             let _ticker = Ticker::start(end_if_stuck(Arc::default()));
             state.print(&failure.to_string());
             Ok(FAILURE)
