@@ -1,5 +1,6 @@
 //! The functions of the module `sgleam` that `sgleam/internal/host` imports,
-//! to measure, to draw and to show the images, and to place a line of the REPL.
+//! to measure, to draw and to show the images, to place a line of the REPL and to
+//! silence its `echo`.
 //! That module says how they give their results, and `scene/encoded.rs` how an
 //! image comes.
 
@@ -75,6 +76,13 @@ pub(super) fn repl_place(
     };
     state.answer = text.into_bytes();
     Ok(store(memory, kind, &[number])?)
+}
+
+/// Adds `change` to the number of calls that no `echo` shows in, and returns
+/// it.
+pub(super) fn repl_quiet(_memory: &mut [u8], state: &mut ProgramState, change: i32) -> i32 {
+    state.quiet = state.quiet.saturating_add(change);
+    state.quiet
 }
 
 /// What `read` reads from the `size` bytes at `address`, with `images` as the

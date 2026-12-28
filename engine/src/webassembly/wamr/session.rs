@@ -47,7 +47,12 @@ impl Session {
     /// `clear_interrupt`.
     pub fn run(&mut self, program: Program) -> Result<Duration, SgleamError> {
         let Program { wasm, exports } = program;
-        self.0.runtime_mut().state_mut().programs.add(&wasm)?;
+        {
+            let mut state = self.0.runtime_mut().state_mut();
+            state.programs.add(&wasm)?;
+            // The last program can have failed inside a quiet call.
+            state.program.quiet = 0;
+        }
         let publishes = exports
             .into_iter()
             .map(|name| Published {

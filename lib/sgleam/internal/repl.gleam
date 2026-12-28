@@ -35,18 +35,31 @@ fn report(failure: Failure) -> Nil {
   }
 }
 
-/// As `inspect.print`, with the place of the `echo` in the input of the user.
+/// As `inspect.print`, with the place of the `echo` in the input of the user. It
+/// prints nothing inside `quiet`.
 pub fn print(
   file: String,
   line: Int,
   message: Option(String),
   value: Dynamic,
 ) -> Nil {
-  let place = case host.repl_place(file, line) {
-    host.File -> inspect.place(file, line)
-    host.Input(place) | host.Written(place) -> place
+  case host.repl_is_quiet() {
+    True -> Nil
+    False -> {
+      let place = case host.repl_place(file, line) {
+        host.File -> inspect.place(file, line)
+        host.Input(place) | host.Written(place) -> place
+      }
+      inspect.print_at(place, message, value)
+    }
   }
-  inspect.print_at(place, message, value)
+}
+
+/// Reads with `read` the value that a `let` bound, where an `echo` prints
+/// nothing. A value whose type has a variable is computed again for each type,
+/// and what its expression prints came out when the `let` ran.
+pub fn quiet(read: fn() -> a) -> a {
+  host.repl_quiet(read)
 }
 
 /// Prints `value`. `names` has the name that the session gives to a module, by

@@ -845,6 +845,11 @@ Each step ends with its tests and the checks of the project it changes.
 9. **sgleam:** `quiet`, for a value whose type has a variable. The tests use a
    `[]` and a `fn` at two types, in one input and in two, inside a generic
    function, in a pattern with a closed name, and with an `echo`.
+   Done. Each function of a name of a `let` reads the value through `quiet`,
+   also when the type is closed, as the REPL writes them before it knows the
+   type. The host keeps the count, since an `echo` of an earlier program has the
+   globals of that program. In one statement the value has one type, as on
+   QuickJS, so `#([1, ..xs], ["a", ..xs])` does not compile.
 10. Measure again, with a session of 1,000 inputs: the time of an entry, the
     memory and the time of a collection, and a world after them. Close the plan,
     and bring 009 up to date.

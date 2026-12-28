@@ -34,6 +34,10 @@ use crate::{
 /// The path that a diagnostic and a runtime error give for an input.
 pub const REPL_PATH: &str = "<repl>";
 
+/// The module of the library that a program of WebAssembly calls, with its
+/// hooks.
+pub(crate) const HOOKS: &str = "sgleam/internal/repl";
+
 /// The function that a program of WebAssembly runs.
 const WEBASSEMBLY_MAIN: &str = "main";
 
@@ -167,6 +171,7 @@ pub struct Repl<E: Engine> {
     repl_print_binding: String,
     repl_memo: String,
     repl_vals: String,
+    repl_quiet: String,
     repl_value: String,
 }
 
@@ -198,6 +203,7 @@ impl<E: Engine> Repl<E> {
             repl_memo: format!("repl_memo_{suffix}"),
             repl_vals: format!("repl_vals_{suffix}"),
             repl_value: format!("repl_value_{suffix}"),
+            repl_quiet: format!("repl_quiet_{suffix}"),
         };
         if let Some(module) = user_module {
             repl.scope.seed_module(module);
@@ -722,7 +728,7 @@ impl<E: Engine> Repl<E> {
         let mut src = Source::new();
         swrite!(
             src,
-            "import {from}.{{{function}}} as _\nimport sgleam/internal/repl\n{DISPLAY_IMPORTS}\n\
+            "import {from}.{{{function}}} as _\nimport {HOOKS}\n{DISPLAY_IMPORTS}\n\
              pub fn {WEBASSEMBLY_MAIN}() {{\n  {show}\n}}\n",
             from = module.name,
         );
@@ -788,8 +794,18 @@ impl<E: Engine> Repl<E> {
         let vals = &self.repl_vals;
         let mut src = Source::new();
         swriteln!(src, "import {from}.{{{vals}}} as _");
+        let quiet = &self.repl_quiet;
+        let webassembly = self.engine.target() == Target::WebAssembly;
+        if webassembly {
+            swriteln!(src, "import {HOOKS}.{{quiet as {quiet}}} as _");
+        }
         for (index, name) in names.iter().enumerate() {
-            swriteln!(src, "pub fn {name}() {{ {vals}().{} }}", index + 1);
+            let value = format!("{vals}().{}", index + 1);
+            if webassembly {
+                swriteln!(src, "pub fn {name}() {{ {quiet}(fn() {{ {value} }}) }}");
+            } else {
+                swriteln!(src, "pub fn {name}() {{ {value} }}");
+            }
         }
         (module, src)
     }

@@ -212,3 +212,60 @@ fn a_shadowed_type_keeps_its_values() {
     assert_eq!(session.run("#(a, B, A(\"x\"))"), "#(A(1), B, A(\"x\"))\n");
     assert_eq!(session.run("n(a) == a"), "True\n");
 }
+
+#[test]
+fn a_value_with_an_open_type_works_at_each_type() {
+    let mut session = Session::new();
+    assert_eq!(session.run("let xs = []"), "[]\n");
+    assert_eq!(session.run("[1, ..xs] [\"a\", ..xs]"), "[1]\n[\"a\"]\n");
+    assert_eq!(session.run("[2, ..xs]"), "[2]\n");
+    assert_eq!(session.run("[\"b\", ..xs]"), "[\"b\"]\n");
+    assert_eq!(session.run("xs"), "[]\n");
+
+    session.run("let id = fn(x) { x }");
+    assert_eq!(session.run("id(1) id(\"a\")"), "1\n\"a\"\n");
+
+    session.run("fn put(x) { [x, ..xs] }");
+    assert_eq!(session.run("#(put(1), put(\"a\"))"), "#([1], [\"a\"])\n");
+}
+
+#[test]
+fn an_echo_in_an_open_let_prints_once() {
+    let mut session = Session::new();
+    session.run("fn say(x) { echo x }");
+    assert_eq!(
+        session.run("let #(n, xs) = #(say(1), { echo 2 [] })"),
+        "<repl>:1\n1\n<repl>:1\n2\n#(1, [])\n"
+    );
+    assert_eq!(session.run("n"), "1\n");
+    assert_eq!(session.run("[3, ..xs]"), "[3]\n");
+    // Also when the value of another open `let` is computed again.
+    session.run("let ys = xs");
+    assert_eq!(session.run("[4, ..ys]"), "[4]\n");
+    // `say` belongs to the program of the closure, and not to the one that
+    // computes `zs` again.
+    session.run("let f = fn(x: Int) { say(x) }");
+    assert_eq!(session.run("let zs = { f(5) [] }"), "<repl>:1\n5\n[]\n");
+    assert_eq!(session.run("[6, ..zs]"), "[6]\n");
+    // A function that the `let` bound prints when it is called.
+    assert_eq!(
+        session.run("let g = fn(x) { echo x }\ng(7)"),
+        "//fn(a) { ... }\n<repl>:1\n7\n7\n"
+    );
+}
+
+#[test]
+fn an_echo_prints_after_an_open_let_fails_in_a_use() {
+    let mut session = Session::new();
+    session.run("import gleam/int");
+    // Each use computes the list again, and half of the times it fails.
+    let value = "case int.random(2) { 0 -> [] _ -> panic as \"bad luck\" }";
+    let mut until = |src: &str, ok: bool| {
+        let found = (0..64).any(|_| session.repl.run(src).is_ok() == ok);
+        assert!(found, "{src}");
+    };
+    until(&format!("let xs = {value}"), true);
+    until("[1, ..xs]", false);
+    session.printed();
+    assert_eq!(session.run("echo 1"), "<repl>:1\n1\n1\n");
+}

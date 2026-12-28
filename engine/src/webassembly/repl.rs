@@ -23,12 +23,8 @@ use crate::engine::{Engine, MainFunction, ReplFile};
 use crate::error::SgleamError;
 use crate::gleam::{WebAssemblyBuild, get_function, get_module, webassembly_config};
 use crate::host::HostOptions;
-use crate::repl::Repl;
+use crate::repl::{HOOKS, Repl};
 use crate::target_support::missing_function;
-
-/// The module of the library with the hooks of the programs. Its `main` does
-/// nothing.
-const HOOKS: &str = "sgleam/internal/repl";
 
 /// The name of the tag of a failure, among the exports of a session.
 const FAILURE_TAG: &str = "failure";
@@ -96,7 +92,7 @@ impl WebAssemblyEngine {
         };
         generator.add_modules(modules);
         let mut session = Session::new(options, io)?;
-        // The first program has the tag, so the ones of the inputs are all
+        // The `main` of the hooks does nothing. This program has the tag, so the ones of the inputs are all
         // linked in the same way.
         session.run(Program {
             wasm: generator.program(HOOKS, None, FailureTag::Defined)?,
