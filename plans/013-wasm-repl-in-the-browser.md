@@ -1,6 +1,7 @@
 # The WebAssembly REPL in the browser, on srepl
 
-Status: reviewed. Two subagents checked the draft on 2026-12-28, with prototypes in
+Status: draft. The functions of a language changed after the first review, and wait
+for a second one. Two subagents checked the draft on 2026-12-28, with prototypes in
 copies of the repositories:
 
 - One checked the compiler, with programs on node that share one memory and that
@@ -8,7 +9,7 @@ copies of the repositories:
   the limits of the Stop, and other tests in steps 2 and 3.
 - One checked srepl, sgleam and the page, with this REPL inside `sgleam.wasm` in
   Deno, Chromium and Firefox. Because of it there are "What was measured", the
-  adapter and the guard of the functions of a language, the frames of each
+  guard of the functions of a language, the frames of each
   browser, `sgleam/check` in what the page would lose, and what `repl_new` does.
 
 The author read in the code that `sgleam/check` has no WebAssembly version, that
@@ -63,6 +64,11 @@ compiler.
   130 ms for `repl_new`.
 - In Deno an image took 14 ms, and the first world 142 ms.
 - `sgleam.wasm` grows from 7.99 to 8.13 MB, and from 3.54 to 3.59 MB with gzip.
+- The guard, on 2026-12-28, by the author, with two small modules in Rust, a
+  recursion that calls a function whose state is in a `RefCell`: without it, the
+  first overflow broke each of 40 sessions. With it, 2,400 overflows, 60 in each
+  session, broke none, on node and on Deno. It costs about 0.5 us for each call.
+  It was not tried in Chromium, in Firefox, or with sgleam.
 - Chromium stopped at input 119, with "Cannot allocate Wasm memory". 200
   sessions, one after the other, passed in both browsers.
 
@@ -77,19 +83,20 @@ strings), over a shell of their own. srepl gets:
    `read` and `write`, and not as a `&mut [u8]`, since the page can only copy
    (`wasm_memory_read` and `wasm_memory_write`).
 
-   On the page, a cell can call only an export of a module, and a `HostFunction`
-   is a closure. So srepl exports one function of the engine that calls any of
-   them by number, and generates one small module, the adapter, with a typed
-   function for each. This one puts the arguments in the memory of the engine,
-   calls the export and gives the result back. When the function ends the cell,
-   the engine keeps the code and the adapter executes `unreachable`. WASI stays
-   with simplecode, which does not change for any of this.
+   On WAMR a function stays a closure, as today. On the page a cell can call only
+   an export of a module, so the functions are exports of the engine in plain
+   Rust. sgleam writes them from `memory_functions!`, the list that already
+   declares them for WAMR and wasmtime. `Host` gets the name of the export for
+   each import, asks `wasm_export(0, name)` for it, and gives it to the cells.
+   srepl has the memory of the cell that runs, the guard below, and the end of a
+   cell by a function: `Host` keeps the code, the export executes `unreachable`,
+   and the call gives `Why::Exit`. WASI stays with simplecode, which does not
+   change for any of this.
 
-   The adapter also guards the engine. A stack overflow inside it leaves its
-   state broken: in the prototype the next input ended in a panic. So the adapter
-   first makes 200 nested calls that do nothing, and an overflow comes there,
-   before the engine changes anything. With it, 60 overflows in a row left the
-   session whole.
+   The guard: a stack overflow inside the engine leaves its state broken, and in
+   the prototype the next input ended in a panic. So each export first makes 200
+   nested calls that do nothing, and an overflow comes there, before the engine
+   changes anything.
 2. **The exports of `ENGINE.md`**, in a module `page`, over `srepl::shell`: a
    trait that the language implements, and a macro that writes the exports in its
    crate, as an export can not be generic. The optional exports are chosen one by
@@ -143,6 +150,15 @@ in it names sgleam.
   a program that computed a `let`, or whose closure is alive, stays.
 - **One memory only on the page.** Not chosen: two ways to link a session would
   need two sets of tests, and the terminal gains from it too.
+- **A module that srepl generates between the cells and the engine**, with a
+  typed function for each one of the language and the guard. It was in the plan
+  after the first review. Not chosen: the user found it strange that srepl
+  generates code, and the exports of the engine do the same with no module and no
+  `wasm-encoder`.
+- **srepl and sinteract as one library.** Not chosen: `sgleam run`, spython and
+  `engines/expr` use sinteract without srepl, and sc is to use srepl without
+  sinteract. If spython on WebAssembly needs the functions of images of sgleam,
+  these can move to a place for both.
 - **The functions of `sgleam` as defaults of `wasm_host.ts`.** Not chosen:
   simplecode would know a language.
 - **A new kind of import in `wasm_instantiate`, which tells the engine the
@@ -173,9 +189,9 @@ numbers of JavaScript, and the page has no `:debug`.
 
 Each step ends with its checks passing.
 
-1. srepl: the functions of a language on every runtime, with the adapter. Tests:
+1. srepl: the functions of a language on every runtime, with the guard. Tests:
    the list of `tests/runtimes/`, the toy in Deno, and a recursion that calls a
-   function of the language and overflows 60 times.
+   function of the language and overflows 60 times, also in Chromium.
 2. Compiler: the memory of a session. Tests: a later program defines no memory;
    one program reads what another wrote; the arena starts at the same place after
    a leak; the stack pointer is back after a trap in Rust; the first program has
@@ -213,7 +229,5 @@ memory for each input.
 
 ## Decisions for the user
 
-1. srepl gets `wasm-encoder` as a dependency, which writes the adapter. It is in
-   the `Cargo.lock` already, through wasmtime, but the page does not build
-   wasmtime. Without it, each language would write its exports with a macro, and
-   the guard of the stack would need another place.
+None is open but the approval of the plan. It changes the Gleam compiler in the
+fork, and simplecode.
