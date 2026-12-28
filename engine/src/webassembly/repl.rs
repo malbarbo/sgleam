@@ -281,6 +281,9 @@ mod tests {
             ("", "1 + 2"),
             ("", "[1, 2, 3]"),
             ("import gleam/list", "list.map([1, 2], fn(x) { x + 1 })"),
+            // The text of an `Int` needs none of the data of the runtime.
+            ("pub type Point { Point(x: Int, y: Int) }", "Point(1, 2)"),
+            ("import gleam/int", "int.to_string(10)"),
         ] {
             let size = size(definitions, value);
             assert!(size <= 10_000, "{value}: {size} bytes");
