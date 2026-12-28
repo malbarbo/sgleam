@@ -1,6 +1,7 @@
 # The WebAssembly REPL in the browser, on srepl
 
-Status: in progress, from baf5b196a, and in the fork from 1b0eb2d9c.
+Status: done, on 2026-12-28, from baf5b196a to a49b6c88c, and in the fork from
+1b0eb2d9c to 3c8f80926.
 
 Reviewed twice, on 2026-12-28. After the first review the user asked for no
 generated code in srepl, and for a second review. The first had two subagents,
@@ -330,3 +331,40 @@ for srepl and for the crate with the exports, and a cell needs a name without a
    the user on 2026-12-28.
 3. The host moves from simplecode to srepl, which makes it public, so that the
    tests of step 9 run in the CI of sgleam. Accepted by the user on 2026-12-28.
+
+## What landed
+
+- In the fork, the memory that the programs of a session share and the option
+  `check_interrupt`. **They change the Gleam compiler**, for any session of
+  programs and any host.
+- In srepl, the host of the modules, the functions of a language on the page, and
+  the module `page`.
+- In sgleam, the commands and the keys of the REPL come from `srepl::shell`, so an
+  input that starts with `::` is code, and the Tab offers a command only at the
+  start of the input. `wasm/` exports `srepl::page`, and `target=webassembly` runs
+  the examples and the session on `engine/src/webassembly/page.rs`. Without the
+  key, the page stays on JavaScript.
+- A function of the host returns 2 when it fails after a Stop, and the program
+  runs until the Stop ends it, as a function of the engine can not end a program.
+- The host of srepl says that it does not have an import only in the text of an
+  error, which `page.rs` reads.
+
+Each session of the Deno tests runs on both targets, but for what only one has.
+The CI runs them, with the host of srepl at the commit of `Cargo.lock`.
+
+On 2026-12-28 a script ran the binary of `make wasm` in a worker of a page, in
+Chromium and in Firefox, on the host of srepl and the WASI of `wasm/tests/`. All
+of step 10 passed in both. The machine had other builds running:
+
+| | Chromium | Firefox |
+|---|---:|---:|
+| An input, median of 1,000, in three runs | 3.2, 4.8 and 3.8 ms | 4.1, 5.3 and 11.3 ms |
+| `repl_new` | 150 to 265 ms | 229 to 420 ms |
+| A Stop pressed after 500 ms, in a loop and in a `sleep` | 501 to 521 ms | 501 to 521 ms |
+
+The script gave the wait of `poll_oneoff` that a Stop ends, as the page does. The
+binary has 8.13 MB, and 3.60 MB with gzip.
+
+Left out, and in `PENDING.md`: the test in simplecode, which has to be published
+first, the time to open a session, the memory of a long one, and what the page
+needs to make WebAssembly its default.

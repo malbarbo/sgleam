@@ -10,10 +10,10 @@ What is open, one line each, with where its detail lives.
   decodes the data URI again, on both targets, so a world that calls it in
   `to_image` pays for it at each frame. A cache by the URI in the host avoids
   it. Not measured.
-- **wasm, images on the page**: the page has no program on WebAssembly yet, so
-  the functions of the module `sgleam` that `lib/sgleam/internal/host.gleam`
-  imports exist only in the native binary. The page needs them after steps 2
-  and 6 to 8 of `plans/009-wasm-browser-repl.md`.
+- **wasm, simplecode before the new engine**: the engine of the page imports
+  `env.wasm_trace`, also on JavaScript, so the page of simplecode has to be
+  published at `0b227d1` or later before this `sgleam.wasm` goes there. It was
+  tested in Chromium and Firefox on a page of its own, and not in simplecode.
 - **wasm, images in a check failure**: on JavaScript a failure of
   `sgleam/check` draws an image under its label. `sgleam/check` has no
   WebAssembly version, which needs the compiler (C4 and R14 of
@@ -22,9 +22,10 @@ What is open, one line each, with where its detail lives.
   longer than its rendering. Calls to the host with `Float` parameters, or a
   store of a float in the compiler ("Measurements before the work" of
   `plans/done/010-images-on-wasm.md`).
-- **wasm, steps 2 and 6 to 9**: a program that imports the runtime, the REPL
-  with one instance per entry, `wasm/` on top of `env`, and `rquickjs` out of
-  the browser ("Steps" of `plans/009-wasm-browser-repl.md`).
+- **wasm, step 9 and the default of the page**: the page runs WebAssembly only
+  with `target=webassembly`. To make it the default, it needs `sgleam/check`, the
+  coverage and `:debug`, and then `rquickjs` leaves the browser ("Steps" of
+  `plans/009-wasm-browser-repl.md`).
 - **wasm-repl, two changes in WAMR for a long session**: an input reserves
   64 MiB of address space, which nothing touches, as a call between instances
   makes a stack that it does not use, and `ulimit -v` can refuse it. A program
@@ -46,6 +47,14 @@ What is open, one line each, with where its detail lives.
   compiler copies each module to look for an `assert` in it, also one that has
   none (`asserts::clone_module`). srepl reads the name of a module and counts
   its imports, and `engine/src/webassembly/session.rs` does it again.
+- **wasm, the time to open a session on the page**: `repl_new` compiles the
+  library again, about 60 ms of the 105 ms of a blank one, and generates the
+  first program again, up to 40 ms. Both are the same in every session, so the
+  engine could keep them. The examples take about 47 ms more, as they are a
+  program of their own and not a later one of the session.
+- **wasm-repl, the memory of a long session**: `State::run` of
+  `engine/src/webassembly/repl.rs` keeps the module of every expression, about
+  27 kB for `1 + 2`. One that computes no value could go after its run.
 - **repl, what differs between the targets**: `engine/src/repl.rs` asks for the
   target in seven functions. One type could have the code that the REPL writes
   for each target.

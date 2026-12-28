@@ -15,19 +15,20 @@ native binary stays on QuickJS for now.
 
 ## Where it stands
 
-Checked against the code on 2026-12-12. The commits of the compiler are in the
+Checked against the code on 2026-12-12, and steps 2 and 5 to 8 on 2026-12-28,
+after `plans/done/013-wasm-repl-in-the-browser.md`. The commits of the compiler are in the
 `sgleam-wasm` branch of the Gleam fork.
 
 | Step | State |
 |---|---|
 | 1, `env.draw_svg` for a module | Done, in `src/wasm_host.ts` of simplecode, with the rest of the API of `env` |
-| 2, a program that imports the runtime | Open. `link.rs` still copies the builtins into each program, and `reaches_builtins` still names only `gleam_stdlib` and `gleam_wasm_runtime` |
+| 2, a program that imports the runtime | Done in another way: the programs of a session import from the first one the functions that print and the memory (012 and 013) |
 | 3, a file without the libraries runs on wasmtime | Done. The stdlib is the package `gleam_stdlib`, and `sgleam wasm` and `sgleam wasm-test` run on the wasmtime inside the binary (`plans/done/004-wasmtime.md`) |
 | 4, errors, `echo`, `inspect`, `check` and `Int` | Done, most of it by functions of the package that the compiler calls, as "Where it stands" of `plans/003-wasm-sgleam.md` says |
-| 5, the functions of `lib/sgleam/` that call the host | Open. `sgleam/internal/wasi` has stdin, the arguments, the seed and the time |
-| 6, the imports between entries, the order of the recursive groups and Stop | The fork has the first two, `eaf36dc6a` to `52b9d280a`: a program of a `webassembly::Session` imports from the module `repl` the values that the earlier ones computed. Stop is open |
-| 7, the REPL | Open in the browser. `sgleam wasm-repl` runs it in the terminal, on WAMR (`plans/done/011-wasm-repl-on-srepl.md`), and its generation of each entry and `sgleam/internal/repl` serve the page too |
-| 8, `wasm/` on top of `env` | Open |
+| 5, the functions of `lib/sgleam/` that call the host | Done, but for `sgleam/check` (`plans/done/010-images-on-wasm.md`, and 013 for the page) |
+| 6, the imports between entries, the order of the recursive groups and Stop | Done. Stop is the option `check_interrupt` of the compiler (013) |
+| 7, the REPL | Done, in the terminal on WAMR (`plans/done/011-wasm-repl-on-srepl.md`) and in the browser with `target=webassembly` (013) |
+| 8, `wasm/` on top of `env` | Done, over `srepl::page` (013). JavaScript is still the default |
 | 9, `rquickjs` out of `wasm/` | Open |
 
 The Rust of sgleam runs in the host, behind the environment module `sgleam`,
