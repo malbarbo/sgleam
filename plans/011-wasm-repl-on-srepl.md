@@ -617,6 +617,28 @@ maps, which the user accepted on the same day while the command is hidden. What
 weighs is the copy of the libraries in each program. The time of a collection was
 not measured on WAMR, and step 10 does it.
 
+#### A long session of the REPL
+
+Measured by step 10 on 2026-12-27, in a release build with a load of 21 to 28, on
+a session of 1,000 inputs: a `let` of a list, a use of it, a function and a call,
+in turns. The times are the CPU time of the main thread, the median of the last
+40 inputs:
+
+| | `sgleam repl` | `sgleam wasm-repl` |
+|---|---:|---:|
+| Start | 131 ms | 139 ms |
+| An entry, after 100 | 8 ms | 38 ms |
+| An entry, after 500 | 12 ms | 30 ms |
+| An entry, after 1,000 | 12 ms | 30 ms |
+| 20 lists of 100,000 numbers, at the start | 584 ms | 168 ms |
+| 20 lists of 100,000 numbers, at the end | 620 ms | 179 ms |
+| Resident, after 10 | 51 MiB | 122 MiB |
+| Resident, after 1,000 | 75 MiB | 1,605 MiB |
+
+A world ran after the 1,000 inputs in both. The lists make the collector run, so
+its time grows little with the 1,000 instances. The memory of an input is
+1.5 MiB, twice the one of the table above, which has the instances alone.
+
 When the memory of the process ends, srepl gives `Why::Full`, and the REPL asks
 the student to start another session. The heap of 1 GiB that fills is a trap:
 the input ends with `Out of memory`, and the session goes on. Step 2 of 009,
@@ -853,6 +875,11 @@ Each step ends with its tests and the checks of the project it changes.
 10. Measure again, with a session of 1,000 inputs: the time of an entry, the
     memory and the time of a collection, and a world after them. Close the plan,
     and bring 009 up to date.
+    The first measurement gave 174 ms for an entry, since the compiler takes no
+    module from its cache for WebAssembly and so compiled the library of sgleam
+    again at each one. The REPL now starts from the interfaces of the library
+    and of the file of the user, without their sources. "A long session of the
+    REPL" has the numbers.
 
 ## Dependencies
 

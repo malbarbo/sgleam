@@ -186,7 +186,7 @@ impl<E: Engine> Repl<E> {
         );
         let mut repl = Repl {
             scope: Scope::default(),
-            existing_modules: project.stdlib_modules(),
+            existing_modules: project.compiled_modules(),
             project,
             engine,
             input_number: 0,
@@ -464,12 +464,16 @@ impl<E: Engine> Repl<E> {
     fn name_taken(&self) -> bool {
         let name = self.input_module();
         let prefix = format!("{name}_");
-        self.project.fs.files().iter().any(|path| {
-            path.parent() == Some(Project::source())
-                && path
-                    .file_stem()
-                    .is_some_and(|stem| stem == name || stem.starts_with(prefix.as_str()))
-        })
+        let taken = |module: &str| module == name || module.starts_with(prefix.as_str());
+        let source = |path: &Utf8PathBuf| {
+            path.parent() == Some(Project::source()) && path.file_stem().is_some_and(taken)
+        };
+        self.project.fs.files().iter().any(source)
+            || self
+                .project
+                .compiled_modules()
+                .keys()
+                .any(|name| taken(name))
     }
 
     fn compile(

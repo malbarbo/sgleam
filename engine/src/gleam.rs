@@ -46,7 +46,9 @@ use crate::{
 pub struct Project {
     pub fs: InMemoryFileSystem,
     backend: Backend,
-    stdlib: imbl::HashMap<EcoString, ModuleInterface>,
+    /// The interfaces of the modules that are compiled and have no source in
+    /// `source`: the ones of the stdlib, at least.
+    compiled: imbl::HashMap<EcoString, ModuleInterface>,
     /// One generator for every package, as an interface keeps the ids of its
     /// type variables and the next package must not reuse them.
     ids: UniqueIdGenerator,
@@ -98,7 +100,7 @@ impl Project {
         let mut project = Project {
             fs: InMemoryFileSystem::new(),
             backend,
-            stdlib: imbl::HashMap::new(),
+            compiled: imbl::HashMap::new(),
             ids: UniqueIdGenerator::new(),
         };
 
@@ -121,7 +123,7 @@ impl Project {
             .expect("Write a file in memory");
         let mut interfaces = imbl::HashMap::new();
         let stdlib = project.compile_stdlib(&mut interfaces);
-        project.stdlib = interfaces;
+        project.compiled = interfaces;
         (project, stdlib)
     }
 
@@ -157,10 +159,10 @@ impl Project {
             .strip_suffix(".mjs")
     }
 
-    /// The interfaces of the stdlib modules, which a compilation of the user's
-    /// package starts from.
-    pub fn stdlib_modules(&self) -> imbl::HashMap<EcoString, ModuleInterface> {
-        self.stdlib.clone()
+    /// The interfaces of the stdlib modules, and of the others that have no
+    /// source to compile, which a compilation of the user's package starts from.
+    pub fn compiled_modules(&self) -> imbl::HashMap<EcoString, ModuleInterface> {
+        self.compiled.clone()
     }
 
     /// The path the compiled JavaScript uses for a source file: relative to the
@@ -247,7 +249,7 @@ impl Project {
     pub fn compile(&mut self, repl: bool) -> Result<Vec<Module>, Error> {
         self.compile_with_modules(
             Rc::new(ConsoleWarningEmitter::with_repl(repl)),
-            &mut self.stdlib_modules(),
+            &mut self.compiled_modules(),
             &mut imbl::HashMap::new(),
         )
     }
@@ -256,7 +258,7 @@ impl Project {
     pub fn compile_quietly(&mut self) -> Result<Vec<Module>, Error> {
         self.compile_with_modules(
             Rc::new(VectorWarningEmitterIO::new()),
-            &mut self.stdlib_modules(),
+            &mut self.compiled_modules(),
             &mut imbl::HashMap::new(),
         )
     }
@@ -621,7 +623,7 @@ impl WebAssemblyBuild {
     pub fn new(paths: &[Utf8PathBuf]) -> Result<WebAssemblyBuild, Error> {
         let (mut project, mut modules) = Project::new(Backend::WebAssembly);
         let files = copy_files(&mut project, paths)?;
-        let mut interfaces = project.stdlib_modules();
+        let mut interfaces = project.compiled_modules();
         modules.extend(project.compile_with_modules(
             Rc::new(ConsoleWarningEmitter::with_repl(false)),
             &mut interfaces,
@@ -638,10 +640,19 @@ impl WebAssemblyBuild {
         &self.built
     }
 
-    /// The project, and every module that a program can reach.
+    /// The project, whose compilations start from the interfaces of the build,
+    /// and every module that a program can reach.
     #[cfg(all(feature = "wamr", not(target_arch = "wasm32")))]
     pub fn into_parts(self) -> (Project, Vec<Module>) {
-        (self.project, self.built.modules)
+        let mut project = self.project;
+        // For this target the compiler takes no module from its cache, so it
+        // would compile again all the ones whose source it finds.
+        project
+            .fs
+            .delete_directory(Project::source())
+            .expect("Delete a directory in memory");
+        project.compiled = self.interfaces;
+        (project, self.built.modules)
     }
 
     /// The program that runs the `main` of `module`.
