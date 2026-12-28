@@ -12,7 +12,7 @@ default = ["wasmtime"]
 wasmtime = ["dep:wasmtime"]
 # Run `sgleam wasm` on the fast interpreter of WAMR, also when `wasmtime` is
 # on. It needs cmake and the source of WAMR in WAMR_DIR.
-wamr = ["dep:srepl", "dep:wasmparser"]
+wamr = ["srepl/wamr", "dep:wasmparser"]
 
 [dependencies]
 # The UTF-8 paths of the compiler and of the files the user gives.
@@ -59,6 +59,10 @@ tracing = "0.1.40"
 # The width of the text above the underline in a coverage report.
 unicode-width = "0.2"
 
+# The `:` commands of the REPL (shell.rs). With its feature `wamr` it builds
+# WAMR, and runs a program on it.
+srepl = { git = "https://github.com/malbarbo/srepl.git", branch = "main", default-features = false }
+
 [build-dependencies]
 # Pack the stdlib, which the engine unpacks into the in-memory project.
 flate2 = "1"
@@ -73,8 +77,6 @@ ctrlc = "3.4.6"
 # Grows the stack of QuickJS (quickjs.rs) and of wasmtime
 # (webassembly/wasmtime.rs).
 stacker = "0.1.23"
-# Builds WAMR, and runs a program on it.
-srepl = { git = "https://github.com/malbarbo/srepl.git", branch = "main", optional = true, default-features = false, features = ["wamr"] }
 # Writes the logs of tracing (logger.rs).
 tracing-subscriber = { version = "0.3.18", features = ["fmt"] }
 # Runs a program of the webassembly backend of gleam. gc-copying is the

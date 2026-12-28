@@ -2091,6 +2091,15 @@ fn repl_unknown_command() {
     assert_snapshot!(strip_repl_suffix(&out));
 }
 
+/// The shell takes two colons for the code of a language, such as C++, so it is
+/// the compiler that refuses them.
+#[test]
+fn repl_two_colons_are_no_command() {
+    let (out, err) = run_sgleam_cmd(&["repl", "-q"], Some("::abc"));
+    assert_eq!(out, "");
+    assert!(err.contains("Syntax error"), "got: {err}");
+}
+
 #[test]
 fn repl_input_the_file_ends_in_the_middle_of() {
     let (_, err) = run_sgleam_cmd(

@@ -1,7 +1,11 @@
 use std::cell::RefCell;
 use std::path::PathBuf;
+use std::rc::Rc;
 
-use engine::input::complete;
+use engine::{
+    engine::Engine,
+    shell::{Completion, Enter, Shell},
+};
 use rustyline::{
     Cmd, ConditionalEventHandler, Context, Editor, Event, EventContext, EventHandler, Helper,
     Hinter, KeyCode, KeyEvent, Modifiers, Movement, Prompt, RepeatCount, Result, Validator,
@@ -14,6 +18,36 @@ use rustyline::{
 
 const HISTORY_FILE: &str = "history";
 
+/// What the shell answers for a key.
+pub trait Keys {
+    fn enter(&mut self, input: &str, cursor: usize) -> Enter;
+    fn complete(&mut self, input: &str, cursor: usize) -> Completion;
+}
+
+impl<E: Engine> Keys for Shell<E> {
+    fn enter(&mut self, input: &str, cursor: usize) -> Enter {
+        Shell::enter(self, input, cursor)
+    }
+
+    fn complete(&mut self, input: &str, cursor: usize) -> Completion {
+        Shell::complete(self, input, cursor)
+    }
+}
+
+thread_local! {
+    /// The shell of the reader. The handler of a key has to be `Send`, which
+    /// the shell is not, so it finds the shell here, in the thread that reads.
+    static KEYS: RefCell<Option<Rc<RefCell<dyn Keys>>>> = const { RefCell::new(None) };
+}
+
+/// Asks the shell of the reader.
+fn ask<T>(question: impl FnOnce(&mut dyn Keys) -> T) -> T {
+    KEYS.with_borrow(|keys| {
+        let keys = keys.as_ref().expect("a reader has a shell");
+        question(&mut *keys.borrow_mut())
+    })
+}
+
 pub struct ReplReader {
     // `next` takes the editor to read and gives it back, except on the read
     // that ends the session, which is how the iteration stops.
@@ -21,7 +55,9 @@ pub struct ReplReader {
 }
 
 impl ReplReader {
-    pub fn new(completions: Vec<String>, theme: Theme) -> Result<ReplReader> {
+    /// A reader whose keys do what `keys` answers, which nothing may borrow
+    /// while the reader reads. A thread has one reader at a time.
+    pub fn new(keys: Rc<RefCell<dyn Keys>>, theme: Theme) -> Result<ReplReader> {
         let config = rustyline::Config::builder()
             .completion_type(rustyline::CompletionType::List)
             .build();
@@ -31,7 +67,6 @@ impl ReplReader {
 
         editor.set_helper(Some(InputHelper {
             validator: CompleteInputValidator::default(),
-            completions,
             color,
             theme,
         }));
@@ -63,16 +98,10 @@ impl ReplReader {
             }
         }
 
+        KEYS.set(Some(keys));
         Ok(ReplReader {
             editor: Some(editor),
         })
-    }
-
-    /// The names Tab offers, which grow with every input the repl takes.
-    pub fn set_completions(&mut self, completions: Vec<String>) {
-        if let Some(helper) = self.editor.as_mut().and_then(Editor::helper_mut) {
-            helper.completions = completions;
-        }
     }
 
     pub fn set_theme(&mut self, theme: Theme) {
@@ -147,6 +176,7 @@ impl Drop for ReplReader {
         if let Some(editor) = self.editor.as_mut() {
             save_history(editor);
         }
+        KEYS.set(None);
     }
 }
 
@@ -179,7 +209,6 @@ fn history_path() -> Option<PathBuf> {
 struct InputHelper {
     #[rustyline(Validator)]
     validator: CompleteInputValidator,
-    completions: Vec<String>,
     color: bool,
     theme: Theme,
 }
@@ -188,8 +217,11 @@ impl Completer for InputHelper {
     type Candidate = String;
 
     fn complete(&self, line: &str, pos: usize, _ctx: &Context<'_>) -> Result<(usize, Vec<String>)> {
-        let (start, candidates) = complete(&self.completions, line, pos);
-        Ok((start, candidates.into_iter().map(String::from).collect()))
+        Ok(match ask(|keys| keys.complete(line, pos)) {
+            Completion::Candidates { start, names } => (start, names),
+            // `TabHandler` writes the spaces of an indentation.
+            Completion::Nothing | Completion::Indent(_) => (pos, vec![]),
+        })
     }
 }
 
@@ -422,7 +454,7 @@ struct CompleteInputValidator {
 
 impl Validator for CompleteInputValidator {
     fn validate(&self, ctx: &mut ValidationContext) -> Result<ValidationResult> {
-        let result = validate(ctx.input());
+        let result = ask(|keys| validate(keys, ctx.input()));
         *self.pending.borrow_mut() = match result {
             ValidationResult::Incomplete => ctx.input().into(),
             _ => String::new(),
@@ -434,11 +466,10 @@ impl Validator for CompleteInputValidator {
 /// Returns `Valid` if the line the user just ended is the whole input,
 /// `Invalid` otherwise, which only the parser can say. The prompt in the
 /// browser asks the same function through the `repl_ready` export.
-fn validate(input: &str) -> ValidationResult {
-    if engine::shell::ready_state(input, input.len()) < 0 {
-        ValidationResult::Valid(None)
-    } else {
-        ValidationResult::Incomplete
+fn validate(keys: &mut dyn Keys, input: &str) -> ValidationResult {
+    match keys.enter(input, input.len()) {
+        Enter::Run => ValidationResult::Valid(None),
+        Enter::Open(_) => ValidationResult::Incomplete,
     }
 }
 
@@ -455,11 +486,10 @@ impl ConditionalEventHandler for AutoIndentHandler {
         _positive: bool,
         ctx: &EventContext,
     ) -> Option<Cmd> {
-        let ready = engine::shell::ready_state(ctx.line(), ctx.pos());
-        if ready < 0 {
-            return None; // rustyline's own Enter, which accepts the line
+        match ask(|keys| keys.enter(ctx.line(), ctx.pos())) {
+            Enter::Run => None, // rustyline's own Enter, which accepts the line
+            Enter::Open(indent) => Some(open_line(&ctx.line()[ctx.pos()..], indent)),
         }
-        Some(open_line(&ctx.line()[ctx.pos()..], ready as usize))
     }
 }
 
@@ -554,14 +584,34 @@ impl ConditionalEventHandler for AutoDedent {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
+
     use indoc::indoc;
     use rustyline::validate::ValidationResult;
     use rustyline::{Cmd, Movement};
 
+    use engine::{
+        gleam::Project,
+        host::HostOptions,
+        quickjs::QuickJsEngine,
+        repl::Repl,
+        shell::{Shell, new_shell},
+    };
+
     use crate::repl_reader::{open_line, validate};
 
+    thread_local! {
+        static SHELL: RefCell<Shell<QuickJsEngine>> = {
+            let project = Project::default();
+            let engine = QuickJsEngine::new(project.fs.clone(), HostOptions::default())
+                .expect("start the engine");
+            RefCell::new(new_shell(Repl::new(project, None, engine)))
+        };
+    }
+
     fn incomplete(input: &str) -> bool {
-        matches!(validate(input), ValidationResult::Incomplete)
+        SHELL
+            .with_borrow_mut(|shell| matches!(validate(shell, input), ValidationResult::Incomplete))
     }
 
     #[test]

@@ -24,7 +24,7 @@ use engine::{
     quickjs::QuickJsEngine,
     repl::Repl,
     run::{run_main, run_test, run_test_coverage},
-    shell::{Shell, Status, welcome_message},
+    shell::{self, Arg, Command as ShellCommand, Outcome, Status, welcome_message},
     webassembly,
 };
 use gleam_core::{
@@ -32,7 +32,12 @@ use gleam_core::{
     javascript::set_bigint_enabled,
 };
 use repl_reader::Theme;
-use std::{cell::Cell, num::NonZeroU32, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    num::NonZeroU32,
+    rc::Rc,
+    time::Duration,
+};
 
 fn number_arg() -> impl bpaf::Parser<bool> {
     bpaf::short('n')
@@ -450,7 +455,7 @@ fn repl(paths: &[Utf8PathBuf], options: HostOptions) -> Result<Repl<QuickJsEngin
 }
 
 /// Reads and runs the inputs of the user in the REPL that `repl` makes.
-fn run_interactive<E: Engine>(
+fn run_interactive<E: Engine + 'static>(
     quiet: bool,
     repl: impl FnOnce() -> Result<Repl<E>, SgleamError>,
 ) -> Result<(), SgleamError> {
@@ -460,38 +465,39 @@ fn run_interactive<E: Engine>(
         print!("{}", welcome_message());
     }
 
-    let mut shell = Shell::new(repl()?);
-    shell.add(
-        ":theme",
-        Some("[light|dark]"),
-        "Show or switch the theme",
-        theme_action(theme.clone()),
-    );
+    let mut shell = shell::new_shell(repl()?);
+    shell.add(theme_command(theme.clone()));
+    let shell = Rc::new(RefCell::new(shell));
 
-    let mut reader = repl_reader::ReplReader::new(shell.completions(), theme.get())
+    let mut reader = repl_reader::ReplReader::new(shell.clone(), theme.get())
         .map_err(|e| SgleamError::Other(e.into()))?;
     while let Some(input) = reader.next() {
-        if shell.run(&input) == Status::Quit {
+        if let Status::Quit(_) = shell::run(&mut shell.borrow_mut(), &input) {
             break;
         }
-        reader.set_completions(shell.completions());
         reader.set_theme(theme.get());
     }
 
     Ok(())
 }
 
-fn theme_action(theme: Rc<Cell<Theme>>) -> impl FnMut(&str) -> Result<(), String> {
-    move |name| {
-        if name.is_empty() {
-            println!("{}", theme.get().name());
-            return Ok(());
-        }
-        let Some(chosen) = Theme::parse(name) else {
-            return Err(format!("Unknown theme: {name}. Use 'light' or 'dark'."));
-        };
-        theme.set(chosen);
-        config::save(chosen).map_err(|e| format!("Could not save the theme: {e}"))?;
-        Ok(())
+/// `:theme`, which shows the theme of the prompt or switches it.
+fn theme_command<E: Engine>(theme: Rc<Cell<Theme>>) -> ShellCommand<Repl<E>> {
+    ShellCommand {
+        name: ":theme",
+        arg: Arg::Word("[light|dark]"),
+        help: "Show or switch the theme",
+        action: Box::new(move |_, name, out| {
+            if name.is_empty() {
+                *out += &format!("{}\n", theme.get().name());
+            } else {
+                let Some(chosen) = Theme::parse(name) else {
+                    return Err(format!("Unknown theme: {name}. Use 'light' or 'dark'."));
+                };
+                theme.set(chosen);
+                config::save(chosen).map_err(|e| format!("Could not save the theme: {e}"))?;
+            }
+            Ok(Outcome::Ran(Duration::ZERO))
+        }),
     }
 }

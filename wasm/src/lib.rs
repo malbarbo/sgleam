@@ -7,12 +7,12 @@ use engine::{
     format,
     gleam::{Project, get_module},
     host::HostOptions,
-    input, panic,
+    panic,
     program::examples,
     quickjs::QuickJsEngine,
     repl::Repl,
     run::{run_modules_coverage, run_modules_tests},
-    shell::{self, Shell},
+    shell::{self, Completion, Enter, Shell, Status},
 };
 use gleam_core::build::Module;
 use std::{
@@ -120,7 +120,7 @@ fn leak_session(
 ) -> *mut Session {
     match repl {
         Ok(repl) => Box::leak(Box::new(Session {
-            shell: Shell::new(repl),
+            shell: shell::new_shell(repl),
             coverage,
         })),
         Err(err) => {
@@ -312,20 +312,29 @@ pub unsafe extern "C" fn repl_run(repl: *mut Session, ptr: *mut u8, len: usize) 
     init();
     assert!(!repl.is_null());
     let repl = unsafe { &mut *repl };
-    repl.shell.run(&new_string(ptr, len)) as u32
+    match shell::run(&mut repl.shell, &new_string(ptr, len)) {
+        Status::Ok => 0,
+        Status::Error => 1,
+        Status::Quit(_) => 2,
+    }
 }
 
 /// `repl_ready` (see SimpleCode's ENGINE.md). `cursor` is a byte offset into
 /// the text, as `repl_complete` takes one.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn repl_ready(
-    _repl: *mut Session,
+    repl: *mut Session,
     ptr: *mut u8,
     len: usize,
     cursor: usize,
 ) -> i32 {
     init();
-    shell::ready_state(&new_string(ptr, len), cursor)
+    assert!(!repl.is_null());
+    let repl = unsafe { &mut *repl };
+    match repl.shell.enter(&new_string(ptr, len), cursor) {
+        Enter::Run => -1,
+        Enter::Open(indent) => indent as i32,
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -350,15 +359,13 @@ pub unsafe extern "C" fn repl_complete(
 ) -> *mut std::ffi::c_char {
     init();
     assert!(!repl.is_null());
-    let state = unsafe { &*repl };
+    let repl = unsafe { &mut *repl };
     let text = new_string(text_ptr, text_len);
-    let names = state.shell.completions();
-    let (start, candidates) = input::complete(&names, &text, cursor_pos);
-
-    // Nothing to offer, which is also what an empty word gives back.
-    if candidates.is_empty() {
-        return ptr::null_mut();
-    }
+    let (start, candidates) = match repl.shell.complete(&text, cursor_pos) {
+        Completion::Candidates { start, names } => (start, names),
+        Completion::Indent(spaces) => return to_cstr(format!("i {spaces}")),
+        Completion::Nothing => return ptr::null_mut(),
+    };
 
     // The offset, then one candidate per line, so that a candidate can carry
     // the space that follows it -- `import ` leaves the caret past it.

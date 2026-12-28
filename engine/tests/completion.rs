@@ -7,7 +7,6 @@ use engine::{
     host::HostOptions,
     quickjs::QuickJsEngine,
     repl::Repl,
-    shell::Shell,
 };
 use indoc::indoc;
 
@@ -135,20 +134,4 @@ fn completion_user_module_names() {
     assert!(c.contains(&"Three".to_string()));
     assert!(c.contains(&"Num3".to_string()));
     assert!(c.contains(&"user.one".to_string()));
-}
-
-#[test]
-fn completion_of_what_cannot_stand_alone_carries_a_space() {
-    let shell = Shell::new(new_repl());
-    let c = shell.completions();
-    // The completion hands over a keyword that opens something ready for what
-    // follows, exactly as it hands over a command that takes an argument.
-    for name in ["import ", "let ", "case ", "pub ", ":type "] {
-        assert!(c.contains(&name.to_string()), "expected {name:?}");
-    }
-    // The completion hands over a keyword that stands on its own as it is:
-    // after `Ok` comes a `(`, and after `todo` comes nothing.
-    for name in ["Ok", "todo", "fn", ":quit"] {
-        assert!(c.contains(&name.to_string()), "expected {name:?}");
-    }
 }

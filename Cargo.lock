@@ -4621,7 +4621,7 @@ dependencies = [
 [[package]]
 name = "srepl"
 version = "0.1.0"
-source = "git+https://github.com/malbarbo/srepl.git?branch=main#cd99703b6b446c89720a5759ddbed5fa9d40f6e9"
+source = "git+https://github.com/malbarbo/srepl.git?branch=main#0bfe7aa098ac553e18dd45798e928c8ee79322f7"
 dependencies = [
  "cc",
  "libc",

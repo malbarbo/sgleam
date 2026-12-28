@@ -239,6 +239,8 @@ native binary and in the browser.
 - `engine/src/webassembly_program.rs`: builds the program of `sgleam wasm`.
   `engine/src/webassembly.rs` runs it on wasmtime, or on WAMR with the
   feature `wamr`. The crate `srepl`, of the same author, builds WAMR.
+- `engine/src/shell.rs`: the `:` commands and the keys of the REPL, over the
+  shell of `srepl`, for the terminal and for the page.
 - `engine/src/webassembly/repl.rs`: the engine of `sgleam wasm-repl`, which
   runs on WAMR alone.
 - `cli/`: the `sgleam` binary. `cli/tests/integration.rs` has one test per

@@ -102,8 +102,9 @@ pub fn complete<'a>(names: &'a [String], text: &str, cursor: usize) -> (usize, V
 }
 
 /// Returns `true` if no name of the language has the char in it, so the word
-/// being completed ends at it. `:` and `.` are in a name here, as the commands
-/// start with one and the qualified names carry the other.
+/// being completed ends at it. `.` is in a name here, as the qualified names
+/// carry one, and so is `:`, so that a command typed after the start of the
+/// input is not completed as a name.
 fn is_break_char(c: char) -> bool {
     !c.is_alphanumeric() && c != '_' && c != ':' && c != '.'
 }
