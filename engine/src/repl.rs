@@ -689,11 +689,14 @@ impl<E: Engine> Repl<E> {
 
     /// One expression, wrapped so that running it prints its value. On
     /// WebAssembly the type of the value picks what prints it, so the
-    /// expression goes alone, and `run_value` prints it.
+    /// expression goes in a block of its own, and `run_value` prints it. The
+    /// block keeps a `-` at its start away from the line before.
     fn expr_body(&self, input: &Rc<str>, expr: SrcSpan) -> Source {
         let mut body = Source::new();
         if self.engine.target() == Target::WebAssembly {
+            body.write("{\n");
             body.copy(input, expr);
+            body.write("\n}");
             return body;
         }
         swrite!(body, "{}({{\n", self.repl_print);

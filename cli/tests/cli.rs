@@ -1875,6 +1875,13 @@ fn repl_imports_only_the_types_the_input_writes() {
     assert!(!expr.contains("type U"), "{expr}");
 }
 
+/// Gleam reads a `-` at the start of a line as the operator of the line before.
+#[test]
+fn repl_expression_that_starts_with_a_minus() {
+    let out = repl_exec("let x = 1\n-x\n:type -x\n-x + 3");
+    assert_eq!(out, "1\n-1\nInt\n2");
+}
+
 #[test]
 fn repl_fn_calling_fn() {
     assert_eq!(
