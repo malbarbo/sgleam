@@ -4356,25 +4356,17 @@ fn wasm_repl_runs_a_world_that_an_earlier_input_made() {
     assert_eq!(err, "");
 }
 
+/// Runs `inputs` in `sgleam wasm-repl` with `source` as its module, sends it
+/// Ctrl-C when it prints `"started"`, and gives what it prints after that.
 #[cfg(all(unix, feature = "wamr"))]
-#[test]
-fn wasm_repl_goes_on_after_an_interrupt() {
+fn interrupt_wasm_repl(source: &str, inputs: &str) -> String {
     use std::io::{BufRead, BufReader, Read, Write};
     use std::process::Stdio;
 
-    let (_dir, mut child) = spawn_sgleam(
-        "wasm-repl",
-        indoc! {"
-            pub fn loop(n: Int) -> Int {
-              loop(n + 1)
-            }
-        "},
-        Stdio::piped(),
-        Stdio::null(),
-    );
+    let (_dir, mut child) = spawn_sgleam("wasm-repl", source, Stdio::piped(), Stdio::null());
     let mut stdin = child.stdin.take().expect("the stdin of sgleam");
     stdin
-        .write_all(b"let x = 1\n{ echo \"started\" loop(x) }\nx\n")
+        .write_all(inputs.as_bytes())
         .expect("write the session");
     let mut stdout = BufReader::new(child.stdout.take().expect("the stdout of sgleam"));
     let mut line = String::new();
@@ -4390,7 +4382,95 @@ fn wasm_repl_goes_on_after_an_interrupt() {
     let mut rest = String::new();
     stdout.read_to_string(&mut rest).expect("read the stdout");
     assert_eq!(status.code(), Some(0));
+    rest
+}
+
+#[cfg(all(unix, feature = "wamr"))]
+#[test]
+fn wasm_repl_goes_on_after_an_interrupt() {
+    let rest = interrupt_wasm_repl(
+        indoc! {"
+            pub fn loop(n: Int) -> Int {
+              loop(n + 1)
+            }
+        "},
+        "let x = 1\n{ echo \"started\" loop(x) }\nx\n",
+    );
     assert_eq!(rest, "1\n");
+}
+
+/// The Ctrl-C comes while the first program of the session makes the text of
+/// the value, which has 9 MB, and prints none of it.
+#[cfg(all(unix, feature = "wamr"))]
+#[test]
+fn wasm_repl_goes_on_after_an_interrupt_of_a_print() {
+    let rest = interrupt_wasm_repl(
+        indoc! {"
+            import gleam/list
+
+            pub fn ones() -> List(Int) {
+              list.repeat(1, 3_000_000)
+            }
+        "},
+        "let x = 1\n{ let l = ones() echo \"started\" l }\nx\n",
+    );
+    assert_eq!(rest, "1\n");
+}
+
+/// Runs `inputs` in `sgleam wasm-repl`, with a constructor `N` and a function
+/// `deep` whose value has more levels than the stack has room for.
+#[cfg(feature = "wamr")]
+fn wasm_repl_with_a_deep_value(inputs: &str) -> (String, String) {
+    let definitions = indoc! {"
+        import gleam/string
+        import sgleam/color as c
+        pub type Deep { E N(Deep) }
+        pub fn nest(n: Int, deep: Deep) -> Deep { case n { 0 -> deep _ -> nest(n - 1, N(deep)) } }
+    "};
+    run_sgleam_cmd(
+        &["wasm-repl", "-q"],
+        Some(&format!("{definitions}{inputs}")),
+    )
+}
+
+/// The first program of the session prints every value, so the names that a
+/// print receives have to go when it does not end.
+#[cfg(feature = "wamr")]
+#[test]
+fn wasm_repl_forgets_the_names_of_a_print_that_overflows() {
+    let (out, err) = wasm_repl_with_a_deep_value(indoc! {"
+        c.red
+        nest(1000000, E)
+        string.inspect(c.red)
+        c.red"
+    });
+    let (first, rest) = out.split_once("Stack overflow\n").expect("an overflow");
+    assert_eq!(first, "c.red\n");
+    let rest: Vec<_> = rest
+        .lines()
+        .filter(|line| !line.starts_with("  "))
+        .collect();
+    assert_eq!(rest, [r#""color.red""#, "c.red"]);
+    assert_eq!(err, "");
+}
+
+/// A failure of `f` happens in the code of the program that made it, which a
+/// later program calls, and the first one prints it.
+#[test]
+fn repl_prints_the_failure_of_a_closure_of_an_earlier_input() {
+    let (out, err) = run_sgleam_cmd(
+        &["repl", "-q"],
+        Some(indoc! {r#"
+            let f = fn(x) { case x { 0 -> panic as "zero" _ -> x } }
+            f(1)
+            f(0)
+            echo f(2)
+            f(3)"#
+        }),
+    );
+    assert_eq!(err, "");
+    assert!(out.contains("zero"), "{out}");
+    assert!(out.ends_with("2\n2\n3\n"), "{out}");
 }
 
 /// What the terminal of `script` shows after the alternate screen of a world

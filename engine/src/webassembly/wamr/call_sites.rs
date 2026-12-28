@@ -23,8 +23,7 @@ enum Target {
 pub(super) enum Callee {
     /// A function of the program that made the call.
     Function(u32),
-    /// A function of another program, which only a target that the program
-    /// computes can be.
+    /// A function of another program, which the program imports or computes.
     Foreign,
 }
 
@@ -40,6 +39,8 @@ struct Body {
 /// The calls in the code of a program, with their lines.
 pub(super) struct CallSites {
     bodies: HashMap<u32, Body>,
+    /// How many functions the program imports, which are the first ones.
+    imports: u32,
     lines: Lines,
 }
 
@@ -49,9 +50,11 @@ impl CallSites {
         let Some(lines) = Lines::of(program)? else {
             return Ok(None);
         };
+        let (imports, bodies) = bodies(program)?;
         Ok(Some(CallSites {
+            bodies,
+            imports,
             lines,
-            bodies: bodies(program)?,
         }))
     }
 
@@ -95,7 +98,11 @@ impl CallSites {
             let Target::Function(function) = target else {
                 return true;
             };
-            if callee == Callee::Function(function) {
+            let reached = match callee {
+                Callee::Function(callee) => callee == function,
+                Callee::Foreign => function < self.imports,
+            };
+            if reached {
                 return true;
             }
             if seen.insert(function)
@@ -108,18 +115,21 @@ impl CallSites {
     }
 }
 
-/// The calls of each function of `program`, by the index of the function.
-fn bodies(program: &[u8]) -> wasmparser::Result<HashMap<u32, Body>> {
+/// How many functions `program` imports, and the calls of each one that it has,
+/// by the index of the function.
+fn bodies(program: &[u8]) -> wasmparser::Result<(u32, HashMap<u32, Body>)> {
     let mut bodies = HashMap::new();
+    let mut imported = 0;
     let mut index = 0;
     for payload in Parser::new(0).parse_all(program) {
         match payload? {
             Payload::ImportSection(imports) => {
                 for import in imports.into_imports() {
                     if let TypeRef::Func(_) | TypeRef::FuncExact(_) = import?.ty {
-                        index += 1;
+                        imported += 1;
                     }
                 }
+                index = imported;
             }
             Payload::CodeSectionEntry(code) => {
                 let start = code.range().start;
@@ -150,7 +160,7 @@ fn bodies(program: &[u8]) -> wasmparser::Result<HashMap<u32, Body>> {
             _ => {}
         }
     }
-    Ok(bodies)
+    Ok((imported, bodies))
 }
 
 #[cfg(test)]
@@ -174,16 +184,21 @@ mod tests {
 
     /// The calls in a module as the one of `calls`.
     fn sites(functions: &str, lines: &[(u8, u8)]) -> CallSites {
+        sites_of(0, functions, lines)
+    }
+
+    /// As `sites`, where the function with the lines is `function`.
+    fn sites_of(function: u8, functions: &str, lines: &[(u8, u8)]) -> CallSites {
         let lines: String = std::iter::once(format!("\\{:02x}", lines.len()))
             .chain(
                 lines
                     .iter()
-                    .map(|(offset, line)| format!("\\00\\{offset:02x}\\{line:02x}")),
+                    .map(|(offset, line)| format!("\\{function:02x}\\{offset:02x}\\{line:02x}")),
             )
             .collect();
         let program = wat::parse_str(format!(
             r#"(module {functions}
-                (@custom "gleam.lines" "\02\01f\0bsrc/m.gleam" "\01\00\00\01" "{lines}"))"#
+                (@custom "gleam.lines" "\02\01f\0bsrc/m.gleam" "\01\{function:02x}\00\01" "{lines}"))"#
         ))
         .expect("a valid module");
         CallSites::of(&program)
@@ -266,6 +281,26 @@ mod tests {
         assert_eq!(
             call.map(|call| call.to_string()).as_deref(),
             Some("at f (m.gleam:6)")
+        );
+    }
+
+    #[test]
+    fn a_call_of_an_import_reaches_a_function_of_another_program() {
+        let functions = r#"(import "repl" "g" (func))
+            (func (call 0) (call 2) (call 3)) (func) (func (return_call 0))"#;
+        let line = |lines: &[(u8, u8)]| {
+            sites_of(1, functions, lines)
+                .call(1, Callee::Foreign, &ReplFiles::default())
+                .map(|call| call.to_string())
+        };
+        // The second call reaches only a function of the program.
+        assert_eq!(
+            line(&[(1, 5), (3, 6), (5, 5)]).as_deref(),
+            Some("at f (m.gleam:5)")
+        );
+        assert_eq!(
+            line(&[(1, 5), (3, 6), (5, 7)]).as_deref(),
+            Some("at f (m.gleam)")
         );
     }
 

@@ -1,6 +1,7 @@
 //! The engine of a REPL on WebAssembly. Each run is a program of its own, with
-//! the code of every module that it reaches, and reads the values of the
-//! earlier inputs from the programs that computed them.
+//! the code of every module that it reaches, except the functions of `SHARED`,
+//! which it calls in the first program. It reads the values of the earlier
+//! inputs from the programs that computed them.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -12,9 +13,7 @@ use ecow::EcoString;
 use gleam_core::ast::TypedModule;
 use gleam_core::build::{Module, Target};
 use gleam_core::config::{WasmFunction, WebAssemblyConfig};
-use gleam_core::webassembly::{
-    self, FailureTag, Once, RuntimeModule, Session as Link, runtime_modules,
-};
+use gleam_core::webassembly::{self, Once, Place, RuntimeModule, Session as Link, runtime_modules};
 
 use src_span::LineNumbers;
 
@@ -26,8 +25,10 @@ use crate::host::HostOptions;
 use crate::repl::{HOOKS, Repl};
 use crate::target_support::missing_function;
 
-/// The name of the tag of a failure, among the exports of a session.
-const FAILURE_TAG: &str = "failure";
+/// The functions of `HOOKS` that only the first program has. They call all that
+/// prints a value, an `echo` or a failure, which is nearly all of a program
+/// that has it.
+const SHARED: [&str; 5] = ["print", "print_text", "run", "set_names", "show"];
 
 /// A REPL that runs on WebAssembly, with the first of `paths`, which imports
 /// the rest, in its scope.
@@ -65,6 +66,8 @@ struct State {
 /// What the generation of a program needs.
 struct Generator {
     config: WebAssemblyConfig,
+    /// The functions of `SHARED`.
+    shared: Vec<WasmFunction>,
     runtime: Vec<RuntimeModule>,
     /// Every module that a program can reach, of the stdlib and of the library
     /// of sgleam too.
@@ -83,21 +86,11 @@ impl WebAssemblyEngine {
         options: HostOptions,
         io: Io,
     ) -> Result<WebAssemblyEngine, SgleamError> {
-        let mut generator = Generator {
-            config: repl_config(),
-            runtime: runtime_modules(),
-            modules: vec![],
-            lines: HashMap::new(),
-            computed: vec![],
-        };
-        generator.add_modules(modules);
+        let generator = Generator::new(modules);
         let mut session = Session::new(options, io)?;
-        // The `main` of the hooks does nothing. This program has the tag, so the ones of the inputs are all
-        // linked in the same way.
-        session.run(Program {
-            wasm: generator.program(HOOKS, None, FailureTag::Defined)?,
-            exports: vec![FAILURE_TAG.into()],
-        })?;
+        // The `main` of the hooks does nothing. This program has what the ones
+        // of the inputs share, so these are all linked in the same way.
+        session.run(generator.program(HOOKS, None, Place::First)?)?;
         Ok(WebAssemblyEngine(Rc::new(RefCell::new(State {
             session,
             generator,
@@ -134,19 +127,32 @@ impl State {
         // The files stay with the session also when the program does not run.
         session.add_files(files);
         generator.check_target(module, &main)?;
-        let wasm = generator.program(module, computes.as_ref(), FailureTag::Imported)?;
+        let place = Place::Later {
+            computed: &generator.computed,
+        };
+        let program = generator.program(module, computes.as_ref(), place)?;
         // Nothing imports the module of a `main`.
         generator.remove_module(module);
-        let elapsed = session.run(Program {
-            wasm,
-            exports: computes.iter().map(|once| once.name().into()).collect(),
-        })?;
+        let elapsed = session.run(program)?;
         generator.computed.extend(computes);
         Ok(elapsed)
     }
 }
 
 impl Generator {
+    fn new(modules: Vec<Module>) -> Generator {
+        let mut generator = Generator {
+            config: repl_config(),
+            shared: SHARED.map(hook).into(),
+            runtime: runtime_modules(),
+            modules: vec![],
+            lines: HashMap::new(),
+            computed: vec![],
+        };
+        generator.add_modules(modules);
+        generator
+    }
+
     fn add_modules(&mut self, modules: Vec<Module>) {
         for module in modules {
             self.lines
@@ -186,8 +192,8 @@ impl Generator {
         &self,
         name: &str,
         computes: Option<&Once>,
-        tag: FailureTag,
-    ) -> Result<Vec<u8>, SgleamError> {
+        place: Place<'_>,
+    ) -> Result<Program, SgleamError> {
         let modules: HashMap<EcoString, &TypedModule> = self
             .modules
             .iter()
@@ -195,11 +201,11 @@ impl Generator {
             .collect();
         let module = self.module(name);
         let link = Link {
+            place,
+            shared: &self.shared,
             computes,
-            computed: &self.computed,
-            tag,
         };
-        webassembly::module(
+        let wasm = webassembly::module(
             &module.ast,
             &modules,
             &self.lines,
@@ -215,7 +221,19 @@ impl Generator {
                 src: module.code.clone(),
                 error,
             })
+        })?;
+        Ok(Program {
+            wasm,
+            exports: link.exports().into_iter().map(Into::into).collect(),
         })
+    }
+}
+
+/// The function `function` of `HOOKS`.
+fn hook(function: &str) -> WasmFunction {
+    WasmFunction {
+        module: HOOKS.into(),
+        function: function.into(),
     }
 }
 
@@ -223,17 +241,49 @@ impl Generator {
 /// places and the names of the session in what it prints. It runs no test, so an
 /// `assert` calls nothing.
 fn repl_config() -> WebAssemblyConfig {
-    let hook = |function: &str| {
-        Some(WasmFunction {
-            module: HOOKS.into(),
-            function: function.into(),
-        })
-    };
     WebAssemblyConfig {
         assert: None,
-        echo: hook("print"),
-        inspect: hook("show"),
-        start: hook("start"),
+        echo: Some(hook("print")),
+        inspect: Some(hook("show")),
+        start: Some(hook("start")),
         ..webassembly_config()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The size of the program of an input that prints the value `value`.
+    fn size(definitions: &str, value: &str) -> usize {
+        let build = WebAssemblyBuild::new(&[]).expect("a build");
+        let (mut project, mut modules) = build.into_parts();
+        project.write_source(
+            "input.gleam",
+            &format!(
+                "import sgleam/internal/repl\n{definitions}\n\
+                 pub fn main() {{ repl.print_value({value}, []) }}\n"
+            ),
+        );
+        modules.extend(project.compile_quietly().expect("compiled modules"));
+        let place = Place::Later { computed: &[] };
+        Generator::new(modules)
+            .program("input", None, place)
+            .expect("a program")
+            .wasm
+            .len()
+    }
+
+    /// A program has none of the code that prints, which has about 300 kB.
+    #[test]
+    fn the_program_of_an_input_is_small() {
+        for (definitions, value) in [
+            ("", "1 + 2"),
+            ("", "[1, 2, 3]"),
+            ("import gleam/list", "list.map([1, 2], fn(x) { x + 1 })"),
+        ] {
+            let size = size(definitions, value);
+            assert!(size <= 10_000, "{value}: {size} bytes");
+        }
     }
 }
