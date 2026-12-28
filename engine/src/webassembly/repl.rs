@@ -138,7 +138,7 @@ impl WebAssemblyEngine {
         let mut session = Session::new(options, io)?;
         // The `main` of the hooks does nothing. This program has what the ones
         // of the inputs share, so these are all linked in the same way.
-        session.run(generator.program(HOOKS, None, Place::First)?)?;
+        session.load(generator.program(HOOKS, None, Place::First)?)?;
         Ok(WebAssemblyEngine(Rc::new(RefCell::new(State {
             session,
             generator,

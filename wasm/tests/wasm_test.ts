@@ -529,12 +529,19 @@ pub fn f_examples() {
   f()
 }
 `;
-  for (const config of ["", "coverage=true", "target=webassembly"]) {
-    const ctx = await loadWasm({ interruptAfter: 100 });
+  const cases: [string, number][] = [
+    ["", 100],
+    ["coverage=true", 100],
+    ["target=webassembly", 100],
+    // The Stop comes while the page compiles the code.
+    ["target=webassembly", 1],
+  ];
+  for (const [config, interruptAfter] of cases) {
+    const ctx = await loadWasm({ interruptAfter });
     const repl = withSource(ctx.exports, source, config, ctx.exports.repl_new);
     const stderr = ctx.stderr.join("");
     assertEquals(stderr.includes("Interrupted"), true, `${config}: ${stderr}`);
-    // Only JavaScript runs code to open the session, and the Stop ends it.
+    // A Stop also ends the code that JavaScript runs to open the session.
     const opens = config === "target=webassembly";
     assertEquals(repl !== 0, opens, config);
     ctx.exports.repl_destroy(repl);

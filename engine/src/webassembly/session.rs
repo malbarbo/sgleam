@@ -185,6 +185,13 @@ impl Session {
         self.answer(ending.or_interrupted(), elapsed)
     }
 
+    /// As `run`, for a program so short that an interrupt that waits since
+    /// before it does not count.
+    pub fn load(&mut self, program: Program) -> Result<Duration, SgleamError> {
+        let (ending, elapsed) = self.end(program)?;
+        self.answer(ending, elapsed)
+    }
+
     /// Runs `program`, and returns how it ended and the time that it took.
     fn end(&mut self, program: Program) -> Result<(Ending, Duration), SgleamError> {
         let Program { wasm, exports } = program;
