@@ -269,7 +269,12 @@ text, in release builds, before and after at the same time, under load:
 
 ### Wave 2, srepl and simplecode
 
-srepl gets a short plan of its own for these, as its rules ask.
+Done on 2026-12-28, by the plan `plans/done/004-the-page.md` of srepl, from
+`188af2c` to `0bfe7aa` there, with its review. simplecode uses it since `0b227d1`,
+and the user still has to publish it, before step 10 at the latest. Two things for
+the third wave: the `dev` profile of the workspace of sgleam needs `opt-level = 1`
+for srepl and for the crate with the exports, and a cell needs a name without a
+`.`, which `repl1` has.
 
 3. srepl: the host. Before the push, read the files and the tests whole for
    anything private, as it can not be taken back. The toy uses it, so `make
