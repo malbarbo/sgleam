@@ -28,7 +28,7 @@ use crate::target_support::missing_function;
 /// The functions of `HOOKS` that only the first program has. They call all that
 /// prints a value, an `echo` or a failure, which is nearly all of a program
 /// that has it.
-const SHARED: [&str; 5] = ["print", "print_text", "run", "set_names", "show"];
+const SHARED: [&str; 4] = ["print", "print_text", "run", "show"];
 
 /// A REPL that runs on WebAssembly, with the first of `paths`, which imports
 /// the rest, in its scope.
@@ -254,38 +254,33 @@ fn repl_config() -> WebAssemblyConfig {
 mod tests {
     use super::*;
 
-    /// The size of the program of an input that prints the value `value`.
-    fn size(definitions: &str, value: &str) -> usize {
-        let build = WebAssemblyBuild::new(&[]).expect("a build");
-        let (mut project, mut modules) = build.into_parts();
-        project.write_source(
-            "input.gleam",
-            &format!(
-                "import sgleam/internal/repl\n{definitions}\n\
-                 pub fn main() {{ repl.print_value({value}, []) }}\n"
-            ),
-        );
-        modules.extend(project.compile_quietly().expect("compiled modules"));
-        let place = Place::Later { computed: &[] };
-        Generator::new(modules)
-            .program("input", None, place)
-            .expect("a program")
-            .wasm
-            .len()
-    }
-
     /// A program has none of the code that prints, which has about 300 kB.
     #[test]
     fn the_program_of_an_input_is_small() {
-        for (definitions, value) in [
+        let build = WebAssemblyBuild::new(&[]).expect("a build");
+        let (mut project, modules) = build.into_parts();
+        let mut generator = Generator::new(modules);
+        let inputs = [
             ("", "1 + 2"),
             ("", "[1, 2, 3]"),
             ("import gleam/list", "list.map([1, 2], fn(x) { x + 1 })"),
             // The text of an `Int` needs none of the data of the runtime.
             ("pub type Point { Point(x: Int, y: Int) }", "Point(1, 2)"),
             ("import gleam/int", "int.to_string(10)"),
-        ] {
-            let size = size(definitions, value);
+        ];
+        for (number, (definitions, value)) in inputs.iter().enumerate() {
+            let name = format!("input{number}");
+            project.write_source(
+                &format!("{name}.gleam"),
+                &format!(
+                    "import sgleam/internal/repl\n{definitions}\n\
+                     pub fn main() {{ repl.print_value({value}, []) }}\n"
+                ),
+            );
+            generator.add_modules(project.compile_quietly().expect("compiled modules"));
+            let place = Place::Later { computed: &[] };
+            let program = generator.program(&name, None, place).expect("a program");
+            let size = program.wasm.len();
             assert!(size <= 10_000, "{value}: {size} bytes");
         }
     }

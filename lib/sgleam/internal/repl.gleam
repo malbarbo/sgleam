@@ -32,8 +32,7 @@ pub fn start(main: fn() -> a) -> Nil {
 /// As `start.start`, with the place of a failure in the input of the user.
 @internal
 pub fn run(main: fn() -> Nil) -> Nil {
-  // The names of an earlier input stay when a stack overflow or a Ctrl-C stops
-  // its print.
+  // An earlier input leaves the names of its print.
   set_names([])
   start.start_with(main, report)
 }
@@ -77,17 +76,18 @@ pub fn quiet(read: fn() -> a) -> a {
 /// Prints `value`. `names` has the name that the session gives to a module, by
 /// its short name, as `#("color", "c")` after an `import sgleam/color as c`.
 pub fn print_value(value: a, names: List(#(String, String))) -> Nil {
-  // `show` has no other way to receive the names, and only the hook of
-  // `string.inspect` makes a `Dynamic` of any value.
-  set_names(names)
-  print_text(string.inspect(value))
+  print_text(fn() { string.inspect(value) }, names)
 }
 
-/// Prints `text`, the one of the value of `print_value`.
+/// Prints what `text` gives, where `show` uses `names`. It has no type
+/// variables.
 @internal
-pub fn print_text(text: String) -> Nil {
-  set_names([])
-  wasi.println(text)
+pub fn print_text(text: fn() -> String, names: List(#(String, String))) -> Nil {
+  // `show` has no other way to receive the names, and only the hook of
+  // `string.inspect` makes a `Dynamic` of any value. The next `run` clears
+  // them.
+  set_names(names)
+  wasi.println(text())
 }
 
 /// As `inspect.show`, with the names that `print_value` receives while it
@@ -98,9 +98,7 @@ pub fn show(value: Dynamic) -> String {
 
 const names_key = "sgleam/repl_names"
 
-/// Gives `names` to `show`, see `print_value`.
-@internal
-pub fn set_names(names: List(#(String, String))) -> Nil {
+fn set_names(names: List(#(String, String))) -> Nil {
   let names =
     list.map(names, fn(name) {
       dynamic.array([dynamic.string(name.0), dynamic.string(name.1)])
