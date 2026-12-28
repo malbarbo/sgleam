@@ -9,6 +9,7 @@ use wasmtime::{
     Rooted, Store, ThrownException, Trap, UnknownImportError, UpdateDeadline, Val, WasmBacktrace,
 };
 
+use super::finish;
 use super::imports::{
     self, Errno, ProgramState, SGLEAM, Status, WASI, errno, memory_functions, unknown_import,
 };
@@ -44,22 +45,12 @@ impl std::fmt::Display for Exit {
 
 impl std::error::Error for Exit {}
 
-/// Runs `program`, and calls `finish` with how it ended and its state.
-pub(super) fn run<R>(
-    program: &[u8],
-    state: ProgramState,
-    finish: impl FnOnce(Ending, &mut ProgramState) -> R,
-) -> Result<R, SgleamError> {
-    stacker::grow(MAX_WASM_STACK + HOST_STACK, || {
-        run_here(program, state, finish)
-    })
+/// Runs `program` over `state`, and returns the code that it exits with.
+pub(super) fn run(program: &[u8], state: ProgramState) -> Result<u8, SgleamError> {
+    stacker::grow(MAX_WASM_STACK + HOST_STACK, || run_here(program, state))
 }
 
-fn run_here<R>(
-    program: &[u8],
-    state: ProgramState,
-    finish: impl FnOnce(Ending, &mut ProgramState) -> R,
-) -> Result<R, SgleamError> {
+fn run_here(program: &[u8], state: ProgramState) -> Result<u8, SgleamError> {
     let engine = Engine::new(&config()).map_err(cannot_run)?;
     let ticker = Ticker::start({
         let engine = engine.clone();
@@ -98,7 +89,7 @@ fn run_here<R>(
         Err(err) => ending(err, program)?,
     };
     drop(ticker);
-    Ok(finish(ending, store.data_mut()))
+    finish(ending, store.data_mut())
 }
 
 fn config() -> Config {

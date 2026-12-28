@@ -11,7 +11,9 @@ use srepl::runtime::wamr::{Exit, HostFunction, Options, StartError, Wamr};
 use srepl::runtime::{Import, Runtime, Trap, TrapKind, Why};
 use wasmparser::{BinaryReaderError, Parser, Payload};
 
+use super::finish;
 use super::imports::{self, ProgramState, SGLEAM, Status, WASI, memory_functions, unknown_import};
+use super::stack_overflow::StackOverflow;
 use super::stack_overflow::invalid_lines;
 use super::ticker::{Ticker, end_if_stuck};
 use super::{Ending, Failure};
@@ -45,16 +47,23 @@ impl State {
     /// Keeps the stack overflow of `trap`, which `env.wasm_try` caught, or ends
     /// the program if its lines can not be read.
     fn caught(&mut self, trap: &Trap) -> Result<(), Exit> {
-        match self.programs.overflow(trap, &self.program.repl_files) {
+        match self.overflow(trap) {
             Ok(overflow) => {
                 self.program.caught(&overflow);
                 Ok(())
             }
             Err(failure) => {
-                self.failure = Some(invalid_lines(failure));
+                self.failure = Some(failure);
                 Err(Exit(1))
             }
         }
+    }
+
+    /// The stack overflow of `trap`, or why its lines can not be read.
+    fn overflow(&self, trap: &Trap) -> Result<StackOverflow, String> {
+        self.programs
+            .overflow(trap, &self.program.repl_files)
+            .map_err(invalid_lines)
     }
 
     /// How the call that gave `result` ended.
@@ -73,10 +82,8 @@ impl State {
             Err(Why::Trap(trap)) => match trap.kind {
                 TrapKind::Interrupt => Ending::Interrupted,
                 TrapKind::StackOverflow => {
-                    match self.programs.overflow(&trap, &self.program.repl_files) {
-                        Ok(overflow) => Ending::Failed(Failure::StackOverflow(overflow)),
-                        Err(err) => return Err(cannot_run(&invalid_lines(err))),
-                    }
+                    let overflow = self.overflow(&trap).map_err(|err| cannot_run(&err))?;
+                    Ending::Failed(Failure::StackOverflow(overflow))
                 }
                 TrapKind::FullHeap => Ending::Failed(Failure::OutOfMemory),
                 TrapKind::UncaughtException => Ending::Failed(Failure::UncaughtException),
@@ -86,12 +93,8 @@ impl State {
     }
 }
 
-/// Runs `program`, and calls `finish` with how it ended and its state.
-pub(super) fn run<R>(
-    program: &[u8],
-    state: ProgramState,
-    finish: impl FnOnce(Ending, &mut ProgramState) -> R,
-) -> Result<R, SgleamError> {
+/// Runs `program` over `state`, and returns the code that it exits with.
+pub(super) fn run(program: &[u8], state: ProgramState) -> Result<u8, SgleamError> {
     let displaying = state.host.displaying();
     let mut state = State::new(state);
     state.programs.add(program)?;
@@ -106,7 +109,7 @@ pub(super) fn run<R>(
     drop(ticker);
     let mut state = runtime.state_mut();
     let ending = state.ending(result)?;
-    Ok(finish(ending, &mut state.program))
+    finish(ending, &mut state.program)
 }
 
 /// A runtime whose programs have the functions of `imports.rs`, over `state`.

@@ -124,7 +124,7 @@ pub fn run_with(
 ) -> Result<u8, SgleamError> {
     host::init()?;
     let state = ProgramState::new(args, io, options);
-    engine::run(program, state, finish)?
+    engine::run(program, state)
 }
 
 /// Prints how the program that has `state` failed, if it did, and returns the
