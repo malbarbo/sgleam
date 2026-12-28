@@ -3,11 +3,12 @@
 //! The text here is Gleam, so a reader that also takes commands says where the
 //! Gleam of an input begins before it asks.
 
+use srepl::shell::Enter;
+
 use crate::parser;
 
 /// What the prompt does with the code as it stands and where the cursor is in
-/// it: `-1` runs it, and anything else is how far in the line the cursor opens
-/// starts, in spaces.
+/// it: runs it, or opens a line, with how far in it starts.
 ///
 /// An input of one line runs from anywhere in it, the way a prompt always has.
 /// One of several runs from the end only: with the cursor back in the text,
@@ -26,7 +27,7 @@ use crate::parser;
 /// `cursor` is a byte offset into `src`, as `complete` already takes one. One
 /// that falls inside a character moves back to the boundary before it, and one
 /// past the end is the end.
-pub fn ready_state(src: &str, cursor: usize) -> i32 {
+pub fn ready_state(src: &str, cursor: usize) -> Enter {
     let cursor = src.floor_char_boundary(cursor);
     // Nothing but whitespace is left after the cursor: the line it opens is
     // the line after the input, which the input alone already answers.
@@ -35,20 +36,20 @@ pub fn ready_state(src: &str, cursor: usize) -> i32 {
     let depth = parser::nesting_depth(above);
     if at_end || !src.contains('\n') {
         if !parser::is_incomplete(src) {
-            return -1;
+            return Enter::Run;
         }
         if depth == 0
             && let Some((_, last)) = src.rsplit_once('\n')
             && last.trim().is_empty()
         {
-            return -1;
+            return Enter::Run;
         }
     }
     // The brackets open above the cursor say how far in the line goes, and the
     // code written under it says how far in it has to go: a line shallower
     // than that closes a block the code below still needs open. The deeper of
     // the two, so that neither is crossed.
-    (depth * INDENT).max(indent_below(src, cursor)) as i32
+    Enter::Open((depth * INDENT).max(indent_below(src, cursor)))
 }
 
 /// How far in the code under the cursor is written, in spaces: the first line
@@ -116,12 +117,12 @@ mod tests {
 
     /// The cursor at the end of the input, which is where the tests written
     /// before there was a cursor put it.
-    fn ready_state(src: &str) -> i32 {
+    fn ready_state(src: &str) -> Enter {
         super::ready_state(src, src.len())
     }
 
     /// The `|` in `marked` is where the cursor is.
-    fn at_cursor(marked: &str) -> i32 {
+    fn at_cursor(marked: &str) -> Enter {
         let (above, below) = marked.split_once('|').expect("the cursor is a `|`");
         super::ready_state(&format!("{above}{below}"), above.len())
     }
@@ -173,7 +174,7 @@ mod tests {
                 }"
             },
         ] {
-            assert_eq!(ready_state(input), -1, "{input:?}");
+            assert_eq!(ready_state(input), Enter::Run, "{input:?}");
         }
     }
 
@@ -181,20 +182,20 @@ mod tests {
     fn an_unfinished_input_says_how_far_in_the_next_line_starts() {
         // Nothing is open, so the input is waiting on a value, not on a
         // bracket.
-        assert_eq!(ready_state("let x ="), 0);
-        assert_eq!(ready_state("1 +"), 0);
+        assert_eq!(ready_state("let x ="), Enter::Open(0));
+        assert_eq!(ready_state("1 +"), Enter::Open(0));
         // Every kind of bracket is worth a level.
-        assert_eq!(ready_state("case x {"), 2);
-        assert_eq!(ready_state("io.println("), 2);
-        assert_eq!(ready_state("let x = [1,"), 2);
-        assert_eq!(ready_state("let x = #(1,"), 2);
-        assert_eq!(ready_state("let x = <<1,"), 2);
+        assert_eq!(ready_state("case x {"), Enter::Open(2));
+        assert_eq!(ready_state("io.println("), Enter::Open(2));
+        assert_eq!(ready_state("let x = [1,"), Enter::Open(2));
+        assert_eq!(ready_state("let x = #(1,"), Enter::Open(2));
+        assert_eq!(ready_state("let x = <<1,"), Enter::Open(2));
         assert_eq!(
             ready_state(indoc! {"
                 pub fn f() {
                   case x {"
             }),
-            4
+            Enter::Open(4)
         );
         // And one that is closed is worth none.
         assert_eq!(
@@ -203,13 +204,13 @@ mod tests {
                   f(1)
                   ["
             }),
-            4
+            Enter::Open(4)
         );
     }
 
     #[test]
     fn one_line_runs_from_anywhere_in_it_and_several_from_the_end() {
-        assert_eq!(at_cursor("let x = |1"), -1);
+        assert_eq!(at_cursor("let x = |1"), Enter::Run);
         // Several lines with the cursor back in them: the key opens a line,
         // finished or not.
         assert_eq!(
@@ -217,7 +218,7 @@ mod tests {
                 let x = 1
                 let y = |2"
             }),
-            0
+            Enter::Open(0)
         );
     }
 
@@ -231,7 +232,7 @@ mod tests {
                   let x = 1|
                 }"
             }),
-            2
+            Enter::Open(2)
         );
         // Code written further in than that is not brought back out by the
         // line the cursor opens: it would leave the line under nothing.
@@ -242,7 +243,7 @@ mod tests {
                     let y = 2
                 }"
             }),
-            4
+            Enter::Open(4)
         );
         // A blank line and a comment say nothing about where the block is.
         assert_eq!(
@@ -254,30 +255,30 @@ mod tests {
                     let y = 2
                 }"
             }),
-            4
+            Enter::Open(4)
         );
         // And a cursor past the end is the end.
-        assert_eq!(super::ready_state("case x {", 999), 2);
+        assert_eq!(super::ready_state("case x {", 999), Enter::Open(2));
         // A line indented with a tab cannot be measured in spaces, so it is
         // passed over instead of counted as a line written at the margin.
         assert_eq!(
             at_cursor("pub fn f() {\n    let x = 1|\n\tlet y = 2\n    let z = 3\n}"),
-            4
+            Enter::Open(4)
         );
     }
 
     #[test]
     fn a_blank_last_line_ends_an_input_with_nothing_open() {
         // The way out of an input that has no bracket left to type.
-        assert_eq!(ready_state("let x =\n"), -1);
-        assert_eq!(ready_state("let x = \"abc\n"), -1);
+        assert_eq!(ready_state("let x =\n"), Enter::Run);
+        assert_eq!(ready_state("let x = \"abc\n"), Enter::Run);
         // A line with something on it is not one of these.
         assert_eq!(
             ready_state(indoc! {"
                 1 +
                   2 +"
             }),
-            0
+            Enter::Open(0)
         );
     }
 
@@ -290,16 +291,16 @@ mod tests {
                 pub fn f() {
                   let x = 1
             "}),
-            2
+            Enter::Open(2)
         );
-        assert_eq!(ready_state("case x {\n  "), 2);
+        assert_eq!(ready_state("case x {\n  "), Enter::Open(2));
         assert_eq!(
             ready_state(indoc! {"
                 let x = [
                   1,
 
             "}),
-            2
+            Enter::Open(2)
         );
     }
 }

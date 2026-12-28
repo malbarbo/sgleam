@@ -101,8 +101,7 @@ impl<E: Engine> shell::Repl for Repl<E> {
     }
 
     fn enter(&mut self, input: &str, cursor: usize) -> Enter {
-        // `-1` runs the input.
-        usize::try_from(input::ready_state(input, cursor)).map_or(Enter::Run, Enter::Open)
+        input::ready_state(input, cursor)
     }
 
     /// The names of the repl and the keywords. A keyword that opens something
