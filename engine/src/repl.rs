@@ -28,7 +28,7 @@ use crate::{
     scope::{Defined, NameEntry, Origin, OwnImport, Scope},
     source::Source,
     swrite, swriteln,
-    webassembly_program::{DISPLAY_IMPORTS, Display},
+    webassembly_program::Display,
 };
 
 /// The path that a diagnostic and a runtime error give for an input.
@@ -723,19 +723,20 @@ impl<E: Engine> Repl<E> {
     }
 
     /// Compiles and runs the module of WebAssembly whose `main` is `show`, an
-    /// expression that calls `function` of `module`. It has nothing else of the
-    /// session, so no name in it can clash with a name the input took.
+    /// expression that calls `function` of `module`, with the import that it
+    /// needs. It has nothing else of the session, so no name in it can clash
+    /// with a name the input took.
     fn run_value(
         &mut self,
         module: Module,
         function: &str,
-        show: &str,
+        (import, show): (&str, String),
         computes: Option<Once>,
     ) -> Result<(), InputError> {
         let mut src = Source::new();
         swrite!(
             src,
-            "import {from}.{{{function}}} as _\nimport {HOOKS}\n{DISPLAY_IMPORTS}\n\
+            "import {from}.{{{function}}} as _\n{import}\n\
              pub fn {WEBASSEMBLY_MAIN}() {{\n  {show}\n}}\n",
             from = module.name,
         );
@@ -747,10 +748,16 @@ impl<E: Engine> Repl<E> {
         Ok(())
     }
 
-    /// The expression that prints `value`, as text, with the names of the
-    /// session.
-    fn print_value(&self, value: &str) -> String {
-        format!("repl.print_value({value}, {})", self.module_names())
+    /// The import and the expression that show `value`: by `display`, or as text
+    /// with the names of the session.
+    fn show_value(&self, display: Option<Display>, value: &str) -> (&'static str, String) {
+        match display {
+            Some(display) => (display.import(), display.show(value)),
+            None => (
+                "import sgleam/internal/repl\n",
+                format!("repl.print_value({value}, {})", self.module_names()),
+            ),
+        }
     }
 
     fn run_module(&mut self, module: &str, main: String, computes: Option<Once>) {
@@ -858,12 +865,9 @@ impl<E: Engine> Repl<E> {
         match self.engine.target() {
             Target::JavaScript | Target::Erlang => self.run_module(&module.name, main, None),
             Target::WebAssembly => {
-                let value = format!("{main}()");
-                let show = match Display::of(&return_type(&module, &main)) {
-                    Some(display) => format!("{}({value})", display.function()),
-                    None => self.print_value(&value),
-                };
-                self.run_value(module, &main, &show, None)?;
+                let display = Display::of(&return_type(&module, &main));
+                let show = self.show_value(display, &format!("{main}()"));
+                self.run_value(module, &main, show, None)?;
             }
         }
         Ok(())
@@ -876,7 +880,9 @@ impl<E: Engine> Repl<E> {
         let main = self.repl_main.clone();
         match self.engine.target() {
             Target::JavaScript | Target::Erlang => self.run_module(&module.name, main, None),
-            Target::WebAssembly => self.run_value(module, &main, &format!("{main}()"), None)?,
+            Target::WebAssembly => {
+                self.run_value(module, &main, ("", format!("{main}()")), None)?
+            }
         }
         Ok(())
     }
@@ -964,14 +970,12 @@ impl<E: Engine> Repl<E> {
         )?;
         if target == Target::WebAssembly {
             let function = value.function.clone();
-            let bound = format!("{function}().0");
             // A world takes the screen until it ends, so a `let` only prints
             // its text.
-            let show = match Display::of(&first_type(&return_type(&module, &function))) {
-                Some(Display::Image) => format!("{}({bound})", Display::Image.function()),
-                _ => self.print_value(&bound),
-            };
-            self.run_value(module, &function, &show, Some(value.clone()))?;
+            let display = Display::of(&first_type(&return_type(&module, &function)))
+                .filter(|display| !display.takes_screen());
+            let show = self.show_value(display, &format!("{function}().0"));
+            self.run_value(module, &function, show, Some(value.clone()))?;
         } else {
             self.run_module(&module.name, self.repl_main.clone(), Some(value.clone()));
         }

@@ -336,7 +336,14 @@ impl Project {
             self.fs.clone(),
         );
 
-        compiler.write_metadata = true;
+        // On WebAssembly nothing reads what the compiler writes: it takes no
+        // module from its cache, and `WebAssemblyBuild` makes the program.
+        let writes = match self.backend {
+            Backend::JavaScript => true,
+            Backend::WebAssembly => false,
+        };
+        compiler.write_metadata = writes;
+        compiler.perform_codegen = writes;
 
         compiler
             .compile(

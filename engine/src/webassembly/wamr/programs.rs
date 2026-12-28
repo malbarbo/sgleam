@@ -25,9 +25,11 @@ type LazyCallSites = LazyCell<CallSitesResult, Box<dyn FnOnce() -> CallSitesResu
 pub(super) struct Programs(HashMap<Option<String>, LazyCallSites>);
 
 impl Programs {
-    /// Adds `program`, whose module has a name that no other has.
-    pub(super) fn add(&mut self, program: &[u8]) -> Result<(), SgleamError> {
-        match self.0.entry(module_name(program)) {
+    /// Adds `program`, whose module has a name that no other has, and returns
+    /// the name.
+    pub(super) fn add(&mut self, program: &[u8]) -> Result<Option<String>, SgleamError> {
+        let name = module_name(program);
+        match self.0.entry(name.clone()) {
             Entry::Occupied(entry) => Err(cannot_run(&match entry.key() {
                 Some(name) => format!("two programs have the module `{name}`"),
                 None => "two programs have a module without a name".into(),
@@ -35,13 +37,19 @@ impl Programs {
             Entry::Vacant(entry) => {
                 let program = program.to_vec();
                 entry.insert(LazyCell::new(Box::new(move || CallSites::of(&program))));
-                Ok(())
+                Ok(name)
             }
         }
     }
 
-    /// The stack overflow of `trap`, with `files` as the ones of the REPL. The function called last made no call
-    /// that is known.
+    /// Forgets the program whose module has `name`, which no later one can
+    /// call.
+    pub(super) fn remove(&mut self, name: &Option<String>) {
+        self.0.remove(name);
+    }
+
+    /// The stack overflow of `trap`, with `files` as the ones of the REPL. The
+    /// function called last made no call that is known.
     pub(super) fn overflow(
         &self,
         trap: &Trap,

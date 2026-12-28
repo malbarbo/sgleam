@@ -47,12 +47,13 @@ impl Session {
     /// `clear_interrupt`.
     pub fn run(&mut self, program: Program) -> Result<Duration, SgleamError> {
         let Program { wasm, exports } = program;
-        {
+        let name = {
             let mut state = self.0.runtime_mut().state_mut();
-            state.programs.add(&wasm)?;
             // The last program can have failed inside a quiet call.
             state.program.quiet = 0;
-        }
+            state.programs.add(&wasm)?
+        };
+        let has_exports = !exports.is_empty();
         let publishes = exports
             .into_iter()
             .map(|name| Published {
@@ -73,7 +74,13 @@ impl Session {
         let mut state = self.0.runtime_mut().state_mut();
         // The footer of a display in the terminal has no room for a failure.
         state.program.close_display();
-        match state.ending(result)? {
+        let published = has_exports && result.is_ok();
+        let ending = state.ending(result);
+        if !published {
+            // A later program reaches this one only through what it exports.
+            state.programs.remove(&name);
+        }
+        match ending? {
             Ending::Returned => Ok(elapsed),
             Ending::Exit(_) => Err(SgleamError::UserProgramFailed),
             Ending::Interrupted => Err(SgleamError::Interrupted),

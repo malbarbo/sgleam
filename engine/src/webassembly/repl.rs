@@ -140,8 +140,11 @@ impl State {
         // The files stay with the session also when the program does not run.
         session.add_files(files);
         generator.check_target(module)?;
+        let wasm = generator.program(module, computes.as_ref(), FailureTag::Imported)?;
+        // Nothing imports the module of a `main`.
+        generator.remove_module(module);
         let elapsed = session.run(Program {
-            wasm: generator.program(module, computes.as_ref(), FailureTag::Imported)?,
+            wasm,
             exports: computes.iter().map(|once| once.name().into()).collect(),
         })?;
         generator.computed.extend(computes);
@@ -159,6 +162,11 @@ impl Generator {
                 None => self.modules.push(module),
             }
         }
+    }
+
+    fn remove_module(&mut self, name: &str) {
+        self.modules.retain(|module| module.name != name);
+        self.lines.remove(name);
     }
 
     fn module(&self, name: &str) -> &Module {

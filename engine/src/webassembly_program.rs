@@ -90,19 +90,21 @@ fn smain_launcher(program: Program, argument: &str) -> String {
     let smain = get_function(module, SMAIN).expect("a module with smain");
     let call = format!("program.smain({argument})");
     let type_ = &smain.return_type;
+    let mut import = "";
     let show = if type_.is_string() {
         format!("wasi.println({call})")
     } else if type_.is_nil() {
         call
     } else if let Some(display) = Display::of(type_) {
-        format!("{}({call})", display.function())
+        import = display.import();
+        display.show(&call)
     } else {
         format!("wasi.println(string.inspect({call}))")
     };
     // The alias keeps a module of the user's named `string` or `env` apart from
     // the modules of the launcher.
     format!(
-        "import gleam/string\nimport sgleam/env\nimport sgleam/internal/wasi\n{DISPLAY_IMPORTS}\
+        "import gleam/string\nimport sgleam/env\nimport sgleam/internal/wasi\n{import}\
          import {} as program\n\npub fn main() {{\n  {show}\n}}\n",
         module.name
     )
@@ -117,10 +119,6 @@ pub(crate) enum Display {
     MultiWorld,
 }
 
-/// The imports of the functions of `Display::function`.
-pub(crate) const DISPLAY_IMPORTS: &str =
-    "import sgleam/internal/display\nimport sgleam/mworld\nimport sgleam/world\n";
-
 impl Display {
     pub(crate) fn of(type_: &Type) -> Option<Display> {
         let (module, name) = type_.named_type_name()?;
@@ -133,13 +131,32 @@ impl Display {
         }
     }
 
-    /// The function that shows a value, or runs it.
-    pub(crate) fn function(self) -> &'static str {
-        match self {
+    /// The expression that shows the value of `call`, or runs it.
+    pub(crate) fn show(self, call: &str) -> String {
+        let function = match self {
             Display::Image => "display.print_image",
             Display::World => "world.run",
             Display::Animation => "world.run_animation",
             Display::MultiWorld => "mworld.run",
+        };
+        format!("{function}({call})")
+    }
+
+    /// Returns `true` if the value has the screen until the user ends it,
+    /// `false` otherwise.
+    pub(crate) fn takes_screen(self) -> bool {
+        match self {
+            Display::Image => false,
+            Display::World | Display::Animation | Display::MultiWorld => true,
+        }
+    }
+
+    /// The line that imports what `show` calls.
+    pub(crate) fn import(self) -> &'static str {
+        match self {
+            Display::Image => "import sgleam/internal/display\n",
+            Display::World | Display::Animation => "import sgleam/world\n",
+            Display::MultiWorld => "import sgleam/mworld\n",
         }
     }
 }
