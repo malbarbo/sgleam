@@ -6,7 +6,7 @@ use std::fmt::Write;
 
 use camino::Utf8PathBuf;
 
-use gleam_core::build::Target;
+use gleam_core::{build::Target, type_::Type};
 
 use crate::{
     error::SgleamError,
@@ -89,25 +89,57 @@ fn smain_launcher(program: Program, argument: &str) -> String {
     let module = program.module;
     let smain = get_function(module, SMAIN).expect("a module with smain");
     let call = format!("program.smain({argument})");
-    let type_name = smain.return_type.named_type_name();
-    let type_name = type_name
-        .as_ref()
-        .map(|(module, name)| (module.as_str(), name.as_str()));
-    let show = match type_name {
-        Some(("gleam", "String")) => format!("wasi.println({call})"),
-        Some(("gleam", "Nil")) => call,
-        Some(("sgleam/image", "Image")) => format!("display.print_image({call})"),
-        Some(("sgleam/world", "World")) => format!("world.run({call})"),
-        Some(("sgleam/world", "Animation")) => format!("world.run_animation({call})"),
-        Some(("sgleam/mworld", "MultiWorld")) => format!("mworld.run({call})"),
-        _ => format!("wasi.println(string.inspect({call}))"),
+    let type_ = &smain.return_type;
+    let show = if type_.is_string() {
+        format!("wasi.println({call})")
+    } else if type_.is_nil() {
+        call
+    } else if let Some(display) = Display::of(type_) {
+        format!("{}({call})", display.function())
+    } else {
+        format!("wasi.println(string.inspect({call}))")
     };
     // The alias keeps a module of the user's named `string` or `env` apart from
     // the modules of the launcher.
     format!(
-        "import gleam/string\nimport sgleam/env\nimport sgleam/internal/display\n\
-         import sgleam/internal/wasi\nimport sgleam/mworld\nimport sgleam/world\n\
+        "import gleam/string\nimport sgleam/env\nimport sgleam/internal/wasi\n{DISPLAY_IMPORTS}\
          import {} as program\n\npub fn main() {{\n  {show}\n}}\n",
         module.name
     )
+}
+
+/// A type whose values show other than as their text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Display {
+    Image,
+    World,
+    Animation,
+    MultiWorld,
+}
+
+/// The imports of the functions of `Display::function`.
+pub(crate) const DISPLAY_IMPORTS: &str =
+    "import sgleam/internal/display\nimport sgleam/mworld\nimport sgleam/world\n";
+
+impl Display {
+    pub(crate) fn of(type_: &Type) -> Option<Display> {
+        let (module, name) = type_.named_type_name()?;
+        match (module.as_str(), name.as_str()) {
+            ("sgleam/image", "Image") => Some(Display::Image),
+            ("sgleam/world", "World") => Some(Display::World),
+            ("sgleam/world", "Animation") => Some(Display::Animation),
+            ("sgleam/mworld", "MultiWorld") => Some(Display::MultiWorld),
+            _ => None,
+        }
+    }
+
+    /// The function that shows a value, or runs it.
+    pub(crate) fn function(self) -> &'static str {
+        match self {
+            Display::Image => "display.print_image",
+            Display::World => "world.run",
+            Display::Animation => "world.run_animation",
+            Display::MultiWorld => "mworld.run",
+        }
+    }
 }
