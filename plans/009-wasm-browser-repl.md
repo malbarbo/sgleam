@@ -55,8 +55,10 @@ on 2026-11-14:
 
 Plan 011 measured on WAMR, on 2026-12-27, a session of 1,000 entries: 30 ms of
 CPU for each one, nearly all to generate the program, and 1.2 MiB of memory that
-stays. Step 2 is what would lower the memory, before this REPL becomes the
-default.
+stays. `plans/done/012-shared-functions-in-a-session.md` lowered them to 5 ms
+and 0.09 MiB, with programs that import from the first one the functions that
+print. The programs of the page get the same, so of step 2 only the linear memory
+that they would share is left, as a browser takes few memories.
 
 The sections from here to "Steps" keep the text of the proposal, so "today"
 there is 2026-11-05.

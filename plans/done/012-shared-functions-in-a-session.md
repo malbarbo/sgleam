@@ -1,6 +1,6 @@
 # The programs of a session share the functions that print
 
-Status: in progress, from `c67d7ccc4`. Two subagents checked the draft on 2026-12-27, against the
+Status: done on 2026-12-28, from `c67d7ccc4` to `eeeb1cfb7`. Two subagents checked the draft on 2026-12-27, against the
 code and with experiments:
 
 - One checked the compiler, with a prototype of the shared functions in a copy
@@ -173,13 +173,14 @@ pub enum Place<'a> {
 ## The change in sgleam
 
 - `engine/src/webassembly/repl.rs` gives the list, all of
-  `sgleam/internal/repl`: `print`, `show`, `run`, and what `print_value` calls.
+  `sgleam/internal/repl`: `print`, `show`, `run`, and what `print_value` calls,
+  `print_text`.
   `HOOKS` is the main module of the first program, and the session publishes its
   exports.
 - `start` receives `fn() -> a`, so it stays in each program and only calls the new
   `run(main: fn() -> Nil) -> Nil`, which has the catch and the report.
-- `print_value` keeps only `string.inspect(value)`, and the rest goes to functions
-  with no type variables, `set_names` among them. They become `@internal`.
+- `print_value` keeps only `string.inspect(value)`, in a closure that it gives to
+  `print_text`, which has no type variables and is `@internal`.
 - **The names outlive a program.** They are in `gleam/wasm/global`, which is of
   an instance, and the first one lives as long as the session. A print that
   overflows or that a Ctrl-C stops would leave them to the next input, so `run`
@@ -272,3 +273,45 @@ at the same load.
   without a stack, with the changes in WAMR.
 - The page: it uses the same programs, and gets the change with step 7 of 009. The
   linear memory that they would share stays in step 2 of 009.
+
+## What landed
+
+- In the fork, `Place`, `Session::shared` and `Session::exports`, and the text of
+  an `Int` without the data of `builtins-wasm` (`d1ac412e2` to `1b0eb2d9c`). **They
+  change the Gleam compiler**, for any session of programs.
+- In sgleam, the first program of a session has the functions of `SHARED`
+  (`engine/src/webassembly/repl.rs`), and the others import them.
+- The 1,000 overflows run in a test behind `--ignored`, as they take about
+  3 minutes in a debug build.
+- Nothing changed in srepl. After step 4 an input takes 58 kB of the heap, where
+  it took 809 KiB, without the stacks of the calls between instances. A copy of the
+  module has about 5 kB, under the 10% of step 5.
+
+The programs, in bytes:
+
+| Program | Before | After |
+|---|---:|---:|
+| `1 + 2` | 301,121 | 4,958 |
+| `[1, 2, 3]` | 301,676 | 5,737 |
+| `list.map` | 302,422 | 7,054 |
+| A record with an `Int` | 303,205 | 8,240 |
+| `int.to_string(10)` | 300,951 | 5,660 |
+
+Sessions of 1,000 inputs on 2026-12-28, in release builds, before and after at
+the same time with a load of about 45. The first has a `let` of a list, a use of it, a
+function and a call, and the second a record, `int.to_string`, an image and an
+update of the record. The CPU is of the process, for each input:
+
+| | Lists, before | Lists, after | Records and images, before | After |
+|---|---:|---:|---:|---:|
+| Resident, after 10 | 88 MiB | 79 MiB | 91 MiB | 77 MiB |
+| Resident, after 1,000 | 1,037 MiB | 167 MiB | 1,311 MiB | 255 MiB |
+| CPU, inputs 11 to 100 | 32 ms | 4 ms | 41 ms | 7 ms |
+| CPU, inputs 961 to 1,000 | 25 ms | 5 ms | 32 ms | 8 ms |
+| Address space, after 1,000 | 2.8 GiB | 49.5 GiB | 3.4 GiB | 65.4 GiB |
+
+An input leaves 0.09 MiB in the first and 0.18 MiB in the second.
+
+Left out, and in `PENDING.md`: the two changes in WAMR, the arena after a print
+that stops, the line that a stack overflow can leave out, which the review found,
+and the data of `builtins-wasm` for the floats and the graphemes.

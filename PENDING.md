@@ -25,16 +25,30 @@ What is open, one line each, with where its detail lives.
 - **wasm, steps 2 and 6 to 9**: a program that imports the runtime, the REPL
   with one instance per entry, `wasm/` on top of `env`, and `rquickjs` out of
   the browser ("Steps" of `plans/009-wasm-browser-repl.md`).
-- **wasm, the memory of a long session of `sgleam wasm-repl`**: an input leaves
-  1.2 MiB, most of it the copy of the libraries in its program. Step 2 of
-  `plans/009-wasm-browser-repl.md` is the fix, before this REPL becomes the
-  default ("A long session of the REPL" of
-  `plans/done/011-wasm-repl-on-srepl.md`).
+- **wasm-repl, two changes in WAMR for a long session**: an input reserves
+  64 MiB of address space, which nothing touches, as a call between instances
+  makes a stack that it does not use, and `ulimit -v` can refuse it. A program
+  that publishes nothing stays loaded, as WAMR ends no linked instance before
+  the first one ("The address space" and "Options" of
+  `plans/done/012-shared-functions-in-a-session.md`).
+- **wasm-repl, the memory of a print that stops**: a Ctrl-C while the first
+  program writes a text leaves the text in its arena until the session ends, as
+  a trap skips the release. After some GiB a print fails, and `wasi.println`
+  says nothing. `run` in `lib/sgleam/internal/repl.gleam` needs a function of
+  the compiler that resets the arena and the stack of Rust.
+- **wasm-repl, a line that a stack overflow leaves out**: a call of any import
+  counts as a call of another program (`reaches` in
+  `engine/src/webassembly/wamr/call_sites.rs`), so a function with an `echo` in
+  one line and a closure of another input in the next shows no line. The name of
+  the import would tell the two apart.
+- **wasm, the data of `builtins-wasm`**: a program with the text of a `Float` or
+  `string.length` still has the 67 kB. To take out a part, `link.rs` needs the
+  symbols of the object files, as the code has the address of a table and not
+  its size.
 - **wasm, small changes in the compiler and in srepl for the REPL**: the
   compiler copies each module to look for an `assert` in it, also one that has
-  none (`asserts::clone_module`), and its `FAILURE_TAG` is private, so
-  `engine/src/webassembly/repl.rs` has a copy. srepl reads the name of a module
-  and counts its imports, and `engine/src/webassembly/wamr/` does it again.
+  none (`asserts::clone_module`). srepl reads the name of a module and counts
+  its imports, and `engine/src/webassembly/wamr/` does it again.
 - **repl, what differs between the targets**: `engine/src/repl.rs` asks for the
   target in seven functions. One type could have the code that the REPL writes
   for each target.
