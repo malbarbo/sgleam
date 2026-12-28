@@ -5,9 +5,10 @@
 use std::collections::{HashMap, HashSet};
 
 use gleam_core::webassembly::{Lines, LinesError};
+use srepl::runtime::Frame;
 use wasmparser::{Operator, Parser, Payload, TypeRef};
 
-use super::super::repl_files::{Place, ReplFiles};
+use super::super::repl_files::ReplFiles;
 use super::super::stack_overflow::Call;
 
 /// What a call instruction calls.
@@ -20,7 +21,7 @@ enum Target {
 
 /// The function that a call put on the stack.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Callee {
+enum Callee {
     /// A function of the program that made the call.
     Function(u32),
     /// A function of another program, which the program imports or computes.
@@ -37,14 +38,14 @@ struct Body {
 }
 
 /// The calls in the code of a program, with their lines.
-pub(super) struct CallSites {
+pub(in crate::webassembly) struct CallSites {
     bodies: HashMap<u32, Body>,
     lines: Lines,
 }
 
 impl CallSites {
     /// The calls of `program`, or `None` when it does not have their lines.
-    pub(super) fn of(program: &[u8]) -> Result<Option<CallSites>, LinesError> {
+    pub(in crate::webassembly) fn of(program: &[u8]) -> Result<Option<CallSites>, LinesError> {
         let Some(lines) = Lines::of(program)? else {
             return Ok(None);
         };
@@ -54,20 +55,24 @@ impl CallSites {
         }))
     }
 
-    /// The call that `caller` made, in `files` or in a file of the user, with `callee` on the stack over it, or
+    /// The call that `caller` made, with `callee` on the stack over it, or
     /// `None` when `caller` is of the runtime, which has no lines.
-    pub(super) fn call(&self, caller: u32, callee: Callee, files: &ReplFiles) -> Option<Call> {
-        let function = self.lines.functions.get(&caller)?;
-        let line = self.line(caller, callee);
-        let place = match files.place(&function.file, line.map(|line| line as usize)) {
-            Place::File => return Some(Call::new(function, line)),
-            Place::Input(place) => place,
-            Place::Written(place) => place.into(),
+    pub(in crate::webassembly) fn call(
+        &self,
+        caller: &Frame,
+        callee: &Frame,
+        files: &ReplFiles,
+    ) -> Option<Call> {
+        let callee = match callee.index {
+            Some(index) if callee.module == caller.module => Callee::Function(index),
+            _ => Callee::Foreign,
         };
-        Some(Call {
-            function: function.name.clone(),
-            place,
-        })
+        self.call_of(caller.index?, callee, files)
+    }
+
+    fn call_of(&self, caller: u32, callee: Callee, files: &ReplFiles) -> Option<Call> {
+        let function = self.lines.functions.get(&caller)?;
+        Some(Call::new(function, self.line(caller, callee), files))
     }
 
     /// The line where `caller` made the call that has `callee` on the stack
@@ -170,7 +175,7 @@ mod tests {
             .iter()
             .zip(stack.iter().skip(1))
             .filter_map(|(&callee, &caller)| {
-                sites.call(caller, Callee::Function(callee), &ReplFiles::default())
+                sites.call_of(caller, Callee::Function(callee), &ReplFiles::default())
             })
             .map(|call| call.to_string())
             .collect()
@@ -271,7 +276,7 @@ mod tests {
     fn only_an_indirect_call_reaches_a_function_of_another_program() {
         let functions = "(type $t (func)) (func (call 1) (call_ref $t (ref.null $t))) (func)";
         let call =
-            sites(functions, &[(1, 5), (5, 6)]).call(0, Callee::Foreign, &ReplFiles::default());
+            sites(functions, &[(1, 5), (5, 6)]).call_of(0, Callee::Foreign, &ReplFiles::default());
         assert_eq!(
             call.map(|call| call.to_string()).as_deref(),
             Some("at f (m.gleam:6)")
@@ -284,7 +289,7 @@ mod tests {
             (func (call 0) (call 2) (call 3)) (func) (func (return_call 0))"#;
         let line = |lines: &[(u8, u8)]| {
             sites_of(1, functions, lines)
-                .call(1, Callee::Foreign, &ReplFiles::default())
+                .call_of(1, Callee::Foreign, &ReplFiles::default())
                 .map(|call| call.to_string())
         };
         // The second call reaches only a function of the program.

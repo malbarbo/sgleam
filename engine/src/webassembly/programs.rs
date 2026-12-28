@@ -8,10 +8,10 @@ use gleam_core::webassembly::LinesError;
 use srepl::runtime::{Frame, Trap};
 use wasmparser::{BinaryReader, Name, NameSectionReader, Parser, Payload};
 
-use super::super::repl_files::ReplFiles;
-use super::super::stack_overflow::{Call, MAX_FRAMES, StackOverflow};
-use super::call_sites::{CallSites, Callee};
-use super::cannot_run;
+use super::engine::CallSites;
+use super::repl_files::ReplFiles;
+use super::session::cannot_run;
+use super::stack_overflow::{Call, MAX_FRAMES, StackOverflow};
 use crate::error::SgleamError;
 
 type CallSitesResult = Result<Option<CallSites>, LinesError>;
@@ -69,17 +69,13 @@ impl Programs {
         callee: &Frame,
         files: &ReplFiles,
     ) -> Result<Option<Call>, &LinesError> {
-        let (Some(program), Some(index)) = (self.0.get(&caller.module), caller.index) else {
+        let Some(program) = self.0.get(&caller.module) else {
             return Ok(None);
         };
         let Some(call_sites) = program.as_ref()? else {
             return Ok(None);
         };
-        let callee = match callee.index {
-            Some(index) if callee.module == caller.module => Callee::Function(index),
-            _ => Callee::Foreign,
-        };
-        Ok(call_sites.call(index, callee, files))
+        Ok(call_sites.call(caller, callee, files))
     }
 }
 

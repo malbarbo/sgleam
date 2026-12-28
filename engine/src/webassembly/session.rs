@@ -3,17 +3,17 @@
 
 use std::time::Duration;
 
-use srepl::runtime::Why;
-use srepl::runtime::wamr::Wamr;
+use srepl::runtime::{Trap, TrapKind, Why};
 use srepl::session::{Cell, Ended, Published, Session as Cells};
 
-use super::super::imports::ProgramState;
-use super::super::ticker::Ticker;
-use super::super::{Ending, Io};
-use super::{State, runtime, stop_if_interrupted};
+use super::engine::{Runtime, runtime, watch};
+use super::imports::{ProgramState, unknown_import};
+use super::programs::Programs;
+use super::stack_overflow::{StackOverflow, invalid_lines};
+use super::{Ending, Failure, Io};
 use crate::engine::ReplFile;
 use crate::error::SgleamError;
-use crate::host::{self, HostOptions};
+use crate::host::{self, HostOptions, check_interrupt};
 
 /// A program that `gleam_core::webassembly::module` generated for a session.
 /// The name of its module is of no other program of the session.
@@ -24,8 +24,60 @@ pub struct Program {
     pub exports: Vec<String>,
 }
 
+/// What the functions that a program calls know of the ones of its runtime.
+pub(super) struct State {
+    pub(super) program: ProgramState,
+    pub(super) programs: Programs,
+    /// Why a function of ours ended the program, when the fault was not the
+    /// program's, such as a `gleam.lines` that the compiler wrote wrong.
+    pub(super) failure: Option<String>,
+}
+
+impl State {
+    pub(super) fn new(program: ProgramState) -> State {
+        State {
+            program,
+            programs: Programs::default(),
+            failure: None,
+        }
+    }
+
+    /// The stack overflow of `trap`, or why its lines can not be read.
+    pub(super) fn overflow(&self, trap: &Trap) -> Result<StackOverflow, String> {
+        self.programs
+            .overflow(trap, &self.program.repl_files)
+            .map_err(invalid_lines)
+    }
+
+    /// How the call that gave `result` ended.
+    pub(super) fn ending(&mut self, result: Result<(), Why>) -> Result<Ending, SgleamError> {
+        if let Some(failure) = self.failure.take() {
+            return Err(cannot_run(&failure));
+        }
+        Ok(match result {
+            Err(Why::Exit(code)) => Ending::Exit(code),
+            Err(Why::NoImport { module, name }) => return Err(unknown_import(&module, &name)),
+            Err(why @ (Why::Broken(_) | Why::Full(_))) => return Err(cannot_run(&why.to_string())),
+            // An exception of the program can take the place of the one of an
+            // interrupt.
+            Ok(()) | Err(Why::Trap(_)) if check_interrupt() => Ending::Interrupted,
+            Ok(()) => Ending::Returned,
+            Err(Why::Trap(trap)) => match trap.kind {
+                TrapKind::Interrupt => Ending::Interrupted,
+                TrapKind::StackOverflow => {
+                    let overflow = self.overflow(&trap).map_err(|err| cannot_run(&err))?;
+                    Ending::Failed(Failure::StackOverflow(overflow))
+                }
+                TrapKind::FullHeap => Ending::Failed(Failure::OutOfMemory),
+                TrapKind::UncaughtException => Ending::Failed(Failure::UncaughtException),
+                _ => Ending::Failed(Failure::Trap(trap.message)),
+            },
+        })
+    }
+}
+
 /// The programs that ran, with the values that they computed.
-pub struct Session(Cells<Wamr<State>>);
+pub struct Session(Cells<Runtime>);
 
 impl Session {
     pub fn new(options: HostOptions, io: Io) -> Result<Session, SgleamError> {
@@ -61,7 +113,7 @@ impl Session {
                 export: name,
             })
             .collect();
-        let ticker = Ticker::start(stop_if_interrupted(self.0.runtime_mut()));
+        let watch = watch(self.0.runtime_mut());
         let mut elapsed = Duration::ZERO;
         let result: Result<(), Why> = match self.0.run(&[Cell { wasm, publishes }]) {
             Ended::Returned(time) => {
@@ -70,7 +122,7 @@ impl Session {
             }
             Ended::Stopped { why, .. } => Err(why),
         };
-        drop(ticker);
+        drop(watch);
         let mut state = self.0.runtime_mut().state_mut();
         // The footer of a display in the terminal has no room for a failure.
         state.program.close_display();
@@ -92,9 +144,14 @@ impl Session {
     }
 }
 
+/// The error for a program that can not run, with the reason.
+pub(super) fn cannot_run(message: &str) -> SgleamError {
+    SgleamError::Other(message.into())
+}
+
 #[cfg(test)]
 mod tests {
-    use super::super::super::tests::Output;
+    use super::super::tests::Output;
     use super::{Io, Program, Session};
     use crate::error::SgleamError;
     use crate::host::HostOptions;

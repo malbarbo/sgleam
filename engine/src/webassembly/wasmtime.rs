@@ -13,6 +13,7 @@ use super::finish;
 use super::imports::{
     self, Errno, ProgramState, SGLEAM, Status, WASI, errno, memory_functions, unknown_import,
 };
+use super::repl_files::ReplFiles;
 use super::stack_overflow::{Call, MAX_FRAMES, StackOverflow, invalid_lines};
 use super::ticker::{Ticker, end_if_stuck};
 use super::{Ending, Failure};
@@ -161,7 +162,7 @@ fn overflow(err: &wasmtime::Error, lines: Option<&Lines>) -> StackOverflow {
             let offset = u32::try_from(call.func_offset()?).ok()?;
             let function = lines.functions.get(&index)?;
             let line = lines.calls.get(&(index, offset))?;
-            Some(Call::new(function, Some(*line)))
+            Some(Call::new(function, Some(*line), &ReplFiles::default()))
         })
         .collect();
     StackOverflow(calls)

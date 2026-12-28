@@ -4,6 +4,7 @@ use std::fmt::{self, Display, Formatter};
 
 use gleam_core::webassembly::{LinesError, LinesFunction};
 
+use super::repl_files::{Place, ReplFiles};
 use crate::gleam::Project;
 
 /// How many frames of a stack overflow an engine keeps. A cycle of n calls
@@ -24,16 +25,23 @@ pub(super) struct Call {
 }
 
 impl Call {
-    /// A call at `line` of `function`, in a file of the user. The line is
-    /// `None` when the engine can't tell it.
-    pub(super) fn new(function: &LinesFunction, line: Option<u32>) -> Call {
-        let file = Project::user_source_path(&function.file);
+    /// A call at `line` of `function`, in `files` or in a file of the user. The
+    /// line is `None` when the engine can't tell it.
+    pub(super) fn new(function: &LinesFunction, line: Option<u32>, files: &ReplFiles) -> Call {
+        let place = match files.place(&function.file, line.map(|line| line as usize)) {
+            Place::Input(place) => place,
+            Place::Written(place) => place.into(),
+            Place::File => {
+                let file = Project::user_source_path(&function.file);
+                match line {
+                    Some(line) => format!("{file}:{line}"),
+                    None => file.to_string(),
+                }
+            }
+        };
         Call {
             function: function.name.clone(),
-            place: match line {
-                Some(line) => format!("{file}:{line}"),
-                None => file.to_string(),
-            },
+            place,
         }
     }
 }

@@ -15,11 +15,15 @@ mod wamr;
 #[cfg(feature = "wamr")]
 use wamr as engine;
 #[cfg(feature = "wamr")]
-pub use wamr::{Program, Session};
+mod programs;
 #[cfg(feature = "wamr")]
 mod repl;
 #[cfg(feature = "wamr")]
+mod session;
+#[cfg(feature = "wamr")]
 pub use repl::{WebAssemblyEngine, new_repl};
+#[cfg(feature = "wamr")]
+pub use session::{Program, Session};
 
 #[cfg(all(feature = "wasmtime", not(feature = "wamr")))]
 mod wasmtime;
