@@ -6,6 +6,7 @@
 
 mod images;
 mod imports;
+mod repl_files;
 mod stack_overflow;
 mod ticker;
 
@@ -15,6 +16,10 @@ mod wamr;
 use wamr as engine;
 #[cfg(feature = "wamr")]
 pub use wamr::{Program, Session};
+#[cfg(feature = "wamr")]
+mod repl;
+#[cfg(feature = "wamr")]
+pub use repl::{WebAssemblyEngine, new_repl};
 
 #[cfg(all(feature = "wasmtime", not(feature = "wamr")))]
 mod wasmtime;

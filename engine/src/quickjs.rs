@@ -1,11 +1,13 @@
 use camino::Utf8Path;
-use gleam_core::build;
+use gleam_core::build::{self, Target};
 use gleam_core::io::{FileSystemReader, memory::InMemoryFileSystem};
+use gleam_core::webassembly::Once;
 use indoc::formatdoc;
 use sourcemap::SourceMap;
 
 use std::fmt::Write as _;
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use rquickjs::{
     CatchResultExt, CaughtError, Coerced, Context, Ctx, Error, Exception, Function, Module, Object,
@@ -91,15 +93,29 @@ impl QuickJsEngine {
 }
 
 impl Engine for QuickJsEngine {
-    fn run_main(&self, module: &str, main: MainFunction) -> std::result::Result<(), SgleamError> {
-        run_main(&self.context, &self.host, module, main)
+    fn target(&self) -> Target {
+        Target::JavaScript
     }
 
-    fn has_var(&self, key: &str) -> bool {
+    /// A run finds the JavaScript of a module in the file system.
+    fn add_modules(&self, _modules: Vec<build::Module>) {}
+
+    fn run_main(
+        &self,
+        module: &str,
+        main: MainFunction,
+    ) -> std::result::Result<Duration, SgleamError> {
+        let start = Instant::now();
+        run_main(&self.context, &self.host, module, main)?;
+        Ok(start.elapsed())
+    }
+
+    /// `repl_memo` keeps a value under the name of the module of its function.
+    fn has_value(&self, value: &Once) -> bool {
         self.context.with(|ctx| {
             ctx.globals()
                 .get::<_, Object>("repl_vars")
-                .and_then(|vars| vars.contains_key(key))
+                .and_then(|vars| vars.contains_key(value.module.as_str()))
                 .unwrap_or(false)
         })
     }

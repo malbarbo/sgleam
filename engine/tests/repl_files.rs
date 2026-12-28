@@ -4,7 +4,12 @@
 //! own process, over an engine that runs nothing and remembers what the repl
 //! told it.
 
-use std::{cell::RefCell, rc::Rc};
+use std::{cell::RefCell, rc::Rc, time::Duration};
+
+use gleam_core::{
+    build::{Module, Target},
+    webassembly::Once,
+};
 
 use engine::{
     engine::{Engine, MainFunction, ReplFile},
@@ -22,15 +27,21 @@ struct Recorder {
 }
 
 impl Engine for Recorder {
-    fn run_main(&self, _module: &str, main: MainFunction) -> Result<(), SgleamError> {
+    fn target(&self) -> Target {
+        Target::JavaScript
+    }
+
+    fn add_modules(&self, _modules: Vec<Module>) {}
+
+    fn run_main(&self, _module: &str, main: MainFunction) -> Result<Duration, SgleamError> {
         if let MainFunction::Repl { files, .. } = main {
             self.handed.borrow_mut().extend(files);
         }
-        Ok(())
+        Ok(Duration::ZERO)
     }
 
     // Nothing ran, so nothing raised before the run could remember the value.
-    fn has_var(&self, _key: &str) -> bool {
+    fn has_value(&self, _value: &Once) -> bool {
         true
     }
 }

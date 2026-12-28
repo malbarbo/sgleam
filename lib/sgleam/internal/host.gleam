@@ -42,8 +42,7 @@ pub fn text_metrics(text: BitArray) -> #(Float, Float) {
 pub fn image_to_svg(image: BitArray, width: Float, height: Float) -> String {
   use address, size <- with_bytes(image)
   check(host_image_to_svg(address, size, width, height))
-  let assert Ok(svg) = bit_array.to_string(answer())
-  svg
+  text_answer()
 }
 
 /// The width, the height and the number of the image in `data_uri`, or an error
@@ -126,6 +125,30 @@ pub fn sleep(ms: Int) -> Nil {
   check(host_sleep(ms))
 }
 
+/// Where a line of a module is, for the user.
+pub type Place {
+  /// In a file of the user.
+  File
+  /// In an input of the REPL, with the place as the user reads it.
+  Input(place: String)
+  /// In a line that the REPL wrote, with the name of the REPL.
+  Written(place: String)
+}
+
+/// Where the line `line` of the module `file` is.
+pub fn repl_place(file: String, line: Int) -> Place {
+  let kind = {
+    use address, size <- with_bytes(<<file:utf8>>)
+    use kind <- with_result(1)
+    host_repl_place(address, size, line, kind)
+  }
+  case kind {
+    <<0>> -> File
+    <<1>> -> Input(text_answer())
+    _ -> Written(text_answer())
+  }
+}
+
 /// Returns `True` if `show`, which receives the encoded `image` and where to
 /// write the result, shows it, `False` otherwise.
 fn shows(image: BitArray, show: fn(I32, I32, I32) -> I32) -> Bool {
@@ -190,6 +213,12 @@ pub fn is_failure(failure: Failure) -> Bool {
   failure.module == "sgleam/internal/host"
 }
 
+/// The answer of the last function of the host that has one, a text.
+fn text_answer() -> String {
+  let assert Ok(text) = bit_array.to_string(answer())
+  text
+}
+
 /// The answer of the last function of the host that has one.
 fn answer() -> BitArray {
   let bytes = {
@@ -216,6 +245,11 @@ fn host_answer_size() -> I32 {
 
 @external(webassembly, "sgleam", "answer")
 fn host_answer(_buffer: I32) -> I32 {
+  panic as "only on the WebAssembly target"
+}
+
+@external(webassembly, "sgleam", "repl_place")
+fn host_repl_place(_file: I32, _size: I32, _line: Int, _kind: I32) -> I32 {
   panic as "only on the WebAssembly target"
 }
 

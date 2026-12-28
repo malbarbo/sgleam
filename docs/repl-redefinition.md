@@ -125,6 +125,15 @@ accessor per name the pattern bound, over the tuple:
 
     pub fn x() { repl_vals().1 }
 
+On WebAssembly each input is a program of its own, and there is no
+`repl_memo`: the function of the item has only its body, and the compiler
+receives the function as one whose value is computed once in the session. The
+program of the item computes the value and exports it, and a later program that
+reaches the function reads that export and does not compile the body. A
+function, a type or a constant of an earlier input is compiled again into each
+program that reaches it, from the same module, so which definition a name means
+does not change.
+
 It takes `replN`, the name a definition of the input would have, so a saved
 value is reached almost as a type or a function is: `repl1.x()`. It can,
 because an input that binds a value at the prompt defines nothing — one line is

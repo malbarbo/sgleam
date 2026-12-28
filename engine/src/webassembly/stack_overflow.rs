@@ -18,35 +18,29 @@ pub(super) fn invalid_lines(err: &LinesError) -> String {
 /// A call on the stack.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Call {
-    function: String,
-    /// The path that the user gave.
-    file: String,
-    /// `None` when the engine can't tell the line.
-    line: Option<u32>,
+    pub(super) function: String,
+    /// The file and the line, as the user reads them.
+    pub(super) place: String,
 }
 
 impl Call {
-    /// A call at `line` of `function`.
+    /// A call at `line` of `function`, in a file of the user. The line is
+    /// `None` when the engine can't tell it.
     pub(super) fn new(function: &LinesFunction, line: Option<u32>) -> Call {
+        let file = Project::user_source_path(&function.file);
         Call {
             function: function.name.clone(),
-            file: Project::user_source_path(&function.file).to_string(),
-            line,
+            place: match line {
+                Some(line) => format!("{file}:{line}"),
+                None => file.to_string(),
+            },
         }
     }
 }
 
 impl Display for Call {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-        let Call {
-            function,
-            file,
-            line,
-        } = self;
-        match line {
-            Some(line) => write!(f, "at {function} ({file}:{line})"),
-            None => write!(f, "at {function} ({file})"),
-        }
+        write!(f, "at {} ({})", self.function, self.place)
     }
 }
 
@@ -112,8 +106,7 @@ mod tests {
     fn text(lines: &[u32]) -> String {
         let calls = lines.iter().map(|&line| Call {
             function: "f".into(),
-            file: "m.gleam".into(),
-            line: Some(line),
+            place: format!("m.gleam:{line}"),
         });
         StackOverflow(calls.collect()).to_string()
     }

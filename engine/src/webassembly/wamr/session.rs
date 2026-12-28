@@ -1,6 +1,8 @@
 //! Runs the programs of a session, where a program reads the values that the
 //! earlier ones computed.
 
+use std::time::Duration;
+
 use srepl::runtime::Why;
 use srepl::runtime::wamr::Wamr;
 use srepl::session::{Cell, Ended, Published, Session as Cells};
@@ -9,6 +11,7 @@ use super::super::imports::ProgramState;
 use super::super::ticker::Ticker;
 use super::super::{Ending, Io};
 use super::{State, runtime, stop_if_interrupted};
+use crate::engine::ReplFile;
 use crate::error::SgleamError;
 use crate::host::{self, HostOptions};
 
@@ -31,10 +34,18 @@ impl Session {
         Ok(Session(Cells::new(runtime(state)?)))
     }
 
-    /// Runs the `run` of `program`, and prints its failure, which comes back as
-    /// `UserProgramFailed`. The session goes on after any error. An interrupt
-    /// stops every program until `clear_interrupt`.
-    pub fn run(&mut self, program: Program) -> Result<(), SgleamError> {
+    /// Adds modules that the REPL wrote, for the places in what the programs
+    /// print. They stay, as a closure of one can fail in a later program.
+    pub fn add_files(&mut self, files: Vec<ReplFile>) {
+        let mut state = self.0.runtime_mut().state_mut();
+        state.program.repl_files.extend(files);
+    }
+
+    /// Runs the `run` of `program`, and returns the time that it took. Its
+    /// failure is printed, and comes back as `UserProgramFailed`. The session
+    /// goes on after any error. An interrupt stops every program until
+    /// `clear_interrupt`.
+    pub fn run(&mut self, program: Program) -> Result<Duration, SgleamError> {
         let Program { wasm, exports } = program;
         self.0.runtime_mut().state_mut().programs.add(&wasm)?;
         let publishes = exports
@@ -45,8 +56,12 @@ impl Session {
             })
             .collect();
         let ticker = Ticker::start(stop_if_interrupted(self.0.runtime_mut()));
+        let mut elapsed = Duration::ZERO;
         let result: Result<(), Why> = match self.0.run(&[Cell { wasm, publishes }]) {
-            Ended::Returned(_) => Ok(()),
+            Ended::Returned(time) => {
+                elapsed = time;
+                Ok(())
+            }
             Ended::Stopped { why, .. } => Err(why),
         };
         drop(ticker);
@@ -54,7 +69,7 @@ impl Session {
         // The footer of a display in the terminal has no room for a failure.
         state.program.close_display();
         match state.ending(result)? {
-            Ending::Returned => Ok(()),
+            Ending::Returned => Ok(elapsed),
             Ending::Exit(_) => Err(SgleamError::UserProgramFailed),
             Ending::Interrupted => Err(SgleamError::Interrupted),
             Ending::Failed(failure) => {
@@ -217,7 +232,7 @@ mod tests {
                 (func (export "run")
                   (drop (call_ref $t (global.get $g) (global.get $f)))))"#
         );
-        session.run(program(&wat, &[]))
+        session.run(program(&wat, &[])).map(|_| ())
     }
 
     #[test]

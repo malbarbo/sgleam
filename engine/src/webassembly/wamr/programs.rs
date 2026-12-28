@@ -8,6 +8,7 @@ use gleam_core::webassembly::LinesError;
 use srepl::runtime::{Frame, Trap};
 use wasmparser::{BinaryReader, Name, NameSectionReader, Parser, Payload};
 
+use super::super::repl_files::ReplFiles;
 use super::super::stack_overflow::{Call, MAX_FRAMES, StackOverflow};
 use super::call_sites::{CallSites, Callee};
 use super::cannot_run;
@@ -39,18 +40,27 @@ impl Programs {
         }
     }
 
-    /// The stack overflow of `trap`. The function called last made no call
+    /// The stack overflow of `trap`, with `files` as the ones of the REPL. The function called last made no call
     /// that is known.
-    pub(super) fn overflow(&self, trap: &Trap) -> Result<StackOverflow, &LinesError> {
+    pub(super) fn overflow(
+        &self,
+        trap: &Trap,
+        files: &ReplFiles,
+    ) -> Result<StackOverflow, &LinesError> {
         let frames = trap.frames.iter().take(MAX_FRAMES);
         let mut calls = Vec::new();
         for (callee, caller) in frames.clone().zip(frames.skip(1)) {
-            calls.extend(self.call(caller, callee)?);
+            calls.extend(self.call(caller, callee, files)?);
         }
         Ok(StackOverflow(calls))
     }
 
-    fn call(&self, caller: &Frame, callee: &Frame) -> Result<Option<Call>, &LinesError> {
+    fn call(
+        &self,
+        caller: &Frame,
+        callee: &Frame,
+        files: &ReplFiles,
+    ) -> Result<Option<Call>, &LinesError> {
         let (Some(program), Some(index)) = (self.0.get(&caller.module), caller.index) else {
             return Ok(None);
         };
@@ -61,7 +71,7 @@ impl Programs {
             Some(index) if callee.module == caller.module => Callee::Function(index),
             _ => Callee::Foreign,
         };
-        Ok(call_sites.call(index, callee))
+        Ok(call_sites.call(index, callee, files))
     }
 }
 

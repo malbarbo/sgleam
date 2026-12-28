@@ -1,5 +1,6 @@
-use std::{collections::HashSet, fmt::Write, rc::Rc, time::Duration};
+use std::{collections::HashSet, fmt::Write, rc::Rc, sync::Arc, time::Duration};
 
+use camino::Utf8PathBuf;
 use ecow::EcoString;
 use gleam_core::{
     Error,
@@ -7,17 +8,19 @@ use gleam_core::{
         AssignName, BitArrayOption, BitArraySize, Constant, Definition, Pattern, Statement,
         UntypedPattern, UntypedStatement,
     },
-    build::Module,
+    build::{Module, Target},
     diagnostic::Diagnostic,
     io::{FileSystemReader, FileSystemWriter},
-    type_::{ModuleInterface, printer::Names},
+    type_::{ModuleInterface, Type, printer::Names},
     warning::VectorWarningEmitterIO,
+    webassembly::Once,
 };
 use indoc::formatdoc;
 use src_span::SrcSpan;
 
 use crate::{
     engine::{Engine, MainFunction, ReplFile, SGLEAM_FFI},
+    error::SgleamError,
     gleam::{
         Project, get_definition_span, get_function, is_private, is_repl_noise, type_to_string,
     },
@@ -25,10 +28,14 @@ use crate::{
     scope::{Defined, NameEntry, Origin, OwnImport, Scope},
     source::Source,
     swrite, swriteln,
+    webassembly_program::{DISPLAY_IMPORTS, Display},
 };
 
 /// The path that a diagnostic and a runtime error give for an input.
 pub const REPL_PATH: &str = "<repl>";
+
+/// The function that a program of WebAssembly runs.
+const WEBASSEMBLY_MAIN: &str = "main";
 
 /// Why the repl compiled a module. Only a module compiled to run reaches the
 /// runtime. A module that answers `:type` never runs, and nothing even names
@@ -97,6 +104,22 @@ struct Body {
     params: Vec<String>,
 }
 
+/// The type of what `function` of `module` gives.
+fn return_type(module: &Module, function: &str) -> Arc<Type> {
+    get_function(module, function)
+        .expect("a function that the repl wrote")
+        .return_type
+        .clone()
+}
+
+/// The type of the first element of a tuple.
+fn first_type(tuple: &Type) -> Arc<Type> {
+    tuple
+        .tuple_types()
+        .and_then(|types| types.first().cloned())
+        .expect("a tuple that the repl wrote")
+}
+
 /// The names the definitions bring in. Their own module must not import
 /// them.
 fn defined_by(defs: &[Def]) -> Defined {
@@ -129,7 +152,10 @@ pub struct Repl<E: Engine> {
     elapsed: Duration,
     /// The modules the repl wrote for the item being run, by path, each one
     /// keeping which of its bytes are a copy of the input.
-    generated: Vec<(camino::Utf8PathBuf, Source)>,
+    generated: Vec<(Utf8PathBuf, Source)>,
+    /// Every module that the repl wrote to run, by path. The generation of a
+    /// program of WebAssembly can fail in one of an earlier input.
+    written: imbl::HashMap<Utf8PathBuf, Rc<Source>>,
     /// Every module the repl wrote to run and has not yet handed to the
     /// runtime. A module that ran nothing can still raise later, from one of
     /// its functions.
@@ -164,6 +190,7 @@ impl<E: Engine> Repl<E> {
             had_runtime_error: false,
             elapsed: Duration::ZERO,
             generated: Vec::new(),
+            written: imbl::HashMap::new(),
             pending_files: Vec::new(),
             repl_main: format!("repl_main_{suffix}"),
             repl_print: format!("repl_print_{suffix}"),
@@ -372,8 +399,12 @@ impl<E: Engine> Repl<E> {
         src
     }
 
-    /// The FFI that lets the generated modules reach the engine.
+    /// The FFI that lets the generated modules reach the engine. On
+    /// WebAssembly only the module of `run_value` does, through the library.
     fn build_externals(&self) -> String {
+        if self.engine.target() == Target::WebAssembly {
+            return String::new();
+        }
         let (memo, print) = (&self.repl_memo, &self.repl_print);
         let print_binding = &self.repl_print_binding;
         formatdoc! {r#"
@@ -502,7 +533,9 @@ impl<E: Engine> Repl<E> {
             .position(|module| module.name == module_name)
             .expect("The repl module");
 
-        Ok(modules.swap_remove(pos))
+        let module = modules.swap_remove(pos);
+        self.engine.add_modules(modules);
+        Ok(module)
     }
 
     /// Writes one generated module out and keeps what the repl needs of it:
@@ -513,13 +546,15 @@ impl<E: Engine> Repl<E> {
     /// and loading them would cost the next run a module apiece.
     fn emit(&mut self, module_name: &str, src: Source, purpose: Purpose) {
         let file = self.write_source(module_name, src.as_str());
+        let path = Project::source_file(&file);
         if purpose == Purpose::Run {
             self.pending_files.push(ReplFile {
                 path: Project::source_path(&file).into_string(),
                 lines: src.input_lines(),
             });
+            self.written.insert(path.clone(), Rc::new(src.clone()));
         }
-        self.generated.push((Project::source_file(&file), src));
+        self.generated.push((path, src));
     }
 
     /// `code` with what it reads of the session written in front of it.
@@ -611,7 +646,9 @@ impl<E: Engine> Repl<E> {
         let Some(loc) = &mut diag.location else {
             return false;
         };
-        let Some((_, src)) = self.generated.iter().find(|(path, _)| *path == loc.path) else {
+        let generated = self.generated.iter().find(|(path, _)| *path == loc.path);
+        let written = || self.written.get(&loc.path).map(Rc::as_ref);
+        let Some(src) = generated.map(|(_, src)| src).or_else(written) else {
             return false;
         };
         let Some(located) = src.locate(loc.label.span) else {
@@ -640,9 +677,15 @@ impl<E: Engine> Repl<E> {
         true
     }
 
-    /// One expression, wrapped so that running it prints its value.
+    /// One expression, wrapped so that running it prints its value. On
+    /// WebAssembly the type of the value picks what prints it, so the
+    /// expression goes alone, and `run_value` prints it.
     fn expr_body(&self, input: &Rc<str>, expr: SrcSpan) -> Source {
         let mut body = Source::new();
+        if self.engine.target() == Target::WebAssembly {
+            body.copy(input, expr);
+            return body;
+        }
         swrite!(body, "{}({{\n", self.repl_print);
         body.copy(input, expr);
         swrite!(body, "\n}}, {})", self.module_names());
@@ -666,26 +709,55 @@ impl<E: Engine> Repl<E> {
         format!("[{}]", names.join(", "))
     }
 
-    /// Compiles a `repl_main` around `body` and runs it.
-    fn run_body(&mut self, body: &Source) -> Result<(), InputError> {
-        let module = self.compile_main(body, Purpose::Run)?;
-        self.run_repl_main(&module);
+    /// Compiles and runs the module of WebAssembly whose `main` is `show`, an
+    /// expression that calls `function` of `module`. It has nothing else of the
+    /// session, so no name in it can clash with a name the input took.
+    fn run_value(
+        &mut self,
+        module: Module,
+        function: &str,
+        show: &str,
+        computes: Option<Once>,
+    ) -> Result<(), InputError> {
+        let mut src = Source::new();
+        swrite!(
+            src,
+            "import {from}.{{{function}}} as _\nimport sgleam/internal/repl\n{DISPLAY_IMPORTS}\n\
+             pub fn {WEBASSEMBLY_MAIN}() {{\n  {show}\n}}\n",
+            from = module.name,
+        );
+        self.engine.add_modules(vec![module]);
+        let name = format!("{}_main", self.module_name());
+        let module = self.compile(&name, src, Purpose::Run)?;
+        self.engine.add_modules(vec![module]);
+        self.run_module(&name, WEBASSEMBLY_MAIN.into(), computes);
         Ok(())
     }
 
-    fn run_repl_main(&mut self, module: &Module) {
-        let start = std::time::Instant::now();
+    /// The expression that prints `value`, as text, with the names of the
+    /// session.
+    fn print_value(&self, value: &str) -> String {
+        format!("repl.print_value({value}, {})", self.module_names())
+    }
+
+    fn run_module(&mut self, module: &str, main: String, computes: Option<Once>) {
         let result = self.engine.run_main(
-            &module.name,
+            module,
             MainFunction::Repl {
-                name: self.repl_main.clone(),
+                name: main,
                 files: std::mem::take(&mut self.pending_files),
+                computes,
             },
         );
-        self.elapsed = start.elapsed();
-        if let Err(err) = result {
-            crate::error::show_error(&err);
-            self.had_runtime_error = true;
+        match result {
+            Ok(elapsed) => self.elapsed = elapsed,
+            Err(err) => {
+                match &err {
+                    SgleamError::Gleam(err) => self.show_gleam_error(err),
+                    err => crate::error::show_error(err),
+                }
+                self.had_runtime_error = true;
+            }
         }
     }
 
@@ -758,13 +830,32 @@ impl<E: Engine> Repl<E> {
 
     fn run_expr(&mut self, input: &Rc<str>, expr: SrcSpan) -> Result<(), InputError> {
         let body = self.expr_body(input, expr);
-        self.run_body(&body)
+        let module = self.compile_main(&body, Purpose::Run)?;
+        let main = self.repl_main.clone();
+        match self.engine.target() {
+            Target::JavaScript | Target::Erlang => self.run_module(&module.name, main, None),
+            Target::WebAssembly => {
+                let value = format!("{main}()");
+                let show = match Display::of(&return_type(&module, &main)) {
+                    Some(display) => format!("{}({value})", display.function()),
+                    None => self.print_value(&value),
+                };
+                self.run_value(module, &main, &show, None)?;
+            }
+        }
+        Ok(())
     }
 
     fn run_assert(&mut self, input: &Rc<str>, code: SrcSpan) -> Result<(), InputError> {
         let mut body = Source::new();
         body.copy(input, code);
-        self.run_body(&body)
+        let module = self.compile_main(&body, Purpose::Run)?;
+        let main = self.repl_main.clone();
+        match self.engine.target() {
+            Target::JavaScript | Target::Erlang => self.run_module(&module.name, main, None),
+            Target::WebAssembly => self.run_value(module, &main, &format!("{main}()"), None)?,
+        }
+        Ok(())
     }
 
     /// Binds what the input's pattern binds. Gleam has no value at module
@@ -818,16 +909,28 @@ impl<E: Engine> Repl<E> {
         // The run remembers the value under the module's own name. Nothing
         // reuses that name, so no other input can fill it or read it.
         let module = self.module_name();
+        let target = self.engine.target();
         let mut code = Source::new();
-        swrite!(code, "pub fn {vals}() {{\n{memo}(\"{module}\", fn() {{\n");
-        code.append(&bind);
-        swrite!(
-            code,
-            "\n}})\n}}\n\npub fn {main}() {{\n{print}({vals}().0, {names})\n}}\n",
-            main = self.repl_main,
-            names = self.module_names(),
-        );
+        if target == Target::WebAssembly {
+            // The engine remembers what the function gives.
+            swrite!(code, "pub fn {vals}() {{\n");
+            code.append(&bind);
+            swrite!(code, "\n}}\n");
+        } else {
+            swrite!(code, "pub fn {vals}() {{\n{memo}(\"{module}\", fn() {{\n");
+            code.append(&bind);
+            swrite!(
+                code,
+                "\n}})\n}}\n\npub fn {main}() {{\n{print}({vals}().0, {names})\n}}\n",
+                main = self.repl_main,
+                names = self.module_names(),
+            );
+        }
 
+        let value = Once {
+            module: module.as_str().into(),
+            function: vals.into(),
+        };
         let (vals_module, vals) = self.vals_module(&module, names);
         let src = self.module_source(&code, &Defined::default());
         let module = self.compile_with(
@@ -836,9 +939,21 @@ impl<E: Engine> Repl<E> {
             src,
             Purpose::Run,
         )?;
-        self.run_repl_main(&module);
+        if target == Target::WebAssembly {
+            let function = value.function.clone();
+            let bound = format!("{function}().0");
+            // A world takes the screen until it ends, so a `let` only prints
+            // its text.
+            let show = match Display::of(&first_type(&return_type(&module, &function))) {
+                Some(Display::Image) => format!("{}({bound})", Display::Image.function()),
+                _ => self.print_value(&bound),
+            };
+            self.run_value(module, &function, &show, Some(value.clone()))?;
+        } else {
+            self.run_module(&module.name, self.repl_main.clone(), Some(value.clone()));
+        }
 
-        if !self.engine.has_var(&module.name) {
+        if !self.engine.has_value(&value) {
             // The value raised before the run could remember it, so nothing
             // binds.
             return Ok(());
@@ -939,7 +1054,8 @@ impl<E: Engine> Repl<E> {
         }
         // Not `module_name`, as the imports are items and they went first.
         let module = self.input_module();
-        self.compile_code(&module, &code, &defined, Purpose::Run)?;
+        let compiled = self.compile_code(&module, &code, &defined, Purpose::Run)?;
+        self.engine.add_modules(vec![compiled]);
 
         for def in defs {
             if let Some(name) = &def.type_name {

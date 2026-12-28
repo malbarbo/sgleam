@@ -352,7 +352,7 @@ impl Project {
 
 /// How a program behaves on WebAssembly, with the functions of the library of
 /// sgleam that it calls.
-fn webassembly_config() -> WebAssemblyConfig {
+pub(crate) fn webassembly_config() -> WebAssemblyConfig {
     let function = |module: &str, function: &str| {
         Some(WasmFunction {
             module: module.into(),
@@ -636,6 +636,12 @@ impl WebAssemblyBuild {
 
     pub fn built(&self) -> &Built {
         &self.built
+    }
+
+    /// The project, and every module that a program can reach.
+    #[cfg(all(feature = "wamr", not(target_arch = "wasm32")))]
+    pub fn into_parts(self) -> (Project, Vec<Module>) {
+        (self.project, self.built.modules)
     }
 
     /// The program that runs the `main` of `module`.

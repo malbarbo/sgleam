@@ -1,10 +1,12 @@
 //! The functions of the module `sgleam` that `sgleam/internal/host` imports,
-//! to measure, to draw and to show the images. That module says how they give
-//! their results, and `scene/encoded.rs` how an image comes.
+//! to measure, to draw and to show the images, and to place a line of the REPL.
+//! That module says how they give their results, and `scene/encoded.rs` how an
+//! image comes.
 
 use sinteract::scene::Scene;
 
 use super::imports::{Errno, ProgramState, Status, bytes, store};
+use super::repl_files::Place;
 use crate::host;
 use crate::scene::encoded::{Encoded, Malformed};
 use crate::scene::{self, Loaded, Run};
@@ -51,6 +53,28 @@ pub(super) fn answer(
     buffer: i32,
 ) -> Result<(), Errno> {
     store(memory, buffer, &std::mem::take(&mut state.answer))
+}
+
+/// Writes at `kind` where the line `line` of the module with the name in the
+/// `size` bytes at `file` is: 0 for a file of the user, 1 for an input of the
+/// REPL, and 2 for a line that the REPL wrote. The answer is the text of the
+/// place, but for a file.
+pub(super) fn repl_place(
+    memory: &mut [u8],
+    state: &mut ProgramState,
+    file: i32,
+    size: i32,
+    line: i64,
+    kind: i32,
+) -> Result<(), HostError> {
+    let file = String::from_utf8_lossy(bytes(memory, file, size as u32 as usize)?);
+    let (number, text) = match state.repl_files.place(&file, usize::try_from(line).ok()) {
+        Place::File => (0, String::new()),
+        Place::Input(place) => (1, place),
+        Place::Written(place) => (2, place.into()),
+    };
+    state.answer = text.into_bytes();
+    Ok(store(memory, kind, &[number])?)
 }
 
 /// What `read` reads from the `size` bytes at `address`, with `images` as the

@@ -13,17 +13,29 @@ import sgleam/internal/wasi
 /// Prints `title`, and under it the message of `failure` and the values that
 /// explain it. Each line starts with `indent`.
 pub fn print(failure: Failure, title: String, indent indent: String) -> Nil {
-  let message =
-    option.lazy_unwrap(failure.message, fn() {
-      failure.default_message(failure.kind)
-    })
   case host.is_failure(failure) {
-    True -> wasi.println(indent <> "Error: " <> message)
+    True -> print_without_place(failure, indent:)
     False -> {
       wasi.println(indent <> title)
-      wasi.println(indent <> "  " <> message)
+      wasi.println(indent <> "  " <> message(failure))
+      print_details(failure, indent)
     }
   }
+}
+
+/// As `print`, for a failure in a place that the user does not know.
+pub fn print_without_place(failure: Failure, indent indent: String) -> Nil {
+  wasi.println(indent <> "Error: " <> message(failure))
+  print_details(failure, indent)
+}
+
+fn message(failure: Failure) -> String {
+  option.lazy_unwrap(failure.message, fn() {
+    failure.default_message(failure.kind)
+  })
+}
+
+fn print_details(failure: Failure, indent: String) -> Nil {
   list.each(details(failure), fn(detail) {
     wasi.println(indent <> "  " <> detail.0 <> ": " <> detail.1)
   })

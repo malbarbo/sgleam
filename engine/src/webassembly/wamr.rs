@@ -45,7 +45,7 @@ impl State {
     /// Keeps the stack overflow of `trap`, which `env.wasm_try` caught, or ends
     /// the program if its lines can not be read.
     fn caught(&mut self, trap: &Trap) -> Result<(), Exit> {
-        match self.programs.overflow(trap) {
+        match self.programs.overflow(trap, &self.program.repl_files) {
             Ok(overflow) => {
                 self.program.caught(&overflow);
                 Ok(())
@@ -72,10 +72,12 @@ impl State {
             Ok(()) => Ending::Returned,
             Err(Why::Trap(trap)) => match trap.kind {
                 TrapKind::Interrupt => Ending::Interrupted,
-                TrapKind::StackOverflow => match self.programs.overflow(&trap) {
-                    Ok(overflow) => Ending::Failed(Failure::StackOverflow(overflow)),
-                    Err(err) => return Err(cannot_run(&invalid_lines(err))),
-                },
+                TrapKind::StackOverflow => {
+                    match self.programs.overflow(&trap, &self.program.repl_files) {
+                        Ok(overflow) => Ending::Failed(Failure::StackOverflow(overflow)),
+                        Err(err) => return Err(cannot_run(&invalid_lines(err))),
+                    }
+                }
                 TrapKind::FullHeap => Ending::Failed(Failure::OutOfMemory),
                 TrapKind::UncaughtException => Ending::Failed(Failure::UncaughtException),
                 _ => Ending::Failed(Failure::Trap(trap.message)),

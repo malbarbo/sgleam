@@ -21,22 +21,39 @@ pub fn print(
   message: Option(String),
   value: Dynamic,
 ) -> Nil {
+  print_at(place(file, line), message, value)
+}
+
+/// The place of an `echo`, in the file of the user.
+pub fn place(file: String, line: Int) -> String {
+  path.to_user(file) <> ":" <> int.to_string(line)
+}
+
+/// As `print`, for an `echo` at `place`.
+pub fn print_at(place: String, message: Option(String), value: Dynamic) -> Nil {
   let message = case message {
     Some(message) -> " " <> message
     None -> ""
   }
-  wasi.println(path.to_user(file) <> ":" <> int.to_string(line) <> message)
+  wasi.println(place <> message)
   wasi.println(show(value))
 }
 
 /// The text of `value`, as the JavaScript target shows it. A color or a
 /// style shows as an expression the user could write, at any depth.
 pub fn show(value: Dynamic) -> String {
+  show_with(value, [])
+}
+
+/// As `show`, where a color or a style shows with the name that `names` gives to
+/// its module, by the short name of the module.
+pub fn show_with(value: Dynamic, names: List(#(String, String))) -> String {
+  let show = show_with(_, names)
   case reflect.view(value) {
     reflect.Record(type_: reflect.Type("sgleam/color", "Color"), ..) ->
-      color.to_source(to_color(value))
+      rename(color.to_source(to_color(value)), names)
     reflect.Record(type_: reflect.Type("sgleam/style", "Style"), ..) ->
-      style.to_source(to_style(value))
+      rename(style.to_source(to_style(value)), names)
     // The fields are functions of the library.
     reflect.Record(type_: reflect.Type("sgleam/world", "World"), ..) ->
       "//world"
@@ -47,7 +64,7 @@ pub fn show(value: Dynamic) -> String {
     reflect.Record(constructor:, fields: [_, ..] as fields, ..) ->
       constructor
       <> "("
-      <> string.join(list.map(fields, show_field), ", ")
+      <> string.join(list.map(fields, show_field(_, show)), ", ")
       <> ")"
     reflect.Tuple(items) ->
       "#(" <> string.join(list.map(items, show), ", ") <> ")"
@@ -67,7 +84,36 @@ pub fn show(value: Dynamic) -> String {
   }
 }
 
-fn show_field(field: Field) -> String {
+/// `source` with the names of the modules in `names`. In what the library
+/// writes, only a module and the integer part of a number come before a dot.
+fn rename(source: String, names: List(#(String, String))) -> String {
+  string.split(source, ".")
+  |> rename_loop(names, [])
+  |> string.join(".")
+}
+
+fn rename_loop(
+  pieces: List(String),
+  names: List(#(String, String)),
+  renamed: List(String),
+) -> List(String) {
+  case pieces {
+    // What comes after the last dot has no module.
+    [] | [_] -> list.reverse(list.append(pieces, renamed))
+    [piece, ..pieces] -> {
+      let piece = case
+        list.find(names, fn(name) { string.ends_with(piece, name.0) })
+      {
+        Ok(#(short, name)) ->
+          string.drop_end(piece, string.length(short)) <> name
+        Error(Nil) -> piece
+      }
+      rename_loop(pieces, names, [piece, ..renamed])
+    }
+  }
+}
+
+fn show_field(field: Field, show: fn(Dynamic) -> String) -> String {
   case field {
     Field(label: Some(label), value:) -> label <> ": " <> show(value)
     Field(label: None, value:) -> show(value)

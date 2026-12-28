@@ -1,3 +1,8 @@
+use std::time::Duration;
+
+use gleam_core::build::{Module, Target};
+use gleam_core::webassembly::Once;
+
 use crate::error::SgleamError;
 use crate::program::{EntryPoint, SmainKind, SmainResult};
 
@@ -38,6 +43,8 @@ pub enum MainFunction {
     Repl {
         name: String,
         files: Vec<ReplFile>,
+        /// The function that this run computes, whose value a later run reads.
+        computes: Option<Once>,
     },
 }
 
@@ -77,7 +84,15 @@ impl MainFunction {
 }
 
 pub trait Engine: Clone {
-    fn run_main(&self, module: &str, main: MainFunction) -> Result<(), SgleamError>;
+    /// The target of the modules that the engine runs.
+    fn target(&self) -> Target;
 
-    fn has_var(&self, key: &str) -> bool;
+    /// Gives the engine modules that a later run can reach.
+    fn add_modules(&self, modules: Vec<Module>);
+
+    /// Runs `main` of `module`, and returns how long it took.
+    fn run_main(&self, module: &str, main: MainFunction) -> Result<Duration, SgleamError>;
+
+    /// Returns `true` if a run computed `value`, `false` otherwise.
+    fn has_value(&self, value: &Once) -> bool;
 }

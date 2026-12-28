@@ -7,6 +7,7 @@ use std::collections::{HashMap, HashSet};
 use gleam_core::webassembly::{Lines, LinesError};
 use wasmparser::{Operator, Parser, Payload, TypeRef};
 
+use super::super::repl_files::{Place, ReplFiles};
 use super::super::stack_overflow::Call;
 
 /// What a call instruction calls.
@@ -54,11 +55,20 @@ impl CallSites {
         }))
     }
 
-    /// The call that `caller` made, with `callee` on the stack over it, or
+    /// The call that `caller` made, in `files` or in a file of the user, with `callee` on the stack over it, or
     /// `None` when `caller` is of the runtime, which has no lines.
-    pub(super) fn call(&self, caller: u32, callee: Callee) -> Option<Call> {
+    pub(super) fn call(&self, caller: u32, callee: Callee, files: &ReplFiles) -> Option<Call> {
         let function = self.lines.functions.get(&caller)?;
-        Some(Call::new(function, self.line(caller, callee)))
+        let line = self.line(caller, callee);
+        let place = match files.place(&function.file, line.map(|line| line as usize)) {
+            Place::File => return Some(Call::new(function, line)),
+            Place::Input(place) => place,
+            Place::Written(place) => place.into(),
+        };
+        Some(Call {
+            function: function.name.clone(),
+            place,
+        })
     }
 
     /// The line where `caller` made the call that has `callee` on the stack
@@ -145,7 +155,7 @@ fn bodies(program: &[u8]) -> wasmparser::Result<HashMap<u32, Body>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{CallSites, Callee, LinesError};
+    use super::{CallSites, Callee, LinesError, ReplFiles};
 
     /// The text of the calls of `stack` in a module with `functions`, whose section
     /// `gleam.lines` gives the name `f` to the function 0 and the line of
@@ -155,7 +165,9 @@ mod tests {
         stack
             .iter()
             .zip(stack.iter().skip(1))
-            .filter_map(|(&callee, &caller)| sites.call(caller, Callee::Function(callee)))
+            .filter_map(|(&callee, &caller)| {
+                sites.call(caller, Callee::Function(callee), &ReplFiles::default())
+            })
             .map(|call| call.to_string())
             .collect()
     }
@@ -249,7 +261,8 @@ mod tests {
     #[test]
     fn only_an_indirect_call_reaches_a_function_of_another_program() {
         let functions = "(type $t (func)) (func (call 1) (call_ref $t (ref.null $t))) (func)";
-        let call = sites(functions, &[(1, 5), (5, 6)]).call(0, Callee::Foreign);
+        let call =
+            sites(functions, &[(1, 5), (5, 6)]).call(0, Callee::Foreign, &ReplFiles::default());
         assert_eq!(
             call.map(|call| call.to_string()).as_deref(),
             Some("at f (m.gleam:6)")

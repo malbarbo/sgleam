@@ -1,7 +1,7 @@
 //// How a program runs on the WebAssembly target. The compilation of the
 //// user's package makes `start` run each `main`.
 
-import gleam/wasm/failure
+import gleam/wasm/failure.{type Failure}
 import sgleam/internal/host
 import sgleam/internal/report
 import sgleam/internal/wasi
@@ -10,13 +10,23 @@ import sgleam/internal/wasi
 /// JavaScript target, and the program exits with 1. A stack overflow is a
 /// trap, which goes to the host.
 pub fn start(main: fn() -> a) -> Nil {
+  start_with(main, report)
+}
+
+/// As `start`, with `report` to print the failure.
+pub fn start_with(main: fn() -> a, report: fn(Failure) -> Nil) -> Nil {
   case failure.catch(main) {
     Ok(_) -> Nil
     Error(failure) -> {
       // The terminal shows only a few lines under the frame of a world.
       host.close_display()
-      report.print(failure, "Error at " <> report.place(failure), indent: "")
+      report(failure)
       wasi.exit(1)
     }
   }
+}
+
+/// Prints `failure` with its place in the file of the user.
+pub fn report(failure: Failure) -> Nil {
+  report.print(failure, "Error at " <> report.place(failure), indent: "")
 }

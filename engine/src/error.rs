@@ -7,7 +7,7 @@ use gleam_core::diagnostic::{Diagnostic, Level};
 use termcolor::{BufferWriter, ColorChoice};
 use thiserror::Error;
 
-use crate::gleam::relocate_to_user_paths;
+use crate::gleam::{is_builtin_module, relocate_to_user_paths};
 use crate::program::SMAIN_SIGNATURES;
 use crate::target_support::QualifiedName;
 
@@ -52,6 +52,11 @@ pub enum SgleamError {
         target: Target,
         command: Option<&'static str>,
     },
+
+    /// An input of the REPL that uses `missing`, which has no code for the
+    /// WebAssembly target.
+    #[error("the input does not support the target")]
+    InputNotSupported { missing: QualifiedName },
 
     /// An `_examples` function that takes arguments, which nothing gives to it.
     #[error("examples take arguments")]
@@ -147,6 +152,12 @@ impl From<rquickjs::Error> for SgleamError {
     }
 }
 
+/// Returns `true` if an `assert` can take the place of the check `missing`,
+/// `false` otherwise. It does not compare the pixels of images.
+fn has_assert(missing: &QualifiedName) -> bool {
+    missing.module == "sgleam/check" && missing.name != "same"
+}
+
 pub fn show_error(err: &SgleamError) {
     let buffer_writer = stderr_buffer_writer();
     let mut buffer = buffer_writer.buffer();
@@ -207,10 +218,8 @@ pub fn show_error(err: &SgleamError) {
                     missing.module, missing.name
                 )
             };
-            // An `assert` does not compare the pixels of images.
-            let has_assert = missing.module == "sgleam/check" && missing.name != "same";
             let hint = command.map(|command| {
-                if has_assert {
+                if has_assert(missing) {
                     format!("Use `assert`, or run it with `{command}`.")
                 } else {
                     format!("Run it with `{command}`.")
@@ -223,6 +232,26 @@ pub fn show_error(err: &SgleamError) {
                 level: Level::Error,
                 location: None,
             }
+            .write(&mut buffer)
+        }
+
+        SgleamError::InputNotSupported { missing } => {
+            let function = if is_builtin_module(&missing.module) {
+                format!("{}.{}", missing.module, missing.name)
+            } else {
+                missing.name.to_string()
+            };
+            error_diagnostic(
+                "Target not supported",
+                format!(
+                    "This input uses `{function}`, which the WebAssembly target does not have."
+                ),
+                if has_assert(missing) {
+                    "Use `assert`, or run it in `sgleam repl`.".into()
+                } else {
+                    "Run it in `sgleam repl`.".into()
+                },
+            )
             .write(&mut buffer)
         }
 
