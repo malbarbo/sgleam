@@ -220,7 +220,8 @@ impl Generator {
 }
 
 /// How a program of the REPL behaves: as the one of `sgleam wasm`, with the
-/// places and the names of the session in what it prints.
+/// places and the names of the session in what it prints. It runs no test, so an
+/// `assert` calls nothing.
 fn repl_config() -> WebAssemblyConfig {
     let hook = |function: &str| {
         Some(WasmFunction {
@@ -229,6 +230,7 @@ fn repl_config() -> WebAssemblyConfig {
         })
     };
     WebAssemblyConfig {
+        assert: None,
         echo: hook("print"),
         inspect: hook("show"),
         start: hook("start"),
