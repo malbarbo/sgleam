@@ -13,7 +13,7 @@ use srepl::runtime::host::{self, Handle, Host};
 use srepl::runtime::{Import, Why};
 
 use super::imports::{self, Errno, Memory, ProgramState, Status, sgleam_functions};
-use super::session::{State, run_alone};
+use super::session::{State, imports as imports_of, run_alone};
 use crate::error::SgleamError;
 pub(super) use offsets::CallSites;
 
@@ -129,6 +129,7 @@ impl srepl::runtime::Runtime for Runtime {
 
     fn instantiate(&mut self, wasm: &[u8], imports: &[Import<'_, Handle>]) -> Result<Handle, Why> {
         self.run(|host| host.instantiate(wasm, imports))
+            .map_err(|why| no_import(wasm, why))
     }
 
     fn export(&mut self, instance: &Handle, name: &str) -> Option<Handle> {
@@ -137,6 +138,25 @@ impl srepl::runtime::Runtime for Runtime {
 
     fn call(&mut self, func: &Handle) -> Result<(), Why> {
         self.run(|host| host.call(func))
+    }
+}
+
+/// The error for `why` the page did not instantiate `wasm`. The page says that
+/// it does not have an import only in the text of the error.
+fn no_import(wasm: &[u8], why: Why) -> Why {
+    let Why::Broken(message) = &why else {
+        return why;
+    };
+    let missing = imports_of(wasm)
+        .unwrap_or_default()
+        .into_iter()
+        .find(|(module, name)| *message == format!("{module}.{name}: no default"));
+    match missing {
+        Some((module, name)) => Why::NoImport {
+            module: module.into(),
+            name: name.into(),
+        },
+        None => why,
     }
 }
 

@@ -1159,6 +1159,17 @@ pub fn a_examples() { check.eq(1, 1) }
   destroy(ctx);
 });
 
+Deno.test("an unknown external function is an error of the user", async () => {
+  const ctx = await newRepl("", wasm);
+  const { stderr } = run(
+    ctx,
+    '@external(webassembly, "env", "foo")\nfn foo() -> Nil\nfoo()',
+  );
+  assertMatch(stderr, /unknown external function/);
+  assertMatch(stderr, /foo/);
+  destroy(ctx);
+});
+
 Deno.test("a stack overflow says the lines of a cycle", async () => {
   const names = ["a", "b", "c", "d", "e", "f"];
   // Each call is on the second line of its function.
