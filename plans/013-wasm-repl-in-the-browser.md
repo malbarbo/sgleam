@@ -172,7 +172,7 @@ in it names sgleam.
   `run` puts the stack pointer and the top of the arena back to their start,
   which repairs what a trap left in the Rust of any program, and frees what an
   input that stopped left in the arena. So an address does not outlive a run, and
-  the docs of `memory.alloc` and `Session::shared` say so. The session has one
+  the docs of `session.rs` say so. The session has one
   random generator, whose state is in the memory. The start of a module runs
   before `run`, so it uses neither the Rust stack nor the arena.
 
@@ -180,9 +180,9 @@ in it names sgleam.
   call from one to the other, and so do the functions of the language (the fourth
   reviewer, on srepl `cd99703`).
 
-  A program that starts writes the data of `builtins-wasm` again. That is safe
-  while all of it is constant, as today: the state (`TOP`, `RNG`, `FLOAT_WIDTH`)
-  starts at zero and is in no segment. A test fails if that changes.
+  Only the first program has the data of `builtins-wasm`, 65 kB, and always has it.
+  The others find it at the same addresses, so the text of a float or
+  `string.length` no longer brings it to an input.
 - **A Stop.** An option of `WebAssemblyConfig` makes each function count its
   entry in a global. When the count ends, the function sets it back, calls
   `env.check_interrupt`, and executes `unreachable` when the answer is 1. A
@@ -192,9 +192,11 @@ in it names sgleam.
   stop, and then the page ends the worker after one second, as it does today. The
   terminal leaves the option off, as WAMR stops the code by itself.
 
-  It has a cost. In a prototype that counted the runtime too, on node under load:
-  18% for `fib`, 41% for a loop that does nothing else, 15% for `list.sort`, and
-  9.5% more bytes.
+  It has a cost, more than the 18% and 41% of the prototype. On Chromium 156, under
+  load, `fib(35)` goes from 17 to 35 ms, a loop of 100 million calls from 19 to
+  28 ms, and a sort of a list takes about 10% more. Deno is alike, and node 24 is
+  worse, 93% and 165%. The count alone costs 13%: the rest is that a function
+  that called nothing now has a call. Five other ways to write it changed little.
 
 ## Options
 
@@ -247,6 +249,8 @@ passing. Step 8 needs steps 1 and 2, and steps 3 to 7 need no other wave.
 
 ### Wave 1, the compiler
 
+Done on 2026-12-28, in the fork from `f9c6aff4e` to `3c8f80926`, with its review.
+
 1. The memory of a session. Tests in the fork, on node: a later program defines
    no memory; one program reads what another wrote; the arena starts at the same
    place after a leak; the stack pointer is back after a trap in Rust; the first
@@ -256,6 +260,14 @@ passing. Step 8 needs steps 1 and 2, and steps 3 to 7 need no other wave.
 2. The option of the Stop. Tests: a call to itself and between two functions,
    inside `failure.catch` and `stack_overflow_try`, in a closure of an earlier
    program, and an input after a Stop. Measure it again on an idle machine.
+
+The memory, measured on WAMR with sessions of 1,000 inputs, each followed by a
+text, in release builds, before and after at the same time, under load:
+
+| | Lists, before | After | Records and images, before | After |
+|---|---:|---:|---:|---:|
+| Resident, after 1,000 | 270 MiB | 237 MiB | 516 MiB | 327 MiB |
+| CPU of an input, 100 to 960 | 6.9 ms | 6.8 ms | 11.5 ms | 10.3 ms |
 
 ### Wave 2, srepl and simplecode
 
