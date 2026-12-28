@@ -37,10 +37,10 @@ pub fn new_repl(
     io: Io,
 ) -> Result<Repl<WebAssemblyEngine>, SgleamError> {
     let build = WebAssemblyBuild::new(paths)?;
-    let user_module = match build.built().files().next() {
-        Some((path, None)) => return Err(SgleamError::NotAModule { path: path.into() }),
-        first => first.and_then(|(_, module)| module.map(|module| module.name.clone())),
-    };
+    let user_module = build
+        .built()
+        .first_module()?
+        .map(|module| module.name.clone());
     let (project, mut modules) = build.into_parts();
     let position = modules
         .iter()

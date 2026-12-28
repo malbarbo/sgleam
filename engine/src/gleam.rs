@@ -570,6 +570,15 @@ impl Built {
         })
     }
 
+    /// The module of the first path, or `None` if the build has no path. A
+    /// first path that is not a module is an error.
+    pub fn first_module(&self) -> Result<Option<&Module>, SgleamError> {
+        match self.files().next() {
+            Some((path, None)) => Err(SgleamError::NotAModule { path: path.into() }),
+            first => Ok(first.and_then(|(_, module)| module)),
+        }
+    }
+
     pub fn modules(&self) -> &[Module] {
         &self.modules
     }

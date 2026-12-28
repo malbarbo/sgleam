@@ -444,11 +444,7 @@ fn run_wasm_repl(_: Option<String>, _: bool, _: HostOptions) -> Result<(), Sglea
 fn repl(paths: &[Utf8PathBuf], options: HostOptions) -> Result<Repl<QuickJsEngine>, SgleamError> {
     let mut project = Project::default();
     let built = copy_files_and_build(&mut project, paths)?;
-    let module = match built.files().next() {
-        Some((path, None)) => return Err(SgleamError::NotAModule { path: path.into() }),
-        first => first.and_then(|(_, module)| module),
-    };
-
+    let module = built.first_module()?;
     let engine = QuickJsEngine::new(project.fs.clone(), options)?;
     Ok(Repl::new(project, module, engine))
 }
