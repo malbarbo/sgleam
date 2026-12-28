@@ -4071,6 +4071,11 @@ fn run_wasm(args: &[&str], input: Option<&str>) -> Ran {
     cmd.args([
         "run",
         "--quiet",
+        "--config",
+        project_root
+            .join("wasm/tests/deno.json")
+            .to_str()
+            .expect("utf8"),
         "--allow-read",
         sgleam_ts.to_str().expect("utf8"),
     ]);

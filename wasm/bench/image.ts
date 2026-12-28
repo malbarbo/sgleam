@@ -1,11 +1,11 @@
 // Times the cases of engine/benches/image on the WASM binary, as the
 // browser runs them. The binary compiles one module, so each case goes in
-// together with the bench helper. `deno run --allow-read wasm/bench/image.ts
-// scene` runs only the cases whose name holds `scene`. It needs the `run`
-// export, which only `make wasm-test` builds.
+// together with the bench helper. `deno run --config wasm/tests/deno.json
+// --allow-read wasm/bench/image.ts scene` runs only the cases whose name holds
+// `scene`. It needs the `run` export, which only `make wasm-test` builds.
 
-import { runExport, type WasmExports, withSource } from "../tests/abi.ts";
-import { makeWasi } from "../tests/wasi.ts";
+import { runExport, withSource } from "../tests/abi.ts";
+import { instantiate } from "../tests/engine.ts";
 
 const encoder = new TextEncoder();
 const cases = new URL("../../engine/benches/image/", import.meta.url);
@@ -39,24 +39,13 @@ function merge(helper: string, source: string): string {
 }
 
 async function run(module: WebAssembly.Module, source: string) {
-  let exports!: WasmExports;
-  const wasi = makeWasi({
-    getBuffer: () => exports.memory.buffer,
+  const exports = await instantiate(module, {
     write,
     readStdin: () => "",
     args: ["sgleam", "run"],
     env: [],
     isTty: false,
   });
-  const env = {
-    check_interrupt: () => 0,
-    draw_svg: () => {},
-  };
-  const instance = await WebAssembly.instantiate(module, {
-    env,
-    wasi_snapshot_preview1: wasi,
-  });
-  exports = instance.exports as unknown as WasmExports;
 
   withSource(exports, source, "bigint=true", runExport(exports));
 }

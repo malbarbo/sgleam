@@ -21,6 +21,8 @@ workspace = true
 [dependencies]
 engine = { path = "../engine" }
 camino = "1.1.9"
+# The exports that the page calls.
+srepl = { git = "https://github.com/malbarbo/srepl.git", branch = "main", default-features = false }
 gleam-core = { git = "https://github.com/malbarbo/gleam.git", branch = "sgleam-wasm", default-features = false, features = [
     "disable-erlang", "disable-hide-internal",
 ] }

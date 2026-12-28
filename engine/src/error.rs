@@ -152,6 +152,18 @@ impl From<rquickjs::Error> for SgleamError {
     }
 }
 
+/// What to do about `missing`, which the target does not have. `run` is how to
+/// run the code on the JavaScript target, if it can. The page has no command.
+fn without_target_hint(missing: &QualifiedName, run: Option<String>) -> Option<String> {
+    let run = run.filter(|_| !cfg!(target_arch = "wasm32"));
+    match (has_assert(missing), run) {
+        (true, Some(run)) => Some(format!("Use `assert`, or run it {run}.")),
+        (true, None) => Some("Use `assert`.".into()),
+        (false, Some(run)) => Some(format!("Run it {run}.")),
+        (false, None) => None,
+    }
+}
+
 /// Returns `true` if an `assert` can take the place of the check `missing`,
 /// `false` otherwise. It does not compare the pixels of images.
 fn has_assert(missing: &QualifiedName) -> bool {
@@ -218,13 +230,7 @@ pub fn show_error(err: &SgleamError) {
                     missing.module, missing.name
                 )
             };
-            let hint = command.map(|command| {
-                if has_assert(missing) {
-                    format!("Use `assert`, or run it with `{command}`.")
-                } else {
-                    format!("Run it with `{command}`.")
-                }
-            });
+            let hint = without_target_hint(missing, command.map(|c| format!("with `{c}`")));
             Diagnostic {
                 title: "Target not supported".into(),
                 text,
@@ -241,17 +247,15 @@ pub fn show_error(err: &SgleamError) {
             } else {
                 missing.name.to_string()
             };
-            error_diagnostic(
-                "Target not supported",
-                format!(
+            Diagnostic {
+                title: "Target not supported".into(),
+                text: format!(
                     "This input uses `{function}`, which the WebAssembly target does not have."
                 ),
-                if has_assert(missing) {
-                    "Use `assert`, or run it in `sgleam repl`.".into()
-                } else {
-                    "Run it in `sgleam repl`.".into()
-                },
-            )
+                hint: without_target_hint(missing, Some("in `sgleam repl`".into())),
+                level: Level::Error,
+                location: None,
+            }
             .write(&mut buffer)
         }
 

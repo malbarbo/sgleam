@@ -466,6 +466,7 @@ fn run_interactive<E: Engine + 'static>(
     }
 
     let mut shell = shell::new_shell(repl()?);
+    shell.add(shell::debug());
     shell.add(theme_command(theme.clone()));
     let shell = Rc::new(RefCell::new(shell));
 

@@ -5305,6 +5305,7 @@ dependencies = [
  "engine",
  "gleam-core",
  "sinteract",
+ "srepl",
 ]
 
 [[package]]

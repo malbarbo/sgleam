@@ -8,7 +8,7 @@ use sinteract::scene::Scene;
 
 use super::imports::{Errno, Memory, ProgramState, Status};
 use super::repl_files::Place;
-use crate::host;
+use crate::host::{self, check_interrupt};
 use crate::scene::encoded::{Encoded, Malformed};
 use crate::scene::{self, Loaded, Run};
 
@@ -28,11 +28,13 @@ impl From<Malformed> for HostError {
     }
 }
 
-/// 0, or 1 with the message as the answer.
+/// 0, 1 with the message as the answer, or 2 if a Stop arrived. A Stop makes the
+/// session fail to open, and that error is not the program's.
 impl Status for Result<(), HostError> {
     fn status(self, state: &mut ProgramState) -> i32 {
         match self {
             Ok(()) => 0,
+            Err(_) if check_interrupt() => 2,
             Err(HostError(message)) => {
                 state.answer = message.into_bytes();
                 1

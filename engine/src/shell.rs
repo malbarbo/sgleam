@@ -22,11 +22,10 @@ pub fn welcome_message() -> String {
     )
 }
 
-/// The commands that sgleam has everywhere. The terminal adds its own.
+/// A shell with the commands that every prompt has. A prompt adds its own.
 pub fn new_shell<E: Engine>(repl: Repl<E>) -> Shell<E> {
     let mut shell = Shell::new(repl);
     shell.add(time());
-    shell.add(debug());
     shell
 }
 
@@ -62,7 +61,8 @@ fn time<E: Engine>() -> Command<Repl<E>> {
     }
 }
 
-fn debug<E: Engine>() -> Command<Repl<E>> {
+/// `:debug`, which shows the code that an input becomes.
+pub fn debug<E: Engine>() -> Command<Repl<E>> {
     Command {
         name: ":debug",
         arg: Arg::None,
@@ -133,7 +133,9 @@ mod tests {
         let project = Project::default();
         let engine = QuickJsEngine::new(project.fs.clone(), HostOptions::default())
             .expect("start the engine");
-        super::new_shell(Repl::new(project, None, engine))
+        let mut shell = super::new_shell(Repl::new(project, None, engine));
+        shell.add(debug());
+        shell
     }
 
     /// What Enter does at the `|` of `marked`.

@@ -1,6 +1,7 @@
 // Deno CLI wrapper around the sgleam WASM binary.
 // Provides the same stdin/stdout interface as the native sgleam binary so the
-// Rust integration tests in cli/tests/cli.rs can run both backends.
+// Rust integration tests in cli/tests/cli.rs can run both backends. It runs with
+// `--config wasm/tests/deno.json`, which says where the host of srepl is.
 
 import {
   checkExport,
@@ -11,7 +12,7 @@ import {
   type WasmExports,
   withSource,
 } from "./tests/abi.ts";
-import { makeWasi } from "./tests/wasi.ts";
+import { instantiate } from "./tests/engine.ts";
 
 const REPL_QUIT = 2;
 
@@ -48,12 +49,9 @@ async function loadWasm(
 ): Promise<WasmCtx> {
   const bytes = await Deno.readFile(wasmPath());
   const module = await WebAssembly.compile(bytes);
-  let exports: WasmExports;
-
   let stdinCursor = 0;
 
-  const wasi = makeWasi({
-    getBuffer: () => exports.memory.buffer,
+  const exports = await instantiate(module, {
     write: (fd, text) => writeOut(fd, text),
     readStdin: () => {
       const remaining = stdinText.slice(stdinCursor);
@@ -65,17 +63,6 @@ async function loadWasm(
     isTty: false,
   });
 
-  const env: WebAssembly.ModuleImports = {
-    check_interrupt: (): number => 0,
-    draw_svg: (): void => {},
-  };
-
-  const instance = await WebAssembly.instantiate(module, {
-    env,
-    wasi_snapshot_preview1: wasi,
-  });
-
-  exports = instance.exports as unknown as WasmExports;
   return {
     exports,
     setStdinCursor: (offset: number) => {

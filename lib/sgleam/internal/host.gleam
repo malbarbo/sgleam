@@ -210,15 +210,22 @@ fn with_result(size: Int, f: fn(I32) -> I32) -> BitArray {
 
 const out_of_memory = "Out of memory"
 
-/// Fails with the message of the host if `status` is not 0.
+/// Fails with the message of the host if `status` is 1, and waits for the Stop
+/// that arrived if it is 2.
 fn check(status: I32) -> Nil {
   case wasm.i32_to_int(status) {
     0 -> Nil
+    2 -> wait_stop()
     _ -> {
       let message = bit_array.to_string(answer())
       panic as { result.unwrap(message, "The host of sgleam failed") }
     }
   }
+}
+
+/// Runs until the Stop ends the program, which a call of the host can not do.
+fn wait_stop() -> Nil {
+  wait_stop()
 }
 
 /// Returns `True` if `failure` is one of the host, which has no place that the
