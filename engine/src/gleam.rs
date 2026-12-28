@@ -646,7 +646,7 @@ impl WebAssemblyBuild {
 
     /// The build of `source` as the file `path`, or of no file when it is
     /// blank. It hides the warnings that the REPL hides.
-    #[cfg(target_arch = "wasm32")]
+    #[cfg(any(feature = "wamr", target_arch = "wasm32"))]
     pub fn of_source(path: &str, source: &str) -> Result<WebAssemblyBuild, Error> {
         let (mut project, modules) = Project::new(Backend::WebAssembly);
         let mut files = vec![];
@@ -696,8 +696,6 @@ impl WebAssemblyBuild {
             .delete_directory(Project::source())
             .expect("Delete a directory in memory");
         project.compiled = self.interfaces;
-        // No code of the user can import the module that ran the examples.
-        project.compiled.remove(LAUNCHER);
         (project, self.built.modules)
     }
 
@@ -718,19 +716,20 @@ impl WebAssemblyBuild {
 
     /// The program that runs the `main` of a launcher with `source`, which
     /// can import every module of the build.
-    pub fn launcher_program(&mut self, source: &str) -> Result<Vec<u8>, Error> {
+    pub fn launcher_program(&self, source: &str) -> Result<Vec<u8>, Error> {
         let root = Utf8Path::new("/launcher");
         self.project
             .fs
             .write(&root.join("src").join(format!("{LAUNCHER}.gleam")), source)?;
         // It has the name of the user's package, as the compiler gives to
         // `tests.run_assert` only the `assert`s of the package of the program.
+        // No code of the user can import it, so the build does not keep it.
         let launcher = self.project.compile_package(
             &self.project.user_config(),
             root,
             &root.join("build"),
             Rc::new(NullWarningEmitterIO),
-            &mut self.interfaces,
+            &mut self.interfaces.clone(),
             &mut imbl::HashMap::new(),
         )?;
         self.program(get_module(&launcher, LAUNCHER).expect("the module of the launcher"))

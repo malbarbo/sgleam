@@ -11,8 +11,6 @@ export interface EngineEnv {
   drawSvg?(svg: string): void;
 }
 
-const decoder = new TextDecoder();
-
 export async function instantiate(
   module: WebAssembly.Module,
   options: Omit<WasiOptions, "getBuffer">,
@@ -23,10 +21,8 @@ export async function instantiate(
   // memory of its own.
   const wasi = makeWasi({ ...options, getBuffer: () => host.buffer() });
   const env = {
-    draw_svg: (ptr: number, len: number): void => {
-      const bytes = new Uint8Array(host.buffer());
-      drawSvg(decoder.decode(bytes.slice(ptr, ptr + len)));
-    },
+    draw_svg: (ptr: number, len: number): void =>
+      drawSvg(new WasmMemory(() => host.buffer()).string(ptr, len)),
   };
   const host = makeWasmHost({
     engine: () => instance,

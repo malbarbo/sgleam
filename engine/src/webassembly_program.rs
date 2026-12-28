@@ -18,7 +18,7 @@ use crate::{
 /// The program reads its arguments when it runs, and `args` only tell if it
 /// takes them.
 pub fn main_program(paths: &[Utf8PathBuf], args: &[String]) -> Result<Vec<u8>, SgleamError> {
-    let mut build = WebAssemblyBuild::new(paths)?;
+    let build = WebAssemblyBuild::new(paths)?;
     let program = Program::first(build.built())?;
     Ok(match entry_point(program, Target::WebAssembly, args)? {
         EntryPoint::Smain(kind, _) => {
@@ -32,11 +32,11 @@ pub fn main_program(paths: &[Utf8PathBuf], args: &[String]) -> Result<Vec<u8>, S
 /// The WebAssembly program that runs the `_examples` functions of the first
 /// of `paths`, as `run_test` runs them on JavaScript.
 pub fn tests_program(paths: &[Utf8PathBuf]) -> Result<Vec<u8>, SgleamError> {
-    build_tests(&mut WebAssemblyBuild::new(paths)?)
+    build_tests(&WebAssemblyBuild::new(paths)?)
 }
 
 /// As `tests_program`, of the first file of `build`.
-pub(crate) fn build_tests(build: &mut WebAssemblyBuild) -> Result<Vec<u8>, SgleamError> {
+pub(crate) fn build_tests(build: &WebAssemblyBuild) -> Result<Vec<u8>, SgleamError> {
     let launcher = tests_launcher(Program::first(build.built())?)?;
     Ok(build.launcher_program(&launcher)?)
 }

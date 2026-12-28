@@ -12,9 +12,8 @@ use std::rc::Rc;
 use srepl::runtime::host::{self, Handle, Host};
 use srepl::runtime::{Import, Why};
 
-use super::finish;
 use super::imports::{self, Errno, Memory, ProgramState, Status, sgleam_functions};
-use super::session::{State, call_start};
+use super::session::{State, run_alone};
 use crate::error::SgleamError;
 pub(super) use offsets::CallSites;
 
@@ -152,21 +151,11 @@ pub(super) fn runtime(state: State) -> Result<Runtime, SgleamError> {
 /// A program asks the page if the user pressed Stop, so nothing watches it.
 pub(super) struct Watch;
 
-impl Watch {
-    pub(super) fn stop(self) {}
-}
-
 pub(super) fn watch(_runtime: &Runtime) -> Watch {
     Watch
 }
 
 /// Runs `program` over `state`, and returns the code that it exits with.
 pub(super) fn run(program: &[u8], state: ProgramState) -> Result<u8, SgleamError> {
-    let mut state = State::new(state);
-    state.programs.add(program)?;
-    let mut runtime = runtime(state)?;
-    let result = call_start(&mut runtime, program);
-    let mut state = runtime.state_mut();
-    let ending = state.ending(result)?;
-    finish(ending, &mut state.program)
+    run_alone(program, state, watch)
 }

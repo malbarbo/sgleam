@@ -6,8 +6,9 @@ use std::collections::{HashMap, HashSet};
 
 use gleam_core::webassembly::{Lines, LinesError};
 use srepl::runtime::Frame;
-use wasmparser::{Operator, Parser, Payload, TypeRef};
+use wasmparser::{FunctionBody, Operator};
 
+use super::super::programs::bodies;
 use super::super::repl_files::ReplFiles;
 use super::super::stack_overflow::Call;
 
@@ -51,7 +52,10 @@ impl CallSites {
         };
         Ok(Some(CallSites {
             lines,
-            bodies: bodies(program)?,
+            bodies: bodies(program)?
+                .into_iter()
+                .map(|(index, code)| Ok((index, body(&code)?)))
+                .collect::<wasmparser::Result<_>>()?,
         }))
     }
 
@@ -117,49 +121,31 @@ impl CallSites {
     }
 }
 
-/// The calls of each function of `program`, by the index of the function.
-fn bodies(program: &[u8]) -> wasmparser::Result<HashMap<u32, Body>> {
-    let mut bodies = HashMap::new();
-    let mut index = 0;
-    for payload in Parser::new(0).parse_all(program) {
-        match payload? {
-            Payload::ImportSection(imports) => {
-                for import in imports.into_imports() {
-                    if let TypeRef::Func(_) | TypeRef::FuncExact(_) = import?.ty {
-                        index += 1;
-                    }
-                }
+/// The calls of `code`.
+fn body(code: &FunctionBody<'_>) -> wasmparser::Result<Body> {
+    let start = code.range().start;
+    let mut body = Body::default();
+    let mut operators = code.get_operators_reader()?;
+    while !operators.eof() {
+        let (operator, offset) = operators.read_with_offset()?;
+        let offset = (offset - start) as u32;
+        match operator {
+            Operator::Call { function_index } => {
+                body.calls.push((offset, Target::Function(function_index)))
             }
-            Payload::CodeSectionEntry(code) => {
-                let start = code.range().start;
-                let mut body = Body::default();
-                let mut operators = code.get_operators_reader()?;
-                while !operators.eof() {
-                    let (operator, offset) = operators.read_with_offset()?;
-                    let offset = (offset - start) as u32;
-                    match operator {
-                        Operator::Call { function_index } => {
-                            body.calls.push((offset, Target::Function(function_index)))
-                        }
-                        Operator::CallRef { .. } | Operator::CallIndirect { .. } => {
-                            body.calls.push((offset, Target::Unknown));
-                        }
-                        Operator::ReturnCall { function_index } => {
-                            body.tail_calls.push(Target::Function(function_index));
-                        }
-                        Operator::ReturnCallRef { .. } | Operator::ReturnCallIndirect { .. } => {
-                            body.tail_calls.push(Target::Unknown);
-                        }
-                        _ => {}
-                    }
-                }
-                bodies.insert(index, body);
-                index += 1;
+            Operator::CallRef { .. } | Operator::CallIndirect { .. } => {
+                body.calls.push((offset, Target::Unknown));
+            }
+            Operator::ReturnCall { function_index } => {
+                body.tail_calls.push(Target::Function(function_index));
+            }
+            Operator::ReturnCallRef { .. } | Operator::ReturnCallIndirect { .. } => {
+                body.tail_calls.push(Target::Unknown);
             }
             _ => {}
         }
     }
-    Ok(bodies)
+    Ok(body)
 }
 
 #[cfg(test)]

@@ -5,7 +5,7 @@
 ////
 //// Each function of the host returns 0, or 1 when it fails, and then the
 //// answer of the host is the message of the failure, which ends the program
-//// as a `panic` does. A result with a fixed size goes to an address that the
+//// as a `panic` does. It returns 2 when it fails after a Stop. A result with a fixed size goes to an address that the
 //// program gives, and any other one is the answer.
 
 import gleam/bit_array

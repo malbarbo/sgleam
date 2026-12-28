@@ -6,7 +6,7 @@ use std::collections::hash_map::Entry;
 
 use gleam_core::webassembly::LinesError;
 use srepl::runtime::Frame;
-use wasmparser::{BinaryReader, Name, NameSectionReader, Parser, Payload};
+use wasmparser::{BinaryReader, FunctionBody, Name, NameSectionReader, Parser, Payload, TypeRef};
 
 use super::engine::CallSites;
 use super::repl_files::ReplFiles;
@@ -103,4 +103,28 @@ fn module_name(program: &[u8]) -> Option<String> {
             _ => None,
         })
         .next()
+}
+
+/// The body of each function of `program`, with the index of the function. The
+/// imported ones, which have no body, come first in the count.
+pub(super) fn bodies(program: &[u8]) -> wasmparser::Result<Vec<(u32, FunctionBody<'_>)>> {
+    let mut bodies = vec![];
+    let mut index = 0;
+    for payload in Parser::new(0).parse_all(program) {
+        match payload? {
+            Payload::ImportSection(imports) => {
+                for import in imports.into_imports() {
+                    if let TypeRef::Func(_) | TypeRef::FuncExact(_) = import?.ty {
+                        index += 1;
+                    }
+                }
+            }
+            Payload::CodeSectionEntry(code) => {
+                bodies.push((index, code));
+                index += 1;
+            }
+            _ => {}
+        }
+    }
+    Ok(bodies)
 }

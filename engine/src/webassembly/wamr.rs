@@ -8,11 +8,10 @@ mod call_sites;
 use srepl::runtime::Trap;
 use srepl::runtime::wamr::{Exit, HostFunction, Options, StartError, Wamr};
 
-use super::finish;
 use super::imports::{
     self, ProgramState, SGLEAM, Status, WASI, native_functions, sgleam_functions,
 };
-use super::session::{InvalidLines, State, call_start, cannot_run};
+use super::session::{InvalidLines, State, cannot_run, run_alone};
 use super::ticker::{Ticker, end_if_stuck};
 use crate::error::SgleamError;
 use crate::host::check_interrupt;
@@ -33,21 +32,14 @@ fn caught(state: &mut State, trap: &Trap) -> Result<(), Exit> {
 
 /// Runs `program` over `state`, and returns the code that it exits with.
 pub(super) fn run(program: &[u8], state: ProgramState) -> Result<u8, SgleamError> {
-    let displaying = state.host.displaying();
-    let mut state = State::new(state);
-    state.programs.add(program)?;
-    let mut runtime = runtime(state)?;
-    let mut stop_if_interrupted = stop_if_interrupted(&runtime);
-    let mut end_if_stuck = end_if_stuck(displaying);
-    let ticker = Ticker::start(move || {
-        stop_if_interrupted();
-        end_if_stuck();
-    });
-    let result = call_start(&mut runtime, program);
-    drop(ticker);
-    let mut state = runtime.state_mut();
-    let ending = state.ending(result)?;
-    finish(ending, &mut state.program)
+    let mut end_if_stuck = end_if_stuck(state.host.displaying());
+    run_alone(program, state, |runtime| {
+        let mut stop_if_interrupted = stop_if_interrupted(runtime);
+        Ticker::start(move || {
+            stop_if_interrupted();
+            end_if_stuck();
+        })
+    })
 }
 
 /// A runtime whose programs have the functions of `imports.rs`, over `state`.

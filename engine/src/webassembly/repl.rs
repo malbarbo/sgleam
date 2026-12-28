@@ -17,18 +17,15 @@ use gleam_core::webassembly::{self, Once, Place, RuntimeModule, Session as Link,
 
 use src_span::LineNumbers;
 
-#[cfg(target_arch = "wasm32")]
 use super::run_with;
 use super::{Io, Program, Session};
 use crate::engine::{Engine, ReplRun};
 use crate::error::SgleamError;
-#[cfg(target_arch = "wasm32")]
 use crate::error::show_error;
 use crate::gleam::{WebAssemblyBuild, get_function, get_module, webassembly_config};
 use crate::host::HostOptions;
 use crate::repl::{HOOKS, Repl};
 use crate::target_support::missing_function;
-#[cfg(target_arch = "wasm32")]
 use crate::{program::examples, webassembly_program::build_tests};
 
 /// The functions of `HOOKS` that only the first program has. They call all that
@@ -49,15 +46,14 @@ pub fn new_repl(
 /// The REPL of the page, with `source` in its scope as the file `path`, after
 /// the examples of it run. An example that fails, or a Stop, does not keep the
 /// REPL from opening. `wrap` makes the engine of the REPL.
-#[cfg(target_arch = "wasm32")]
 pub fn new_page_repl<E: Engine>(
     path: &str,
     source: &str,
     options: HostOptions,
     wrap: impl FnOnce(WebAssemblyEngine) -> E,
 ) -> Result<Repl<E>, SgleamError> {
-    let mut build = WebAssemblyBuild::of_source(path, source)?;
-    let tests = tests_of(&mut build);
+    let build = WebAssemblyBuild::of_source(path, source)?;
+    let tests = tests_of(&build);
     // A Stop stays until the next input, so the first program of the session
     // runs before the examples.
     let repl = open(build, options, Io::std(), wrap)?;
@@ -73,8 +69,7 @@ pub fn new_page_repl<E: Engine>(
 
 /// The program of the examples of the file of `build`, or `None` when it has
 /// none.
-#[cfg(target_arch = "wasm32")]
-fn tests_of(build: &mut WebAssemblyBuild) -> Result<Option<Vec<u8>>, SgleamError> {
+fn tests_of(build: &WebAssemblyBuild) -> Result<Option<Vec<u8>>, SgleamError> {
     let Some((path, module)) = build.built().with_paths().into_iter().next() else {
         return Ok(None);
     };

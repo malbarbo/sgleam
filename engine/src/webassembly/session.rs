@@ -11,7 +11,7 @@ use super::engine::{Runtime, runtime, watch};
 use super::imports::{ProgramState, unknown_import};
 use super::programs::Programs;
 use super::stack_overflow::{StackOverflow, invalid_lines};
-use super::{Ending, Failure, Io};
+use super::{Ending, Failure, Io, finish};
 use crate::engine::ReplFile;
 use crate::error::SgleamError;
 use crate::host::{self, HostOptions, check_interrupt};
@@ -74,10 +74,10 @@ impl State {
             Err(Why::Exit(code)) => Ending::Exit(code),
             Err(Why::NoImport { module, name }) => return Err(unknown_import(&module, &name)),
             Err(why @ (Why::Broken(_) | Why::Full(_))) => return Err(cannot_run(&why.to_string())),
+            Ok(()) => Ending::Returned,
             // An exception of the program can take the place of the one of an
             // interrupt.
-            Ok(()) | Err(Why::Trap(_)) if check_interrupt() => Ending::Interrupted,
-            Ok(()) => Ending::Returned,
+            Err(Why::Trap(_)) if check_interrupt() => Ending::Interrupted,
             Err(Why::Trap(trap)) => match trap.kind {
                 TrapKind::Interrupt => Ending::Interrupted,
                 TrapKind::StackOverflow => {
@@ -94,14 +94,44 @@ impl State {
     }
 }
 
+impl Ending {
+    /// An interrupt also ends a program that returned meanwhile, as one can
+    /// catch the exception that stops it.
+    fn or_interrupted(self) -> Ending {
+        match self {
+            Ending::Returned if check_interrupt() => Ending::Interrupted,
+            ending => ending,
+        }
+    }
+}
+
 /// The lines of a program can not be read, which is a bug of the compiler.
 pub(super) struct InvalidLines;
 
+/// Runs `program` alone in its runtime, over `state`, and returns the code that
+/// it exits with. `watch` gives what stays alive while the program runs.
+pub(super) fn run_alone<W>(
+    program: &[u8],
+    state: ProgramState,
+    watch: impl FnOnce(&Runtime) -> W,
+) -> Result<u8, SgleamError> {
+    let mut state = State::new(state);
+    state.programs.add(program)?;
+    let mut runtime = runtime(state)?;
+    let result = {
+        let _watch = watch(&runtime);
+        call_start(&mut runtime, program)
+    };
+    let mut state = runtime.state_mut();
+    let ending = state.ending(result)?.or_interrupted();
+    finish(ending, &mut state.program)
+}
+
 /// Calls `_start` of `program`. A program can import a name twice, so it does
 /// not run as a cell of a `Session`, which refuses it.
-pub(super) fn call_start(runtime: &mut Runtime, program: &[u8]) -> Result<(), Why> {
-    let count = import_count(program).map_err(|err| Why::Broken(err.to_string()))?;
-    let imports: Vec<_> = (0..count).map(|_| Import::Host).collect();
+fn call_start(runtime: &mut Runtime, program: &[u8]) -> Result<(), Why> {
+    let imports = imports(program).map_err(|err| Why::Broken(err.to_string()))?;
+    let imports: Vec<_> = imports.iter().map(|_| Import::Host).collect();
     runtime.start();
     let instance = runtime.instantiate(program, &imports)?;
     let start = runtime
@@ -110,14 +140,15 @@ pub(super) fn call_start(runtime: &mut Runtime, program: &[u8]) -> Result<(), Wh
     runtime.call(&start)
 }
 
-fn import_count(program: &[u8]) -> Result<usize, BinaryReaderError> {
-    let mut count = 0;
+/// The module and the name of each import of `program`.
+pub(super) fn imports(program: &[u8]) -> Result<Vec<(&str, &str)>, BinaryReaderError> {
+    let mut names = vec![];
     for payload in Parser::new(0).parse_all(program) {
         match payload? {
             Payload::ImportSection(imports) => {
                 for import in imports.into_imports() {
-                    import?;
-                    count += 1;
+                    let import = import?;
+                    names.push((import.module, import.name));
                 }
             }
             // The imports come before the code, which is long.
@@ -125,7 +156,7 @@ fn import_count(program: &[u8]) -> Result<usize, BinaryReaderError> {
             _ => {}
         }
     }
-    Ok(count)
+    Ok(names)
 }
 
 /// The programs that ran, with the values that they computed.
@@ -150,6 +181,12 @@ impl Session {
     /// goes on after any error. An interrupt stops every program until
     /// `clear_interrupt`.
     pub fn run(&mut self, program: Program) -> Result<Duration, SgleamError> {
+        let (ending, elapsed) = self.end(program)?;
+        self.answer(ending.or_interrupted(), elapsed)
+    }
+
+    /// Runs `program`, and returns how it ended and the time that it took.
+    fn end(&mut self, program: Program) -> Result<(Ending, Duration), SgleamError> {
         let Program { wasm, exports } = program;
         let name = {
             let mut state = self.0.runtime_mut().state_mut();
@@ -166,9 +203,10 @@ impl Session {
             })
             .collect();
         let mut elapsed = Duration::ZERO;
-        let watch = watch(self.0.runtime_mut());
-        let ended = self.0.run(&[Cell { wasm, publishes }]);
-        watch.stop();
+        let ended = {
+            let _watch = watch(self.0.runtime_mut());
+            self.0.run(&[Cell { wasm, publishes }])
+        };
         let result: Result<(), Why> = match ended {
             Ended::Returned(time) => {
                 elapsed = time;
@@ -185,11 +223,16 @@ impl Session {
             // A later program reaches this one only through what it exports.
             state.programs.remove(&name);
         }
-        match ending? {
+        Ok((ending?, elapsed))
+    }
+
+    fn answer(&mut self, ending: Ending, elapsed: Duration) -> Result<Duration, SgleamError> {
+        match ending {
             Ending::Returned => Ok(elapsed),
             Ending::Exit(_) => Err(SgleamError::UserProgramFailed),
             Ending::Interrupted => Err(SgleamError::Interrupted),
             Ending::Failed(failure) => {
+                let mut state = self.0.runtime_mut().state_mut();
                 state.program.print(&failure.to_string());
                 Err(SgleamError::UserProgramFailed)
             }

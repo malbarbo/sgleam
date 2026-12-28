@@ -1,7 +1,8 @@
-//! Runs the files of the user, and their examples, on WebAssembly. The program that gleam generates calls the functions that
-//! `sgleam/internal/wasi` imports, and `env.wasm_try`, which
-//! `failure.isolate` imports. The engine that answers them is wasmtime, or
-//! WAMR with the feature `wamr`. In the browser it is the page.
+//! Runs the files of the user, and their examples, on WebAssembly. The program
+//! that gleam generates calls the functions that `sgleam/internal/wasi`
+//! imports, and `env.wasm_try`, which `failure.isolate` imports. The engine that
+//! answers them is wasmtime, or WAMR with the feature `wamr`. In the browser it
+//! is the page.
 
 mod images;
 mod imports;
@@ -28,10 +29,8 @@ mod programs;
 mod repl;
 #[cfg(any(feature = "wamr", target_arch = "wasm32"))]
 mod session;
-#[cfg(target_arch = "wasm32")]
-pub use repl::new_page_repl;
 #[cfg(any(feature = "wamr", target_arch = "wasm32"))]
-pub use repl::{WebAssemblyEngine, new_repl};
+pub use repl::{WebAssemblyEngine, new_page_repl, new_repl};
 #[cfg(any(feature = "wamr", target_arch = "wasm32"))]
 pub use session::{Program, Session};
 

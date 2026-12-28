@@ -5,8 +5,8 @@ use std::collections::HashMap;
 
 use gleam_core::webassembly::{Lines, LinesError};
 use srepl::runtime::Frame;
-use wasmparser::{Parser, Payload, TypeRef};
 
+use super::super::programs::bodies;
 use super::super::repl_files::ReplFiles;
 use super::super::stack_overflow::Call;
 
@@ -24,7 +24,10 @@ impl CallSites {
             return Ok(None);
         };
         Ok(Some(CallSites {
-            starts: starts(program)?,
+            starts: bodies(program)?
+                .into_iter()
+                .map(|(index, body)| (index, body.range().start))
+                .collect(),
             lines,
         }))
     }
@@ -47,28 +50,4 @@ impl CallSites {
         let call = (index, u32::try_from(offset).ok()?);
         self.lines.calls.get(&call).copied()
     }
-}
-
-/// Where the body of each function of `program` starts, by the index of the
-/// function.
-fn starts(program: &[u8]) -> wasmparser::Result<HashMap<u32, usize>> {
-    let mut starts = HashMap::new();
-    let mut index = 0;
-    for payload in Parser::new(0).parse_all(program) {
-        match payload? {
-            Payload::ImportSection(imports) => {
-                for import in imports.into_imports() {
-                    if let TypeRef::Func(_) | TypeRef::FuncExact(_) = import?.ty {
-                        index += 1;
-                    }
-                }
-            }
-            Payload::CodeSectionEntry(code) => {
-                starts.insert(index, code.range().start);
-                index += 1;
-            }
-            _ => {}
-        }
-    }
-    Ok(starts)
 }
