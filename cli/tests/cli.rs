@@ -3975,11 +3975,9 @@ fn run_without_display(name: &str, source: &str, args: &[&str]) -> std::process:
 fn run_in_dir(files: &[(&str, &str)], args: &[&str], input: Option<&str>) -> std::process::Output {
     let (dir, output) = run_in_new_dir(files, args, input);
     #[cfg(feature = "wasm-repl")]
-    if args.first() == Some(&"repl") && !args.contains(&"-n") {
-        compare_with_wasm_repl(&Ran::new(&output), args, input, |args, input| {
-            Ran::new(&run_in(dir.path(), args, input))
-        });
-    }
+    compare_with_wasm_repl(&Ran::new(&output), args, input, |args, input| {
+        Ran::new(&run_in(dir.path(), args, input))
+    });
     drop(dir);
     output
 }
@@ -4084,11 +4082,8 @@ fn run_wasm(args: &[&str], input: Option<&str>) -> Ran {
 
 fn run_sgleam_cmd(args: &[&str], input: Option<&str>) -> (String, String) {
     let native = run_sgleam_cmd_on_quickjs(args, input);
-    // The REPL on WebAssembly has no `-n`, as an `Int` always has 64 bits.
     #[cfg(feature = "wasm-repl")]
-    if args.first() == Some(&"repl") && !args.contains(&"-n") {
-        compare_with_wasm_repl(&native, args, input, run_native);
-    }
+    compare_with_wasm_repl(&native, args, input, run_native);
     (native.stdout, native.stderr)
 }
 
@@ -4106,26 +4101,19 @@ fn run_sgleam_cmd_on_quickjs(args: &[&str], input: Option<&str>) -> Ran {
             let s = normalize_user_module(&strip_repl_suffix(s), args);
             normalize_durations(&normalize_warning_locations(&s))
         };
-        assert_eq!(
-            normalize(&native.stdout),
-            normalize(&wasm.stdout),
-            "stdout: native vs wasm differ for args {args:?}"
-        );
-        assert_eq!(
-            normalize(&native.stderr),
-            normalize(&wasm.stderr),
-            "stderr: native vs wasm differ for args {args:?}"
-        );
-        assert_eq!(
-            native.code, wasm.code,
-            "exit code: native vs wasm differ for args {args:?}"
+        assert_same_run(
+            &native,
+            &wasm,
+            normalize,
+            &format!("the browser build, {args:?}"),
         );
     }
     native
 }
 
 /// Checks that `sgleam wasm-repl` prints what `sgleam repl` with `args` printed
-/// in `native`, and exits with the same code. `run` runs the binary.
+/// in `native`, and exits with the same code. `run` runs the binary. Another
+/// command has nothing to compare.
 #[cfg(feature = "wasm-repl")]
 fn compare_with_wasm_repl(
     native: &Ran,
@@ -4133,24 +4121,28 @@ fn compare_with_wasm_repl(
     input: Option<&str>,
     run: impl FnOnce(&[&str], Option<&str>) -> Ran,
 ) {
+    // The REPL on WebAssembly has no `-n`, as an `Int` always has 64 bits.
+    if args.first() != Some(&"repl") || args.contains(&"-n") {
+        return;
+    }
     let mut wasm_args = vec!["wasm-repl"];
     wasm_args.extend(args.iter().skip(1));
     let wasm = run(&wasm_args, input);
     let normalize = |s: &str| normalize_durations(&strip_repl_suffix(s));
-    for (stream, native, wasm) in [
-        ("stdout", &native.stdout, &wasm.stdout),
-        ("stderr", &native.stderr, &wasm.stderr),
+    assert_same_run(native, &wasm, normalize, &format!("{wasm_args:?}"));
+}
+
+/// Checks that `other`, a run of `what`, printed what `native` did and exited
+/// with the same code. `normalize` takes out what differs between two runs.
+#[cfg(any(feature = "wasm-backend", feature = "wasm-repl"))]
+fn assert_same_run(native: &Ran, other: &Ran, normalize: impl Fn(&str) -> String, what: &str) {
+    for (stream, native, other) in [
+        ("stdout", &native.stdout, &other.stdout),
+        ("stderr", &native.stderr, &other.stderr),
     ] {
-        assert_eq!(
-            normalize(native),
-            normalize(wasm),
-            "{stream}: repl vs wasm-repl differ for args {args:?}"
-        );
+        assert_eq!(normalize(native), normalize(other), "{stream} of {what}");
     }
-    assert_eq!(
-        native.code, wasm.code,
-        "repl vs wasm-repl for args {args:?}"
-    );
+    assert_eq!(native.code, other.code, "exit code of {what}");
 }
 
 /// The wasm library is given source and not a path, so everything it compiles
