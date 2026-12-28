@@ -111,12 +111,10 @@ strings), over a shell of their own. srepl gets these three, and the host below:
      not know which cell called it, and `print` of the first program is called by
      all, so the session needs one memory.
    - The guard. A stack overflow inside the engine leaves its state broken. So
-     each export first makes 1,200 nested calls that do nothing, and an overflow
-     comes there, before the engine changes anything. In V8 they take 45 to 64 KB.
-     The export only calls the guard and then a function that is never inlined,
-     and each call of the guard ends with a `write_volatile`. Written in other
-     ways, the compiler removed the guard, or each overflow that `env.wasm_try`
-     caught took some of the linear stack of the engine for ever.
+     each export first makes nested calls that do nothing, and an overflow comes
+     there, before the engine changes anything. Plan 004 of srepl says how it is
+     written: 64 calls that take 1 KB each, since the browsers put many of 1,200
+     small calls inside others once the code is hot.
    - The mark. An export marks that it started, and that it ended. If a cell ends,
      or another function starts, with the first mark only, the Rust panicked or
      overflowed, and its state is broken: the engine traps out of `repl_run`, and
