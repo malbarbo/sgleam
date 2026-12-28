@@ -39,20 +39,25 @@ pub const SGLEAM_FFI: &str = "./sgleam/sgleam_ffi.mjs";
 #[derive(Debug, Clone, PartialEq)]
 pub enum MainFunction {
     Program(EntryPoint),
-    /// The repl's entry point, and the new files it wrote.
-    Repl {
-        name: String,
-        files: Vec<ReplFile>,
-        /// The function that this run computes, whose value a later run reads.
-        computes: Option<Once>,
-    },
+    Repl(ReplRun),
+}
+
+/// What the repl runs of a module that it wrote.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ReplRun {
+    /// The function that the engine calls.
+    pub main: String,
+    /// The files that the repl wrote since the last run.
+    pub files: Vec<ReplFile>,
+    /// The function that this run computes, whose value a later run reads.
+    pub computes: Option<Once>,
 }
 
 impl MainFunction {
     pub fn name(&self) -> &str {
         match self {
             MainFunction::Program(entry_point) => entry_point.name(),
-            MainFunction::Repl { name, .. } => name,
+            MainFunction::Repl(run) => &run.main,
         }
     }
 
@@ -67,7 +72,7 @@ impl MainFunction {
                 SmainKind::StdinLines => "SmainStdinLines",
                 SmainKind::Env => "SmainEnv",
             },
-            MainFunction::Repl { .. } => "ReplMain",
+            MainFunction::Repl(_) => "ReplMain",
         }
     }
 
@@ -78,11 +83,12 @@ impl MainFunction {
             MainFunction::Program(EntryPoint::Smain(_, SmainResult::String)) => "AsIs",
             MainFunction::Program(EntryPoint::Smain(_, SmainResult::Other)) => "Value",
             MainFunction::Program(EntryPoint::Main | EntryPoint::Smain(_, SmainResult::Nil))
-            | MainFunction::Repl { .. } => "Nothing",
+            | MainFunction::Repl(_) => "Nothing",
         }
     }
 }
 
+/// What a repl runs on.
 pub trait Engine: Clone {
     /// The target of the modules that the engine runs.
     fn target(&self) -> Target;
@@ -90,8 +96,8 @@ pub trait Engine: Clone {
     /// Gives the engine modules that a later run can reach.
     fn add_modules(&self, modules: Vec<Module>);
 
-    /// Runs `main` of `module`, and returns how long it took.
-    fn run_main(&self, module: &str, main: MainFunction) -> Result<Duration, SgleamError>;
+    /// Runs `module`, which the repl wrote, and returns how long it took.
+    fn run(&self, module: &str, run: ReplRun) -> Result<Duration, SgleamError>;
 
     /// Returns `true` if a run computed `value`, `false` otherwise.
     fn has_value(&self, value: &Once) -> bool;

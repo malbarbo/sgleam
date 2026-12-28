@@ -19,7 +19,7 @@ use gleam_core::webassembly::{
 use src_span::LineNumbers;
 
 use super::{Io, Program, Session};
-use crate::engine::{Engine, MainFunction, ReplFile};
+use crate::engine::{Engine, ReplRun};
 use crate::error::SgleamError;
 use crate::gleam::{WebAssemblyBuild, get_function, get_module, webassembly_config};
 use crate::host::HostOptions;
@@ -114,14 +114,8 @@ impl Engine for WebAssemblyEngine {
         self.0.borrow_mut().generator.add_modules(modules);
     }
 
-    fn run_main(&self, module: &str, main: MainFunction) -> Result<Duration, SgleamError> {
-        let (files, computes) = match main {
-            MainFunction::Repl {
-                files, computes, ..
-            } => (files, computes),
-            MainFunction::Program(_) => (vec![], None),
-        };
-        self.0.borrow_mut().run(module, files, computes)
+    fn run(&self, module: &str, run: ReplRun) -> Result<Duration, SgleamError> {
+        self.0.borrow_mut().run(module, run)
     }
 
     fn has_value(&self, value: &Once) -> bool {
@@ -130,16 +124,16 @@ impl Engine for WebAssemblyEngine {
 }
 
 impl State {
-    fn run(
-        &mut self,
-        module: &str,
-        files: Vec<ReplFile>,
-        computes: Option<Once>,
-    ) -> Result<Duration, SgleamError> {
+    fn run(&mut self, module: &str, run: ReplRun) -> Result<Duration, SgleamError> {
+        let ReplRun {
+            main,
+            files,
+            computes,
+        } = run;
         let State { session, generator } = self;
         // The files stay with the session also when the program does not run.
         session.add_files(files);
-        generator.check_target(module)?;
+        generator.check_target(module, &main)?;
         let wasm = generator.program(module, computes.as_ref(), FailureTag::Imported)?;
         // Nothing imports the module of a `main`.
         generator.remove_module(module);
@@ -173,12 +167,12 @@ impl Generator {
         get_module(&self.modules, name).expect("a module of the engine")
     }
 
-    /// Refuses the module `name` when its `main` reaches a function that the
+    /// Refuses the module `name` when its function `main` reaches a function that the
     /// target does not have, which the generation would only find in the code
     /// that the REPL wrote.
-    fn check_target(&self, name: &str) -> Result<(), SgleamError> {
+    fn check_target(&self, name: &str, main: &str) -> Result<(), SgleamError> {
         let module = self.module(name);
-        let main = get_function(module, "main").expect("the main of a program");
+        let main = get_function(module, main).expect("the main of a program");
         if main.implementations.supports(Target::WebAssembly) {
             return Ok(());
         }

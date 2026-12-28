@@ -25,7 +25,7 @@ use rquickjs::{
 
 use crate::{
     STACK_SIZE,
-    engine::{Engine, MainFunction, SGLEAM_FFI},
+    engine::{Engine, MainFunction, ReplRun, SGLEAM_FFI},
     error::SgleamError,
     gleam::Project,
     host::{self, Host, HostOptions, check_interrupt, init, unix_time_ms},
@@ -92,6 +92,17 @@ impl QuickJsEngine {
     }
 }
 
+impl QuickJsEngine {
+    /// Runs `main` of `module`.
+    pub fn run_main(
+        &self,
+        module: &str,
+        main: MainFunction,
+    ) -> std::result::Result<(), SgleamError> {
+        run_main(&self.context, &self.host, module, main)
+    }
+}
+
 impl Engine for QuickJsEngine {
     fn target(&self) -> Target {
         Target::JavaScript
@@ -100,13 +111,9 @@ impl Engine for QuickJsEngine {
     /// A run finds the JavaScript of a module in the file system.
     fn add_modules(&self, _modules: Vec<build::Module>) {}
 
-    fn run_main(
-        &self,
-        module: &str,
-        main: MainFunction,
-    ) -> std::result::Result<Duration, SgleamError> {
+    fn run(&self, module: &str, run: ReplRun) -> std::result::Result<Duration, SgleamError> {
         let start = Instant::now();
-        run_main(&self.context, &self.host, module, main)?;
+        self.run_main(module, MainFunction::Repl(run))?;
         Ok(start.elapsed())
     }
 
@@ -179,7 +186,7 @@ fn run_main(
     // every run, and not one file as the compiler makes it, so an input that
     // reaches into a module that ran nothing still finds the lines.
     let repl_files = match &main {
-        MainFunction::Repl { files, .. } => files
+        MainFunction::Repl(ReplRun { files, .. }) => files
             .iter()
             .map(|file| {
                 let lines = file

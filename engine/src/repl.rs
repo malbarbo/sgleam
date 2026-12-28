@@ -19,7 +19,7 @@ use indoc::formatdoc;
 use src_span::SrcSpan;
 
 use crate::{
-    engine::{Engine, MainFunction, ReplFile, SGLEAM_FFI},
+    engine::{Engine, ReplFile, ReplRun, SGLEAM_FFI},
     error::SgleamError,
     gleam::{
         Project, get_definition_span, get_function, is_private, is_repl_noise, type_to_string,
@@ -761,10 +761,10 @@ impl<E: Engine> Repl<E> {
     }
 
     fn run_module(&mut self, module: &str, main: String, computes: Option<Once>) {
-        let result = self.engine.run_main(
+        let result = self.engine.run(
             module,
-            MainFunction::Repl {
-                name: main,
+            ReplRun {
+                main,
                 files: std::mem::take(&mut self.pending_files),
                 computes,
             },

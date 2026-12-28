@@ -6,7 +6,7 @@ use gleam_core::build::{Module, Target};
 
 use crate::{
     coverage::{self, Coverage},
-    engine::{Engine, MainFunction},
+    engine::MainFunction,
     error::SgleamError,
     gleam::{Project, copy_files_and_build},
     host::HostOptions,

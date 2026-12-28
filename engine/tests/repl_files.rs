@@ -12,7 +12,7 @@ use gleam_core::{
 };
 
 use engine::{
-    engine::{Engine, MainFunction, ReplFile},
+    engine::{Engine, ReplFile, ReplRun},
     error::SgleamError,
     gleam::Project,
     repl::Repl,
@@ -33,10 +33,8 @@ impl Engine for Recorder {
 
     fn add_modules(&self, _modules: Vec<Module>) {}
 
-    fn run_main(&self, _module: &str, main: MainFunction) -> Result<Duration, SgleamError> {
-        if let MainFunction::Repl { files, .. } = main {
-            self.handed.borrow_mut().extend(files);
-        }
+    fn run(&self, _module: &str, run: ReplRun) -> Result<Duration, SgleamError> {
+        self.handed.borrow_mut().extend(run.files);
         Ok(Duration::ZERO)
     }
 
