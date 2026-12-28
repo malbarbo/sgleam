@@ -1,6 +1,8 @@
 # The WebAssembly REPL in the browser, on srepl
 
-Status: reviewed twice, on 2026-12-28. After the first review the user asked for no
+Status: in progress, from baf5b196a, and in the fork from 1b0eb2d9c.
+
+Reviewed twice, on 2026-12-28. After the first review the user asked for no
 generated code in srepl, and for a second review. The first had two subagents,
 with prototypes in copies of the repositories:
 
