@@ -4454,6 +4454,19 @@ fn wasm_repl_forgets_the_names_of_a_print_that_overflows() {
     assert_eq!(err, "");
 }
 
+/// A print that overflows leaves what it took of the first program, which lives
+/// as long as the session.
+#[cfg(feature = "wamr")]
+#[test]
+#[ignore = "takes about 3 minutes"]
+fn wasm_repl_goes_on_after_1000_prints_that_overflow() {
+    let inputs = "nest(100000, E)\n".repeat(1000) + "c.red";
+    let (out, err) = wasm_repl_with_a_deep_value(&inputs);
+    assert_eq!(out.matches("Stack overflow\n").count(), 1000);
+    assert!(out.ends_with("\nc.red\n"), "{out}");
+    assert_eq!(err, "");
+}
+
 /// A failure of `f` happens in the code of the program that made it, which a
 /// later program calls, and the first one prints it.
 #[test]
