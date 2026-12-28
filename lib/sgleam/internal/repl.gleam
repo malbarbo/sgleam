@@ -21,8 +21,20 @@ pub fn main() -> Nil {
   Nil
 }
 
-/// As `start.start`, with the place of a failure in the input of the user.
+/// Runs `main` with `run`, which has no type variables.
 pub fn start(main: fn() -> a) -> Nil {
+  run(fn() {
+    let _ = main()
+    Nil
+  })
+}
+
+/// As `start.start`, with the place of a failure in the input of the user.
+@internal
+pub fn run(main: fn() -> Nil) -> Nil {
+  // The names of an earlier input stay when a stack overflow or a Ctrl-C stops
+  // its print.
+  set_names([])
   start.start_with(main, report)
 }
 
@@ -68,7 +80,12 @@ pub fn print_value(value: a, names: List(#(String, String))) -> Nil {
   // `show` has no other way to receive the names, and only the hook of
   // `string.inspect` makes a `Dynamic` of any value.
   set_names(names)
-  let text = string.inspect(value)
+  print_text(string.inspect(value))
+}
+
+/// Prints `text`, the one of the value of `print_value`.
+@internal
+pub fn print_text(text: String) -> Nil {
   set_names([])
   wasi.println(text)
 }
@@ -81,7 +98,9 @@ pub fn show(value: Dynamic) -> String {
 
 const names_key = "sgleam/repl_names"
 
-fn set_names(names: List(#(String, String))) -> Nil {
+/// Gives `names` to `show`, see `print_value`.
+@internal
+pub fn set_names(names: List(#(String, String))) -> Nil {
   let names =
     list.map(names, fn(name) {
       dynamic.array([dynamic.string(name.0), dynamic.string(name.1)])
