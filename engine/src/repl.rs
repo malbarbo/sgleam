@@ -154,11 +154,9 @@ pub struct Repl<E: Engine> {
     had_runtime_error: bool,
     /// What `:time` reports.
     elapsed: Duration,
-    /// The modules the repl wrote for the item being run, by path, each one
-    /// keeping which of its bytes are a copy of the input.
-    generated: Vec<(Utf8PathBuf, Source)>,
-    /// Every module that the repl wrote to run, by path. The generation of a
-    /// program of WebAssembly can fail in one of an earlier input.
+    /// Every module that the repl wrote, by path, each one keeping which of its
+    /// bytes are a copy of the input. The generation of a program of WebAssembly
+    /// can fail in one of an earlier input.
     written: imbl::HashMap<Utf8PathBuf, Rc<Source>>,
     /// Every module the repl wrote to run and has not yet handed to the
     /// runtime. A module that ran nothing can still raise later, from one of
@@ -194,7 +192,6 @@ impl<E: Engine> Repl<E> {
             debug: false,
             had_runtime_error: false,
             elapsed: Duration::ZERO,
-            generated: Vec::new(),
             written: imbl::HashMap::new(),
             pending_files: Vec::new(),
             repl_main: format!("repl_main_{suffix}"),
@@ -495,11 +492,11 @@ impl<E: Engine> Repl<E> {
         src: Source,
         purpose: Purpose,
     ) -> Result<Module, Error> {
-        self.generated.clear();
+        let mut paths = Vec::new();
         for (name, src) in with {
-            self.emit(&name, src, purpose);
+            paths.push(self.emit(&name, src, purpose));
         }
-        self.emit(module_name, src, purpose);
+        paths.push(self.emit(module_name, src, purpose));
 
         // The repl collects the warnings instead of printing each one as it
         // comes, so it can move them onto the input like errors.
@@ -512,7 +509,7 @@ impl<E: Engine> Repl<E> {
 
         // The files go as soon as the compiler has them. The next input needs
         // the interface and the JavaScript, not the source.
-        for (path, _) in &self.generated {
+        for path in &paths {
             self.project
                 .fs
                 .delete_file(path)
@@ -554,7 +551,7 @@ impl<E: Engine> Repl<E> {
     /// of its lines, which is all the runtime has to name a place with. Only a
     /// module compiled to run, as nothing ever reaches a place in the others,
     /// and loading them would cost the next run a module apiece.
-    fn emit(&mut self, module_name: &str, src: Source, purpose: Purpose) {
+    fn emit(&mut self, module_name: &str, src: Source, purpose: Purpose) -> Utf8PathBuf {
         let file = self.write_source(module_name, src.as_str());
         let path = Project::source_file(&file);
         if purpose == Purpose::Run {
@@ -562,9 +559,9 @@ impl<E: Engine> Repl<E> {
                 path: Project::source_path(&file).into_string(),
                 lines: src.input_lines(),
             });
-            self.written.insert(path.clone(), Rc::new(src.clone()));
         }
-        self.generated.push((path, src));
+        self.written.insert(path.clone(), Rc::new(src));
+        path
     }
 
     /// `code` with what it reads of the session written in front of it.
@@ -656,9 +653,7 @@ impl<E: Engine> Repl<E> {
         let Some(loc) = &mut diag.location else {
             return false;
         };
-        let generated = self.generated.iter().find(|(path, _)| *path == loc.path);
-        let written = || self.written.get(&loc.path).map(Rc::as_ref);
-        let Some(src) = generated.map(|(_, src)| src).or_else(written) else {
+        let Some(src) = self.written.get(&loc.path) else {
             return false;
         };
         let Some(located) = src.locate(loc.label.span) else {
@@ -860,28 +855,32 @@ impl<E: Engine> Repl<E> {
 
     fn run_expr(&mut self, input: &Rc<str>, expr: SrcSpan) -> Result<(), InputError> {
         let body = self.expr_body(input, expr);
-        let module = self.compile_main(&body, Purpose::Run)?;
-        let main = self.repl_main.clone();
-        match self.engine.target() {
-            Target::JavaScript | Target::Erlang => self.run_module(&module.name, main, None),
-            Target::WebAssembly => {
-                let display = Display::of(&return_type(&module, &main));
-                let show = self.show_value(display, &format!("{main}()"));
-                self.run_value(module, &main, show, None)?;
-            }
-        }
-        Ok(())
+        self.run_body(&body, |repl, type_, value| {
+            repl.show_value(Display::of(type_), value)
+        })
     }
 
     fn run_assert(&mut self, input: &Rc<str>, code: SrcSpan) -> Result<(), InputError> {
         let mut body = Source::new();
         body.copy(input, code);
-        let module = self.compile_main(&body, Purpose::Run)?;
+        self.run_body(&body, |_, _, value| ("", value.into()))
+    }
+
+    /// Runs `body`, which prints what it has to on JavaScript. On WebAssembly
+    /// `show` gives the import and the expression that do it, from the type of
+    /// the body and the call that has its value.
+    fn run_body(
+        &mut self,
+        body: &Source,
+        show: impl FnOnce(&Self, &Type, &str) -> (&'static str, String),
+    ) -> Result<(), InputError> {
+        let module = self.compile_main(body, Purpose::Run)?;
         let main = self.repl_main.clone();
         match self.engine.target() {
             Target::JavaScript | Target::Erlang => self.run_module(&module.name, main, None),
             Target::WebAssembly => {
-                self.run_value(module, &main, ("", format!("{main}()")), None)?
+                let show = show(self, &return_type(&module, &main), &format!("{main}()"));
+                self.run_value(module, &main, show, None)?;
             }
         }
         Ok(())
