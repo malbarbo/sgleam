@@ -25,6 +25,22 @@ What is open, one line each, with where its detail lives.
 - **wasm, steps 2 and 6 to 9**: a program that imports the runtime, the REPL
   with one instance per entry, `wasm/` on top of `env`, and `rquickjs` out of
   the browser ("Steps" of `plans/009-wasm-browser-repl.md`).
+- **wasm, the memory of a long session of `sgleam wasm-repl`**: an input leaves
+  1.2 MiB, most of it the copy of the libraries in its program. Step 2 of
+  `plans/009-wasm-browser-repl.md` is the fix, before this REPL becomes the
+  default ("A long session of the REPL" of
+  `plans/done/011-wasm-repl-on-srepl.md`).
+- **wasm, small changes in the compiler and in srepl for the REPL**: the
+  compiler copies each module to look for an `assert` in it, also one that has
+  none (`asserts::clone_module`), and its `FAILURE_TAG` is private, so
+  `engine/src/webassembly/repl.rs` has a copy. srepl reads the name of a module
+  and counts its imports, and `engine/src/webassembly/wamr/` does it again.
+- **repl, what differs between the targets**: `engine/src/repl.rs` asks for the
+  target in seven functions. One type could have the code that the REPL writes
+  for each target.
+- **wasm-repl, a hint that can be wrong**: an input with a function that has no
+  WebAssembly version is told to run in `sgleam repl`, also when the function
+  has no JavaScript version (`InputNotSupported` in `engine/src/error.rs`).
 - **wasm, coverage**: the page shows the coverage of the examples, which only
   QuickJS measures (`run_modules_coverage` in `engine/src/run.rs`). No plan
   says how to measure it on wasm, and step 9 takes QuickJS out of the browser.

@@ -1,6 +1,6 @@
 # The REPL on WebAssembly, on srepl, in the terminal
 
-Status: in progress, from c3320eef7. Three subagents checked the draft on 2026-12-27, against the
+Status: done on 2026-12-27, from c3320eef7 to c1db123fd. Three subagents checked the draft on 2026-12-27, against the
 code and with experiments:
 
 - One checked the compiler. Because of it every constructor counts as
@@ -619,25 +619,27 @@ not measured on WAMR, and step 10 does it.
 
 #### A long session of the REPL
 
-Measured by step 10 on 2026-12-27, in a release build with a load of 21 to 28, on
+Measured by step 10 on 2026-12-27, in a release build with a load of 14 to 28, on
 a session of 1,000 inputs: a `let` of a list, a use of it, a function and a call,
 in turns. The times are the CPU time of the main thread, the median of the last
 40 inputs:
 
 | | `sgleam repl` | `sgleam wasm-repl` |
 |---|---:|---:|
-| Start | 131 ms | 139 ms |
-| An entry, after 100 | 8 ms | 38 ms |
-| An entry, after 500 | 12 ms | 30 ms |
-| An entry, after 1,000 | 12 ms | 30 ms |
-| 20 lists of 100,000 numbers, at the start | 584 ms | 168 ms |
-| 20 lists of 100,000 numbers, at the end | 620 ms | 179 ms |
-| Resident, after 10 | 51 MiB | 122 MiB |
-| Resident, after 1,000 | 75 MiB | 1,605 MiB |
+| Start | 131 ms | 145 ms |
+| An entry, after 100 | 8 ms | 29 ms |
+| An entry, after 500 | 12 ms | 53 ms |
+| An entry, after 1,000 | 12 ms | 32 ms |
+| 20 lists of 100,000 numbers, at the start | 584 ms | 155 ms |
+| 20 lists of 100,000 numbers, at the end | 620 ms | 196 ms |
+| Resident, after 10 | 51 MiB | 115 MiB |
+| Resident, after 1,000 | 75 MiB | 1,318 MiB |
 
 A world ran after the 1,000 inputs in both. The lists make the collector run, so
 its time grows little with the 1,000 instances. The memory of an input is
-1.5 MiB, twice the one of the table above, which has the instances alone.
+1.2 MiB, and the table above, which has the instances alone, has 0.8. The run
+before the last cleanup took 28 ms after 500 inputs, so the 53 ms are the load
+of the machine.
 
 When the memory of the process ends, srepl gives `Why::Full`, and the REPL asks
 the student to start another session. The heap of 1 GiB that fills is a trap:
@@ -917,3 +919,26 @@ wasm32. The user approved it on 2026-12-27.
   sgleam releases.
 - The REPL on QuickJS, which stays the default.
 - The runtime imported by the programs (step 2 of 009).
+
+## What landed
+
+- `sgleam wasm-repl [-d MODE] [-q] [FILE]`, hidden, in a build with the feature
+  `wamr`. `engine/src/webassembly/repl.rs` has its engine, over
+  `webassembly::Session`, and `lib/sgleam/internal/repl.gleam` the hooks of its
+  programs.
+- `sgleam wasm` with the feature `wamr` runs on srepl, and `engine/wamr/` is
+  gone.
+- `make test-wamr` runs each session of the REPL of the CLI tests on both
+  engines and compares them. The tests that differ call
+  `run_sgleam_cmd_on_quickjs` or `repl_exec_on_quickjs`, and say why.
+- The Gleam compiler changed in `eaf36dc6a` to `52b9d280a` of the fork: the
+  order of the recursive groups, one import for each name, and
+  `webassembly::Session`. They serve any program that links to another.
+- The review found that `-x` read the `let` of the line before, and the
+  measurement that each input compiled the library again. Both are fixed.
+
+Left out, and in `PENDING.md`:
+
+- The memory of a long session, which waits for step 2 of 009.
+- What the cleanup would change in srepl and in the compiler.
+- One place for what differs between the targets in `engine/src/repl.rs`.

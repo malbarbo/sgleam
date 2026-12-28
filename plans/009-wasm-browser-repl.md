@@ -26,7 +26,7 @@ Checked against the code on 2026-12-12. The commits of the compiler are in the
 | 4, errors, `echo`, `inspect`, `check` and `Int` | Done, most of it by functions of the package that the compiler calls, as "Where it stands" of `plans/003-wasm-sgleam.md` says |
 | 5, the functions of `lib/sgleam/` that call the host | Open. `sgleam/internal/wasi` has stdin, the arguments, the seed and the time |
 | 6, the imports between entries, the order of the recursive groups and Stop | The fork has the first two, `eaf36dc6a` to `52b9d280a`: a program of a `webassembly::Session` imports from the module `repl` the values that the earlier ones computed. Stop is open |
-| 7, the REPL | Open in the browser. `sgleam wasm-repl` runs it in the terminal, on WAMR (`plans/011-wasm-repl-on-srepl.md`), and its generation of each entry and `sgleam/internal/repl` serve the page too |
+| 7, the REPL | Open in the browser. `sgleam wasm-repl` runs it in the terminal, on WAMR (`plans/done/011-wasm-repl-on-srepl.md`), and its generation of each entry and `sgleam/internal/repl` serve the page too |
 | 8, `wasm/` on top of `env` | Open |
 | 9, `rquickjs` out of `wasm/` | Open |
 
@@ -54,7 +54,7 @@ on 2026-11-14:
   and `//js(Infinity)`.
 
 Plan 011 measured on WAMR, on 2026-12-27, a session of 1,000 entries: 30 ms of
-CPU for each one, nearly all to generate the program, and 1.5 MiB of memory that
+CPU for each one, nearly all to generate the program, and 1.2 MiB of memory that
 stays. Step 2 is what would lower the memory, before this REPL becomes the
 default.
 
@@ -303,7 +303,7 @@ that the entries were lost.
   large number is still `Error(Nil)`.
 - A `let` of the REPL whose type is still generic, such as `let xs = []`, is
   generated with each use, so `[1, ..xs]` and then `["a", ..xs]` both work, as
-  today (decided on 2026-12-27, in `plans/011-wasm-repl-on-srepl.md`). It takes
+  today (decided on 2026-12-27, in `plans/done/011-wasm-repl-on-srepl.md`). It takes
   the place of the decision of 2026-11-05, where the first use fixed the type.
 - The order of a `dict` may differ between the terminal and the page while the
   native binary uses QuickJS (decided on 2026-11-05). It already differs between
