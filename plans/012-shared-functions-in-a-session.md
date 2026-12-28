@@ -1,6 +1,6 @@
 # The programs of a session share the functions that print
 
-Status: reviewed. Two subagents checked the draft on 2026-12-27, against the
+Status: in progress, from `c67d7ccc4`. Two subagents checked the draft on 2026-12-27, against the
 code and with experiments:
 
 - One checked the compiler, with a prototype of the shared functions in a copy
