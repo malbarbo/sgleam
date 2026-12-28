@@ -25,8 +25,8 @@ Checked against the code on 2026-12-12. The commits of the compiler are in the
 | 3, a file without the libraries runs on wasmtime | Done. The stdlib is the package `gleam_stdlib`, and `sgleam wasm` and `sgleam wasm-test` run on the wasmtime inside the binary (`plans/done/004-wasmtime.md`) |
 | 4, errors, `echo`, `inspect`, `check` and `Int` | Done, most of it by functions of the package that the compiler calls, as "Where it stands" of `plans/003-wasm-sgleam.md` says |
 | 5, the functions of `lib/sgleam/` that call the host | Open. `sgleam/internal/wasi` has stdin, the arguments, the seed and the time |
-| 6, the imports between entries, the order of the recursive groups and Stop | Open |
-| 7, the REPL | Open |
+| 6, the imports between entries, the order of the recursive groups and Stop | The fork has the first two, `eaf36dc6a` to `52b9d280a`: a program of a `webassembly::Session` imports from the module `repl` the values that the earlier ones computed. Stop is open |
+| 7, the REPL | Open in the browser. `sgleam wasm-repl` runs it in the terminal, on WAMR (`plans/011-wasm-repl-on-srepl.md`), and its generation of each entry and `sgleam/internal/repl` serve the page too |
 | 8, `wasm/` on top of `env` | Open |
 | 9, `rquickjs` out of `wasm/` | Open |
 
@@ -52,6 +52,11 @@ on 2026-11-14:
   sgleam `86364a79b` and `fb92c1bad`). One difference is accepted: NaN and
   Infinity show as `NaN.0` and `Infinity.0`, and JavaScript shows `//js(NaN)`
   and `//js(Infinity)`.
+
+Plan 011 measured on WAMR, on 2026-12-27, a session of 1,000 entries: 30 ms of
+CPU for each one, nearly all to generate the program, and 1.5 MiB of memory that
+stays. Step 2 is what would lower the memory, before this REPL becomes the
+default.
 
 The sections from here to "Steps" keep the text of the proposal, so "today"
 there is 2026-11-05.
