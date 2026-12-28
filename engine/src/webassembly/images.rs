@@ -6,7 +6,7 @@
 
 use sinteract::scene::Scene;
 
-use super::imports::{Errno, ProgramState, Status, bytes, store};
+use super::imports::{Errno, Memory, ProgramState, Status};
 use super::repl_files::Place;
 use crate::host;
 use crate::scene::encoded::{Encoded, Malformed};
@@ -42,18 +42,18 @@ impl Status for Result<(), HostError> {
 }
 
 /// The size of the answer of the last function that has one.
-pub(super) fn answer_size(_memory: &mut [u8], state: &mut ProgramState) -> i32 {
+pub(super) fn answer_size(_memory: &mut (impl Memory + ?Sized), state: &mut ProgramState) -> i32 {
     state.answer.len() as i32
 }
 
 /// Writes the answer at `buffer`, which has the size that `answer_size` gave.
 /// The host keeps it no more.
 pub(super) fn answer(
-    memory: &mut [u8],
+    memory: &mut (impl Memory + ?Sized),
     state: &mut ProgramState,
     buffer: i32,
 ) -> Result<(), Errno> {
-    store(memory, buffer, &std::mem::take(&mut state.answer))
+    memory.write(buffer, &std::mem::take(&mut state.answer))
 }
 
 /// Writes at `kind` where the line `line` of the module with the name in the
@@ -61,51 +61,60 @@ pub(super) fn answer(
 /// REPL, and 2 for a line that the REPL wrote. The answer is the text of the
 /// place, but for a file.
 pub(super) fn repl_place(
-    memory: &mut [u8],
+    memory: &mut (impl Memory + ?Sized),
     state: &mut ProgramState,
     file: i32,
     size: i32,
     line: i64,
     kind: i32,
 ) -> Result<(), HostError> {
-    let file = String::from_utf8_lossy(bytes(memory, file, size as u32 as usize)?);
+    let file = memory.read(file, size as u32 as usize)?;
+    let file = String::from_utf8_lossy(&file);
     let (number, text) = match state.repl_files.place(&file, usize::try_from(line).ok()) {
         Place::File => (0, String::new()),
         Place::Input(place) => (1, place),
         Place::Written(place) => (2, place.into()),
     };
     state.answer = text.into_bytes();
-    Ok(store(memory, kind, &[number])?)
+    Ok(memory.write(kind, &[number])?)
 }
 
 /// Adds `change` to the number of calls that no `echo` shows in, and returns
 /// it.
-pub(super) fn repl_quiet(_memory: &mut [u8], state: &mut ProgramState, change: i32) -> i32 {
+pub(super) fn repl_quiet(
+    _memory: &mut (impl Memory + ?Sized),
+    state: &mut ProgramState,
+    change: i32,
+) -> i32 {
     state.quiet = state.quiet.saturating_add(change);
     state.quiet
 }
 
 /// What `read` reads from the `size` bytes at `address`, with `images` as the
 /// ones that a bitmap can name.
-fn decode<'a, T>(
-    memory: &'a [u8],
-    images: &'a [Loaded],
+fn decode<T>(
+    memory: &(impl Memory + ?Sized),
+    images: &[Loaded],
     address: i32,
     size: i32,
-    read: impl FnOnce(&mut Encoded<'a>) -> Result<T, Malformed>,
+    read: impl FnOnce(&mut Encoded<'_>) -> Result<T, Malformed>,
 ) -> Result<T, HostError> {
-    let bytes = bytes(memory, address, size as u32 as usize)?;
-    Ok(Encoded::read_all(bytes, images, read)?)
+    let bytes = memory.read(address, size as u32 as usize)?;
+    Ok(Encoded::read_all(&bytes, images, read)?)
 }
 
-fn store_floats(memory: &mut [u8], address: i32, floats: &[f64]) -> Result<(), Errno> {
+fn store_floats(
+    memory: &mut (impl Memory + ?Sized),
+    address: i32,
+    floats: &[f64],
+) -> Result<(), Errno> {
     let bytes: Vec<u8> = floats.iter().flat_map(|x| x.to_be_bytes()).collect();
-    store(memory, address, &bytes)
+    memory.write(address, &bytes)
 }
 
 /// Writes at `result` the box of the commands at `address`, as four floats.
 pub(super) fn path_box(
-    memory: &mut [u8],
+    memory: &mut (impl Memory + ?Sized),
     _state: &mut ProgramState,
     address: i32,
     size: i32,
@@ -118,7 +127,7 @@ pub(super) fn path_box(
 
 /// Writes at `result` the width and the height of the text at `address`.
 pub(super) fn text_metrics(
-    memory: &mut [u8],
+    memory: &mut (impl Memory + ?Sized),
     _state: &mut ProgramState,
     address: i32,
     size: i32,
@@ -131,7 +140,7 @@ pub(super) fn text_metrics(
 
 /// The image at `address` drawn on a canvas of `width` by `height`.
 fn scene_at(
-    memory: &[u8],
+    memory: &(impl Memory + ?Sized),
     state: &ProgramState,
     address: i32,
     size: i32,
@@ -145,7 +154,7 @@ fn scene_at(
 
 /// Answers the svg of the image at `address`.
 pub(super) fn image_to_svg(
-    memory: &mut [u8],
+    memory: &mut (impl Memory + ?Sized),
     state: &mut ProgramState,
     address: i32,
     size: i32,
@@ -162,17 +171,17 @@ pub(super) fn image_to_svg(
 /// image. The same file always has the same number. The program can not say
 /// when it drops an image, so the host keeps each one until the program ends.
 pub(super) fn load_image(
-    memory: &mut [u8],
+    memory: &mut (impl Memory + ?Sized),
     state: &mut ProgramState,
     address: i32,
     size: i32,
     result: i32,
 ) -> Result<(), HostError> {
     // The program passes a `String`, which is always UTF-8.
-    let data_uri =
-        str::from_utf8(bytes(memory, address, size as u32 as usize)?).map_err(|_| Errno::Inval)?;
+    let data_uri = memory.read(address, size as u32 as usize)?;
+    let data_uri = str::from_utf8(&data_uri).map_err(|_| Errno::Inval)?;
     let Some((width, height, image)) = scene::load_image(data_uri) else {
-        return Ok(store(memory, result, &[0])?);
+        return Ok(memory.write(result, &[0])?);
     };
     let known = state.images.iter().position(|known| *known == image);
     let number = known.unwrap_or_else(|| {
@@ -184,14 +193,14 @@ pub(super) fn load_image(
     found.extend(number.to_be_bytes());
     found.extend(width.to_be_bytes());
     found.extend(height.to_be_bytes());
-    Ok(store(memory, result, &found)?)
+    Ok(memory.write(result, &found)?)
 }
 
 /// Writes at `result` a 1 if the images at `a` and at `b` draw the same pixels
 /// on a canvas of `width` by `height`, a 0 otherwise.
 #[expect(clippy::too_many_arguments, reason = "the program passes each one")]
 pub(super) fn same_pixels(
-    memory: &mut [u8],
+    memory: &mut (impl Memory + ?Sized),
     state: &mut ProgramState,
     a: i32,
     a_size: i32,
@@ -208,13 +217,13 @@ pub(super) fn same_pixels(
     };
     let same = scene::same_pixels(leaves_at(a, a_size)?, leaves_at(b, b_size)?, width, height)
         .map_err(|error| HostError(error.to_string()))?;
-    Ok(store(memory, result, &[same.into()])?)
+    Ok(memory.write(result, &[same.into()])?)
 }
 
 /// Prints the image at `address` in the terminal, and writes at `result` a 1
 /// if a terminal shows it, a 0 otherwise.
 pub(super) fn print_image(
-    memory: &mut [u8],
+    memory: &mut (impl Memory + ?Sized),
     state: &mut ProgramState,
     address: i32,
     size: i32,
@@ -224,13 +233,13 @@ pub(super) fn print_image(
 ) -> Result<(), HostError> {
     let scene = scene_at(memory, state, address, size, width, height)?;
     let shown = state.host.print_scene(&scene);
-    Ok(store(memory, result, &[shown.into()])?)
+    Ok(memory.write(result, &[shown.into()])?)
 }
 
 /// Shows the image at `address` as a frame of an animation, and writes at
 /// `result` a 1 if there is a display, a 0 otherwise.
 pub(super) fn show_image(
-    memory: &mut [u8],
+    memory: &mut (impl Memory + ?Sized),
     state: &mut ProgramState,
     address: i32,
     size: i32,
@@ -240,13 +249,13 @@ pub(super) fn show_image(
 ) -> Result<(), HostError> {
     let scene = scene_at(memory, state, address, size, width, height)?;
     let shown = state.host.show_scene(scene).map_err(HostError)?;
-    Ok(store(memory, result, &[shown.into()])?)
+    Ok(memory.write(result, &[shown.into()])?)
 }
 
 /// As `show_image`, for the next frame of one player.
 #[expect(clippy::too_many_arguments, reason = "the program passes each one")]
 pub(super) fn show_player_image(
-    memory: &mut [u8],
+    memory: &mut (impl Memory + ?Sized),
     state: &mut ProgramState,
     player: i32,
     address: i32,
@@ -260,12 +269,12 @@ pub(super) fn show_player_image(
         .host
         .show_player_scene(player as u32, scene)
         .map_err(HostError)?;
-    Ok(store(memory, result, &[shown.into()])?)
+    Ok(memory.write(result, &[shown.into()])?)
 }
 
 /// Starts a world, and answers the number and the nickname of each player.
 pub(super) fn open_mworld(
-    _memory: &mut [u8],
+    _memory: &mut (impl Memory + ?Sized),
     state: &mut ProgramState,
     min_players: i32,
     max_players: i32,
@@ -278,19 +287,27 @@ pub(super) fn open_mworld(
     Ok(())
 }
 
-pub(super) fn close_display(_memory: &mut [u8], state: &mut ProgramState) -> i32 {
+pub(super) fn close_display(_memory: &mut (impl Memory + ?Sized), state: &mut ProgramState) -> i32 {
     state.close_display();
     0
 }
 
 /// Answers the event of the display that `Host::wait_event` gives.
-pub(super) fn wait_event(_memory: &mut [u8], state: &mut ProgramState, ms: i64) -> i32 {
+pub(super) fn wait_event(
+    _memory: &mut (impl Memory + ?Sized),
+    state: &mut ProgramState,
+    ms: i64,
+) -> i32 {
     let event = state.host.wait_event(u64::try_from(ms).unwrap_or(0));
     state.answer = encode_strings(&event);
     0
 }
 
-pub(super) fn sleep(_memory: &mut [u8], _state: &mut ProgramState, ms: i64) -> i32 {
+pub(super) fn sleep(
+    _memory: &mut (impl Memory + ?Sized),
+    _state: &mut ProgramState,
+    ms: i64,
+) -> i32 {
     host::sleep(u64::try_from(ms).unwrap_or(0));
     0
 }
