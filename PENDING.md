@@ -31,18 +31,14 @@ What is open, one line each, with where its detail lives.
   that publishes nothing stays loaded, as WAMR ends no linked instance before
   the first one ("The address space" and "Options" of
   `plans/done/012-shared-functions-in-a-session.md`).
-- **wasm-repl, the memory of a print that stops**: a Ctrl-C while the first
-  program writes a text leaves the text in its arena until the session ends, as
-  a trap skips the release. After some GiB a print fails, and `wasi.println`
-  says nothing. `run` in `lib/sgleam/internal/repl.gleam` needs a function of
-  the compiler that resets the arena and the stack of Rust.
 - **wasm-repl, a line that a stack overflow leaves out**: a call of any import
   counts as a call of another program (`reaches` in
   `engine/src/webassembly/wamr/call_sites.rs`), so a function with an `echo` in
   one line and a closure of another input in the next shows no line. The name of
   the import would tell the two apart.
 - **wasm, the data of `builtins-wasm`**: a program with the text of a `Float` or
-  `string.length` still has the 67 kB. To take out a part, `link.rs` needs the
+  `string.length` still has the 67 kB, and so has the first program of a session,
+  but no other input. To take out a part, `link.rs` needs the
   symbols of the object files, as the code has the address of a table and not
   its size.
 - **wasm, small changes in the compiler and in srepl for the REPL**: the

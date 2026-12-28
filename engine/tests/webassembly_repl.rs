@@ -269,3 +269,20 @@ fn an_echo_prints_after_an_open_let_fails_in_a_use() {
     session.printed();
     assert_eq!(session.run("echo 1"), "<repl>:1\n1\n1\n");
 }
+
+/// The first program prints the values, in the memory that all the programs
+/// share, and the text makes it grow while another program runs.
+#[test]
+fn a_text_grows_the_memory_of_the_session() {
+    let mut session = Session::new();
+    session.run("import gleam/string\nlet name = \"é\"\nlet number = 1.5");
+    for size in [3_000_000, 9_000_000] {
+        let printed = session.run(&format!("string.repeat(\"a\", {size})"));
+        assert_eq!(printed.len(), size + "\"\"\n".len());
+        assert_eq!(session.run("#(name, number)"), "#(\"é\", 1.5)\n");
+        assert_eq!(
+            session.run("string.length(string.repeat(name, 1_000_000))"),
+            "1000000\n"
+        );
+    }
+}
