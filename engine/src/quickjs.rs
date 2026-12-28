@@ -79,6 +79,15 @@ impl QuickJsEngine {
             )
         })?)
     }
+
+    /// Runs the `_examples` functions of `modules`, which `examples` gives,
+    /// and names each module by its path in an error.
+    pub fn run_tests(
+        &self,
+        modules: &[(&Utf8Path, &build::Module)],
+    ) -> std::result::Result<(), SgleamError> {
+        run_tests(&self.context, &self.host, modules)
+    }
 }
 
 impl Engine for QuickJsEngine {
@@ -93,13 +102,6 @@ impl Engine for QuickJsEngine {
                 .and_then(|vars| vars.contains_key(key))
                 .unwrap_or(false)
         })
-    }
-
-    fn run_tests(
-        &self,
-        modules: &[(&Utf8Path, &build::Module)],
-    ) -> std::result::Result<(), SgleamError> {
-        run_tests(&self.context, &self.host, modules)
     }
 }
 
@@ -585,7 +587,7 @@ mod tests {
     use camino::Utf8Path;
 
     use super::{QuickJsEngine, resolve_path, source_location};
-    use crate::{engine::Engine, gleam::Project, host::HostOptions};
+    use crate::{gleam::Project, host::HostOptions};
 
     #[test]
     fn an_import_resolves_to_a_path_separated_with_slashes() {

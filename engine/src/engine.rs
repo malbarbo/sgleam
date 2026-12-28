@@ -1,6 +1,3 @@
-use camino::Utf8Path;
-use gleam_core::build::Module;
-
 use crate::error::SgleamError;
 use crate::program::{EntryPoint, SmainKind, SmainResult};
 
@@ -83,8 +80,4 @@ pub trait Engine: Clone {
     fn run_main(&self, module: &str, main: MainFunction) -> Result<(), SgleamError>;
 
     fn has_var(&self, key: &str) -> bool;
-
-    /// Runs the `_examples` functions of `modules`, which `examples` gives,
-    /// and names each module by its path in an error.
-    fn run_tests(&self, modules: &[(&Utf8Path, &Module)]) -> Result<(), SgleamError>;
 }

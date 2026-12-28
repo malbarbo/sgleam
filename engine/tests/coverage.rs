@@ -6,7 +6,6 @@ use src_span::SrcSpan;
 
 use engine::{
     coverage::{self, RegionKind},
-    engine::Engine,
     error::SgleamError,
     gleam::{Project, copy_files_and_build, find_imports},
     host::HostOptions,

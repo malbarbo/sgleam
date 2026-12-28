@@ -6,9 +6,6 @@
 
 use std::{cell::RefCell, rc::Rc};
 
-use camino::Utf8Path;
-use gleam_core::build::Module;
-
 use engine::{
     engine::{Engine, MainFunction, ReplFile},
     error::SgleamError,
@@ -35,10 +32,6 @@ impl Engine for Recorder {
     // Nothing ran, so nothing raised before the run could remember the value.
     fn has_var(&self, _key: &str) -> bool {
         true
-    }
-
-    fn run_tests(&self, _modules: &[(&Utf8Path, &Module)]) -> Result<(), SgleamError> {
-        Ok(())
     }
 }
 
