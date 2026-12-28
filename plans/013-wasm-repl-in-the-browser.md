@@ -27,6 +27,10 @@ simplecode always sends `coverage=true` and never `bigint`, and that only
 `wasm_stack` raises `stackTraceLimit`, how sc reads `wasm_frames`, how the Tab
 of srepl works, and which tests of the page the CI runs.
 
+After the reviews the user moved the host of the modules from simplecode to
+srepl (decision 3). That part, step 3 and "The host" below, was not reviewed: the
+author read the files, their imports and who uses them.
+
 On the page, sgleam runs on QuickJS the JavaScript that Gleam generates. In the
 terminal, `sgleam wasm-repl` already runs each input as a WebAssembly program,
 on srepl and WAMR (`plans/done/011-wasm-repl-on-srepl.md`). This plan brings
@@ -56,7 +60,7 @@ So the page needs no new way to run a module. What is missing:
 | A program that stops. In a browser only code that calls `env.check_interrupt` does, and the compiler never generates the call | compiler |
 | The functions of the module `sgleam`, such as `text_metrics` and `show_image`. `wasm_instantiate` gives only WASI and `env` by default | srepl, sgleam |
 | The engine without WAMR: `engine/src/webassembly` is only in native builds | sgleam |
-| The lines of a stack overflow: the browser gives the module and the offset of a call, and `wasmFrames` of simplecode drops the module of V8 | simplecode, srepl, sgleam |
+| The lines of a stack overflow: the browser gives the module and the offset of a call, and `wasmFrames` of simplecode drops the module of V8 | srepl, sgleam |
 
 ## What was measured
 
@@ -89,14 +93,14 @@ compiler.
 
 Today sgleam, spython, `engines/expr` and sc each write the exports that
 `ENGINE.md` asks for (`repl_new`, `repl_run`, `repl_ready`, `repl_complete`, the
-strings), over a shell of their own. srepl gets:
+strings), over a shell of their own. srepl gets these three, and the host below:
 
 1. **The functions of a language on the page.** A cell can call only an export of
    a module, so the functions are exports of the engine in plain Rust, such as
    `sgleam_text_metrics`. sgleam writes them from `memory_functions!`, the list
    that already declares them for WAMR and wasmtime. `Host` gets a table with the
    module, the name and the export of each import, asks `wasm_export(0, name)`
-   for it, and gives it to the cells. WASI stays with simplecode, which does not
+   for it, and gives it to the cells. WASI stays with the host, which does not
    change for any of this. `HostFunction` stays as it is, for WAMR.
 
    srepl has four things for them:
@@ -135,6 +139,17 @@ strings), over a shell of their own. srepl gets:
    - the Tab offers a command only at the start of the input, and nothing in the
      word after `:theme`. Today `1 + :ty` offers `:type`, and `:theme l` offers
      `let`.
+
+**The host**, in TypeScript, comes from simplecode, whose repository is private,
+to srepl, which is public: `src/wasm_host.ts`, `src/wasi.ts`, `src/wasm_memory.ts`,
+their three tests, and the section "Modules" of `ENGINE.md`. They import nothing
+else of simplecode, and only its `worker.ts` and its tests import them. simplecode
+then imports them from srepl at a fixed commit, as it does with sinteract.
+`env.ts` stays, as `draw_svg` belongs to the page. sc imports none of them.
+
+sgleam keeps `wasm/tests/wasi.ts`, which looks like a copy and is not one: it has
+a clock that the tests move, and another `SessionPipe`. `makeWasmHost` takes the
+WASI as an argument, so the tests give it theirs.
 
 sgleam and the toy use the three in this plan. spython, `engines/expr` and sc
 move later, each with its own plan, as decision 3 of plan 001 of srepl says for
@@ -194,8 +209,11 @@ in it names sgleam.
   `engines/expr` use sinteract without srepl, and sc is to use srepl without
   sinteract. If spython on WebAssembly needs the functions of images of sgleam,
   these can move to a place for both.
-- **The functions of `sgleam` as defaults of `wasm_host.ts`.** Not chosen:
-  simplecode would know a language.
+- **The functions of `sgleam` as defaults of `wasm_host.ts`.** Not chosen: the
+  host would know a language.
+- **The host stays in simplecode**, and the tests on WebAssembly run only on the
+  machine of the user, or the CI has a key. Not chosen: nobody else could run
+  them, or there would be a key to look after.
 - **A new kind of import in `wasm_instantiate`, which tells the engine the
   memory of the caller.** Not needed with one memory for the session.
 - **The binary of the page only with WebAssembly at once.** Not chosen: see
@@ -223,7 +241,7 @@ numbers of JavaScript, and the page has no `:debug`.
 ## Steps
 
 Three waves, each with its review at the end. Each step ends with its checks
-passing. Step 7 needs steps 1 and 2, and steps 3 to 6 need no other wave.
+passing. Step 8 needs steps 1 and 2, and steps 3 to 7 need no other wave.
 
 ### Wave 1, the compiler
 
@@ -241,23 +259,30 @@ passing. Step 7 needs steps 1 and 2, and steps 3 to 6 need no other wave.
 
 srepl gets a short plan of its own for these, as its rules ask.
 
-3. simplecode: a new import gives the frames of the last trap with the module and
+3. srepl: the host. Before the push, read the files and the tests whole for
+   anything private, as it can not be taken back. The toy uses it, so `make
+   test-web` and the flake need no simplecode, and the CI of srepl runs the tests
+   of the host and of the toy in Deno. Then simplecode imports it from srepl and
+   deletes its own, with its tests and its page as before. The user approves each
+   push.
+4. srepl: in the host, a new import gives the frames of the last trap with the module and
    the index of each. `wasm_frames` keeps its format, which sc and srepl read.
    `wasm_call` and `env.wasm_try` raise `stackTraceLimit`, as Chromium keeps 10
    frames, and `wasm_try` keeps the frames of what it caught. Firefox gives the
    module as the start of the name. Safari gives no offset, by its code, and shows
-   only the message. simplecode has it before any engine imports it.
-4. srepl: the functions of a language on the page. Tests, in Deno and in Chromium:
+   only the message. simplecode gets the new commit of srepl before any engine
+   imports it.
+5. srepl: the functions of a language on the page. Tests, in Deno and in Chromium:
    60 overflows in a recursion that calls a function, 1,000 caught by `wasm_try`
    in one run, a panic, and the guard still in the binary after `wasm-opt`.
-5. srepl: the module `page`, used by the toy, which gets a `cdylib`.
+6. srepl: the module `page`, used by the toy, which gets a `cdylib`.
 
 ### Wave 3, sgleam
 
-6. `srepl::shell` in the place of `engine/src/shell.rs`. The editor of the
+7. `srepl::shell` in the place of `engine/src/shell.rs`. The editor of the
    terminal shares the shell, as `enter` and `complete` take `&mut self`. `run`,
    `type_of` and `:time` clear the interrupt, as the shell of srepl does not.
-7. What `wamr/session.rs` has and does not need WAMR moves out, and
+8. What `wamr/session.rs` has and does not need WAMR moves out, and
    `WebAssemblyEngine` gets the runtime of the page. The functions of `imports.rs`
    and `images.rs` take a small trait of sgleam with `read` and `write`, for the
    slice of WAMR and wasmtime and for the memory of the page, and
@@ -266,12 +291,13 @@ srepl gets a short plan of its own for these, as its rules ask.
    lines of an overflow come from the offsets. A run that returns after a Stop is
    interrupted, as in the terminal. Tests: `same_pixels` and the first
    `print_image` at the end of the stack, in Chromium and Firefox.
-8. `wasm/` with `target=webassembly`, over `srepl::page`. One build, from the text
+9. `wasm/` with `target=webassembly`, over `srepl::page`. One build, from the text
    of the page, gives the examples and the session, with the warnings that the
    page shows today. The session opens also when an example fails or a Stop ends
    them. `InputNotSupported` does not tell the page to use `sgleam repl`. The Deno
-   tests run each session on both targets.
-9. A real page, in Chromium and Firefox: images, a world, a Stop in a loop, in a
+   tests run each session on both targets, also in the CI, with the host of srepl
+   at the commit of `Cargo.lock`, which a test checks.
+10. A real page, in Chromium and Firefox: images, a world, a Stop in a loop, in a
    world and in a `sleep`, an overflow in a cycle of six functions and in one
    `assert` before another, stdin, and 1,000 inputs. If the median of a small
    input passes 100 ms, stop and ask the user.
@@ -285,8 +311,5 @@ srepl gets a short plan of its own for these, as its rules ask.
 2. srepl as a dependency of every build of sgleam, without default features. Today
    only the feature `wamr` brings it. The shell and the page need it. Accepted by
    the user on 2026-12-28.
-3. The tests of step 8 need the host of simplecode, whose repository is private,
-   and the CI of sgleam runs `make test-wasm`. The options are to keep the tests
-   on JavaScript in the CI, on the host of `wasm/tests/`, and to run the ones on
-   WebAssembly only on the machine of the user, as srepl does; to give the CI a
-   key; or to move the host to srepl, which is public.
+3. The host moves from simplecode to srepl, which makes it public, so that the
+   tests of step 9 run in the CI of sgleam. Accepted by the user on 2026-12-28.
