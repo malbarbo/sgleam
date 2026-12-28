@@ -16,6 +16,7 @@ use bpaf::{Bpaf, Parser};
 use camino::Utf8PathBuf;
 use engine::{
     coverage,
+    engine::Engine,
     error::{SgleamError, color_stdout, show_error},
     format,
     gleam::{self, Project, copy_files_and_build, find_imports},
@@ -116,6 +117,18 @@ enum Command {
         /// Arguments for the program.
         #[bpaf(positional("ARG"), many)]
         args: Vec<String>,
+    },
+    /// Start the interactive REPL on the webassembly backend.
+    #[bpaf(command("wasm-repl"), hide)]
+    WasmRepl {
+        #[bpaf(external(display_arg))]
+        display: DisplayMode,
+        /// Suppress welcome message.
+        #[bpaf(short)]
+        quiet: bool,
+        /// File to load before the REPL starts.
+        #[bpaf(positional("FILE"))]
+        file: Option<String>,
     },
     /// Run tests on the webassembly backend.
     #[bpaf(command("wasm-test"), hide)]
@@ -266,7 +279,8 @@ fn run() -> Result<(), SgleamError> {
         },
         Command::Repl { display, .. }
         | Command::Test { display, .. }
-        | Command::WasmTest { display, .. } => HostOptions {
+        | Command::WasmTest { display, .. }
+        | Command::WasmRepl { display, .. } => HostOptions {
             display: *display,
             players: None,
         },
@@ -288,11 +302,7 @@ fn run() -> Result<(), SgleamError> {
             Ok(())
         }
         Command::Repl { file, quiet, .. } => {
-            let paths = match file {
-                Some(file) => with_imports(file)?,
-                None => vec![],
-            };
-            run_interactive(&paths, quiet, options)
+            run_interactive(quiet, || repl(&file_to_load(file)?, options))
         }
         Command::Run { file, args, .. } => run_file(file, options, args),
         Command::Server { file, .. } => run_file(file, options, vec![]),
@@ -323,6 +333,7 @@ fn run() -> Result<(), SgleamError> {
             exit_on_failure(webassembly::run_test(&with_imports(file)?, options)?);
             Ok(())
         }
+        Command::WasmRepl { file, quiet, .. } => run_wasm_repl(file, quiet, options),
     }
 }
 
@@ -368,6 +379,11 @@ fn with_imports(file: String) -> Result<Vec<Utf8PathBuf>, SgleamError> {
     Ok(find_imports(vec![user_module(file)?])?)
 }
 
+/// The file that a REPL loads, if any, with the files that it imports.
+fn file_to_load(file: Option<String>) -> Result<Vec<Utf8PathBuf>, SgleamError> {
+    file.map_or(Ok(vec![]), with_imports)
+}
+
 fn make_relative_to_current_dir(path: Utf8PathBuf) -> Result<Utf8PathBuf, SgleamError> {
     let current_dir = canonicalise(get_current_dir()?)?;
     canonicalise(path.clone())?
@@ -406,17 +422,26 @@ fn get_current_dir() -> Result<Utf8PathBuf, gleam_core::Error> {
         .map_err(|_| gleam_core::Error::NonUtf8Path { path: curr_dir })
 }
 
-fn run_interactive(
-    paths: &[Utf8PathBuf],
+#[cfg(feature = "wamr")]
+fn run_wasm_repl(
+    file: Option<String>,
     quiet: bool,
     options: HostOptions,
 ) -> Result<(), SgleamError> {
-    let theme = Rc::new(Cell::new(config::load().theme));
+    run_interactive(quiet, || {
+        webassembly::new_repl(&file_to_load(file)?, options, webassembly::Io::std())
+    })
+}
 
-    if !quiet {
-        print!("{}", welcome_message());
-    }
+#[cfg(not(feature = "wamr"))]
+fn run_wasm_repl(_: Option<String>, _: bool, _: HostOptions) -> Result<(), SgleamError> {
+    Err(SgleamError::Other(
+        "`sgleam wasm-repl` needs a sgleam built with the feature `wamr`.".into(),
+    ))
+}
 
+/// A REPL that runs on JavaScript, with the first of `paths` in its scope.
+fn repl(paths: &[Utf8PathBuf], options: HostOptions) -> Result<Repl<QuickJsEngine>, SgleamError> {
     let mut project = Project::default();
     let built = copy_files_and_build(&mut project, paths)?;
     let module = match built.files().next() {
@@ -425,7 +450,21 @@ fn run_interactive(
     };
 
     let engine = QuickJsEngine::new(project.fs.clone(), options)?;
-    let mut shell = Shell::new(Repl::new(project, module, engine));
+    Ok(Repl::new(project, module, engine))
+}
+
+/// Reads and runs the inputs of the user in the REPL that `repl` makes.
+fn run_interactive<E: Engine>(
+    quiet: bool,
+    repl: impl FnOnce() -> Result<Repl<E>, SgleamError>,
+) -> Result<(), SgleamError> {
+    let theme = Rc::new(Cell::new(config::load().theme));
+
+    if !quiet {
+        print!("{}", welcome_message());
+    }
+
+    let mut shell = Shell::new(repl()?);
     shell.add(
         ":theme",
         Some("[light|dark]"),

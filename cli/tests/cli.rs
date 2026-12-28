@@ -65,10 +65,11 @@ fn repl_smoke_test() {
     assert_eq!(repl_exec(&lit), lit);
 }
 
+/// An `Int` has 64 bits on WebAssembly.
 #[test]
 fn repl_bigint() {
     let lit = "781239812731283189237890123781923";
-    assert_eq!(repl_exec(lit), lit);
+    assert_eq!(repl_exec_on_quickjs(lit), lit);
 }
 
 #[test]
@@ -282,9 +283,10 @@ fn repl_import_re_import_restores_name() {
     }));
 }
 
+/// The REPL writes other modules on WebAssembly.
 #[test]
 fn repl_import_shadow_debug() {
-    let (out, _) = run_sgleam_cmd(
+    let Ran { stdout: out, .. } = run_sgleam_cmd_on_quickjs(
         &["repl", "-q"],
         Some(&formatdoc! {r#"
             :debug
@@ -1431,10 +1433,11 @@ fn repl_defines_a_name_the_other_namespace_holds() {
     );
 }
 
+/// WebAssembly has no function of JavaScript.
 #[test]
 fn repl_fn_external() {
     assert_eq!(
-        repl_exec(&formatdoc! {r#"
+        repl_exec_on_quickjs(&formatdoc! {r#"
             @external(javascript, "./sgleam/sgleam_ffi.mjs", "repl_print") fn p(a: Int) -> Int
             p(7)"#
         }),
@@ -1836,9 +1839,10 @@ fn repl_loads_the_modules_the_file_imports() {
     );
 }
 
+/// The REPL writes other modules on WebAssembly.
 #[test]
 fn repl_imports_only_what_the_input_writes() {
-    let (out, _) = run_sgleam_cmd(
+    let Ran { stdout: out, .. } = run_sgleam_cmd_on_quickjs(
         &["repl", "-q"],
         Some(indoc! {"
             :debug
@@ -1854,9 +1858,10 @@ fn repl_imports_only_what_the_input_writes() {
     assert!(debug_module(&out, "repl4_1").contains("untouched"), "{out}");
 }
 
+/// The REPL writes other modules on WebAssembly.
 #[test]
 fn repl_imports_only_the_types_the_input_writes() {
-    let (out, _) = run_sgleam_cmd(
+    let Ran { stdout: out, .. } = run_sgleam_cmd_on_quickjs(
         &["repl", "-q"],
         Some(indoc! {"
             :debug
@@ -2239,9 +2244,12 @@ fn repl_let_result_does_not_warn() {
     assert_eq!(err, "");
 }
 
+/// The type variables have other names on WebAssembly, as the modules that the
+/// REPL writes there declare no function of JavaScript.
 #[test]
 fn repl_error_let_pattern() {
-    let (_, err) = run_sgleam_cmd(&["repl", "-q"], Some("let assert Ok(v) = 1"));
+    let Ran { stderr: err, .. } =
+        run_sgleam_cmd_on_quickjs(&["repl", "-q"], Some("let assert Ok(v) = 1"));
     assert_snapshot!(strip_repl_suffix(&err));
 }
 
@@ -2298,9 +2306,10 @@ fn repl_error_multiline_expr() {
     assert_snapshot!(strip_repl_suffix(&err));
 }
 
+/// The REPL writes other modules on WebAssembly.
 #[test]
 fn repl_debug() {
-    let (out, _) = run_sgleam_cmd(
+    let Ran { stdout: out, .. } = run_sgleam_cmd_on_quickjs(
         &["repl", "-q"],
         Some(indoc! {"
             :debug
@@ -2348,15 +2357,16 @@ fn repl_type_cmd() {
         }),
         "fn(Int, Int) -> Int"
     );
+    // On WebAssembly the type variables have other names.
     assert_eq!(
-        repl_exec(indoc! {"
+        repl_exec_on_quickjs(indoc! {"
             import gleam/list
             :type list.filter_map"
         }),
         "fn(List(b), fn(b) -> Result(c, d)) -> List(c)"
     );
     assert_eq!(
-        repl_exec(":type { echo 1 Ok(1) }"),
+        repl_exec_on_quickjs(":type { echo 1 Ok(1) }"),
         "Result(Int, b)", // without the echo side effect
     );
 }
@@ -2435,10 +2445,12 @@ fn repl_time_cmd_def() {
     );
 }
 
+/// The type variables have other names on WebAssembly, as the modules that the
+/// REPL writes there declare no function of JavaScript.
 #[test]
 fn repl_type_module() {
     assert_eq!(
-        repl_exec(indoc! {"
+        repl_exec_on_quickjs(indoc! {"
             import gleam/list
             type List {}
             :type list.map"
@@ -3081,6 +3093,12 @@ fn repl_exec(s: &str) -> String {
         .strip_suffix('\n')
         .unwrap_or("")
         .into()
+}
+
+/// As `repl_exec`, for a session that `run_sgleam_cmd_on_quickjs` runs.
+fn repl_exec_on_quickjs(s: &str) -> String {
+    let out = run_sgleam_cmd_on_quickjs(&["repl", "-q"], Some(s)).stdout;
+    out.strip_suffix('\n').unwrap_or("").into()
 }
 
 // `smain(String)` / `smain(List(String))` entry points require `run_main`'s
@@ -3948,7 +3966,25 @@ fn run_without_display(name: &str, source: &str, args: &[&str]) -> std::process:
 /// binary run there. A test that needs a module of the user's needs somewhere
 /// to put it, which is most of what writing one takes.
 fn run_in_dir(files: &[(&str, &str)], args: &[&str], input: Option<&str>) -> std::process::Output {
-    run_in_new_dir(files, args, input).1
+    let (dir, output) = run_in_new_dir(files, args, input);
+    #[cfg(feature = "wasm-repl")]
+    if args.first() == Some(&"repl") && !args.contains(&"-n") {
+        compare_with_wasm_repl(&Ran::new(&output), args, input, |args, input| {
+            Ran::new(&run_in(dir.path(), args, input))
+        });
+    }
+    drop(dir);
+    output
+}
+
+/// The binary run in `dir`.
+fn run_in(dir: &std::path::Path, args: &[&str], input: Option<&str>) -> std::process::Output {
+    let mut cmd = sgleam();
+    cmd.current_dir(dir).args(args);
+    if let Some(input) = input {
+        cmd.write_stdin(input.to_string());
+    }
+    cmd.output().expect("run sgleam")
 }
 
 /// `run_in_dir`, with the directory handed back, for a test that reads what
@@ -3966,12 +4002,7 @@ fn run_in_new_dir(
         }
         std::fs::write(path, source).expect("write the module");
     }
-    let mut cmd = sgleam();
-    cmd.current_dir(dir.path()).args(args);
-    if let Some(input) = input {
-        cmd.write_stdin(input.to_string());
-    }
-    let output = cmd.output().expect("run sgleam");
+    let output = run_in(dir.path(), args, input);
     (dir, output)
 }
 
@@ -3985,8 +4016,8 @@ fn out_in_dir(files: &[(&str, &str)], args: &[&str], input: Option<&str>) -> Str
 struct Ran {
     stdout: String,
     stderr: String,
-    /// Only the run on both backends compares it.
-    #[cfg(feature = "wasm-backend")]
+    /// Only the run on two engines compares it.
+    #[cfg(any(feature = "wasm-backend", feature = "wasm-repl"))]
     code: Option<i32>,
 }
 
@@ -4000,7 +4031,7 @@ impl Ran {
         Ran {
             stdout: text(&output.stdout),
             stderr: text(&output.stderr),
-            #[cfg(feature = "wasm-backend")]
+            #[cfg(any(feature = "wasm-backend", feature = "wasm-repl"))]
             code: output.status.code(),
         }
     }
@@ -4045,6 +4076,18 @@ fn run_wasm(args: &[&str], input: Option<&str>) -> Ran {
 }
 
 fn run_sgleam_cmd(args: &[&str], input: Option<&str>) -> (String, String) {
+    let native = run_sgleam_cmd_on_quickjs(args, input);
+    // The REPL on WebAssembly has no `-n`, as an `Int` always has 64 bits.
+    #[cfg(feature = "wasm-repl")]
+    if args.first() == Some(&"repl") && !args.contains(&"-n") {
+        compare_with_wasm_repl(&native, args, input, run_native);
+    }
+    (native.stdout, native.stderr)
+}
+
+/// As `run_sgleam_cmd`, for a session that differs on `sgleam wasm-repl`. Each
+/// test that calls it says why.
+fn run_sgleam_cmd_on_quickjs(args: &[&str], input: Option<&str>) -> Ran {
     let native = run_native(args, input);
     #[cfg(feature = "wasm-backend")]
     {
@@ -4071,7 +4114,36 @@ fn run_sgleam_cmd(args: &[&str], input: Option<&str>) -> (String, String) {
             "exit code: native vs wasm differ for args {args:?}"
         );
     }
-    (native.stdout, native.stderr)
+    native
+}
+
+/// Checks that `sgleam wasm-repl` prints what `sgleam repl` with `args` printed
+/// in `native`, and exits with the same code. `run` runs the binary.
+#[cfg(feature = "wasm-repl")]
+fn compare_with_wasm_repl(
+    native: &Ran,
+    args: &[&str],
+    input: Option<&str>,
+    run: impl FnOnce(&[&str], Option<&str>) -> Ran,
+) {
+    let mut wasm_args = vec!["wasm-repl"];
+    wasm_args.extend(args.iter().skip(1));
+    let wasm = run(&wasm_args, input);
+    let normalize = |s: &str| normalize_durations(&strip_repl_suffix(s));
+    for (stream, native, wasm) in [
+        ("stdout", &native.stdout, &wasm.stdout),
+        ("stderr", &native.stderr, &wasm.stderr),
+    ] {
+        assert_eq!(
+            normalize(native),
+            normalize(wasm),
+            "{stream}: repl vs wasm-repl differ for args {args:?}"
+        );
+    }
+    assert_eq!(
+        native.code, wasm.code,
+        "repl vs wasm-repl for args {args:?}"
+    );
 }
 
 /// The wasm library is given source and not a path, so everything it compiles
@@ -4140,7 +4212,7 @@ fn normalize_warning_locations(s: &str) -> String {
 }
 
 /// `:time` reports a measurement, which no two runs agree on.
-#[cfg(feature = "wasm-backend")]
+#[cfg(any(feature = "wasm-backend", feature = "wasm-repl"))]
 fn normalize_durations(s: &str) -> String {
     let mut result = String::with_capacity(s.len());
     for line in s.split_inclusive('\n') {
@@ -4266,6 +4338,60 @@ fn interrupt_wasm(source: &str) -> (Option<i32>, String) {
         .read_to_string(&mut err)
         .expect("read the stderr");
     (status.code(), err)
+}
+
+#[cfg(feature = "wamr")]
+#[test]
+fn wasm_repl_runs_a_world_that_an_earlier_input_made() {
+    let (out, err) = run_sgleam_cmd(
+        &["wasm-repl", "-q", "-d", "none"],
+        Some(indoc! {"
+            import sgleam/image
+            import sgleam/world
+            let w = world.create(0, fn(_) { image.empty }) |> world.on_tick(fn(n) { n + 1 }) |> world.stop_when(fn(n) { n >= 1 })
+            w
+            1"
+        }),
+    );
+    assert_eq!(out, "//world\nImage\nImage\n1\n");
+    assert_eq!(err, "");
+}
+
+#[cfg(all(unix, feature = "wamr"))]
+#[test]
+fn wasm_repl_goes_on_after_an_interrupt() {
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::process::Stdio;
+
+    let (_dir, mut child) = spawn_sgleam(
+        "wasm-repl",
+        indoc! {"
+            pub fn loop(n: Int) -> Int {
+              loop(n + 1)
+            }
+        "},
+        Stdio::piped(),
+        Stdio::null(),
+    );
+    let mut stdin = child.stdin.take().expect("the stdin of sgleam");
+    stdin
+        .write_all(b"let x = 1\n{ echo \"started\" loop(x) }\nx\n")
+        .expect("write the session");
+    let mut stdout = BufReader::new(child.stdout.take().expect("the stdout of sgleam"));
+    let mut line = String::new();
+    while line != "\"started\"\n" {
+        line.clear();
+        let size = stdout.read_line(&mut line).expect("read a line");
+        assert_ne!(size, 0, "sgleam ended before the loop");
+    }
+    interrupt(&child);
+    drop(stdin);
+    let status = wait_or_kill(&mut child, std::time::Duration::from_secs(30))
+        .expect("sgleam did not end after Ctrl-C");
+    let mut rest = String::new();
+    stdout.read_to_string(&mut rest).expect("read the stdout");
+    assert_eq!(status.code(), Some(0));
+    assert_eq!(rest, "1\n");
 }
 
 /// What the terminal of `script` shows after the alternate screen of a world
@@ -4679,6 +4805,62 @@ fn wasm_smain_that_returns_nil_prints_nothing() {
     let output = run_in_dir(&[("app.gleam", source)], &["wasm", "app.gleam"], None);
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(String::from_utf8_lossy(&output.stdout), "");
+}
+
+#[cfg(not(feature = "wamr"))]
+#[test]
+fn wasm_repl_names_the_feature_that_it_needs() {
+    let output = run_in_dir(&[], &["wasm-repl", "-q"], Some("1\n"));
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr),
+        "`sgleam wasm-repl` needs a sgleam built with the feature `wamr`.\n"
+    );
+}
+
+/// The generation of the program of the second input finds the error, in the
+/// first one.
+#[cfg(feature = "wamr")]
+#[test]
+fn wasm_repl_places_an_error_of_an_earlier_input() {
+    let (out, err) = run_sgleam_cmd(
+        &["wasm-repl", "-q"],
+        Some("fn f() { 99999999999999999999 }\nf()\n1"),
+    );
+    assert_eq!(
+        err,
+        indoc! {"
+            error: Integer literal out of range
+              ┌─ <repl>:1:10
+              │
+            1 │ fn f() { 99999999999999999999 }
+              │          ^^^^^^^^^^^^^^^^^^^^
+
+            The value 99999999999999999999 does not fit in I64.
+
+        "}
+    );
+    assert_eq!(out, "1\n");
+}
+
+#[cfg(feature = "wamr")]
+#[test]
+fn wasm_repl_names_the_function_that_the_target_does_not_have() {
+    let (out, err) = run_sgleam_cmd(
+        &["wasm-repl", "-q"],
+        Some("import sgleam/check\nfn f() { check.eq(1, 1) }\nf()\n1"),
+    );
+    assert_eq!(
+        err,
+        indoc! {"
+            error: Target not supported
+
+            This input uses `sgleam/check.eq`, which the WebAssembly target does not have.
+
+            Hint: Use `assert`, or run it in `sgleam repl`.
+        "}
+    );
+    assert_eq!(out, "1\n");
 }
 
 /// The build skips a file with a reserved name.

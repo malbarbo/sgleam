@@ -37,6 +37,10 @@ wamr = ["engine/wamr"]
 # needs the wasm32-wasip1 target and Deno, so CI turns it on only in the Linux
 # job that runs `make test-wasm-cli`.
 wasm-backend = []
+# Runs each session of the REPL of the CLI tests on `sgleam wasm-repl` as well,
+# and checks that both engines print the same output. `make test-wamr` turns it
+# on.
+wasm-repl = ["wamr"]
 
 [dev-dependencies]
 # Runs the binary in the tests.

@@ -239,6 +239,8 @@ native binary and in the browser.
 - `engine/src/webassembly_program.rs`: builds the program of `sgleam wasm`.
   `engine/src/webassembly.rs` runs it on wasmtime, or on WAMR with the
   feature `wamr`. The crate `srepl`, of the same author, builds WAMR.
+- `engine/src/webassembly/repl.rs`: the engine of `sgleam wasm-repl`, which
+  runs on WAMR alone.
 - `cli/`: the `sgleam` binary. `cli/tests/integration.rs` has one test per
   file under `cli/tests/inputs` and `cli/tests/images`; `cli/build.rs`
   writes the list, so adding a file is enough. The expected output lives in
@@ -265,7 +267,8 @@ make wasm         # the WASM binary (needs the wasm32-wasip1 target)
 cargo test -p sgleam --test integration   # snapshots of what the binary prints
 cargo test -- --ignored                   # image snapshots, slow
 make check-wamr   # clippy with the feature `wamr`, needs WAMR_DIR
-make test-wamr    # cargo test with the feature `wamr`, needs WAMR_DIR
+make test-wamr    # cargo test with the feature `wamr`, needs WAMR_DIR,
+                  # and each session of the REPL also on `sgleam wasm-repl`
 ```
 
 Every build needs the target `wasm32-unknown-unknown`, for which the fork of

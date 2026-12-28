@@ -825,13 +825,23 @@ Each step ends with its tests and the checks of the project it changes.
    hand on both. The times of a program are in the message of the first commit.
 6. **sgleam:** `sgleam/internal/repl`, with the printer and the places. The
    tests of `engine/tests/` run its functions.
+   Done in `a25f58c31`, with step 7, which is what calls the functions. The
+   names of the session go to the hook of `string.inspect` through
+   `gleam/wasm/global`, since only the stdlib can turn a value into a `Dynamic`.
+   The program that gives the tag is `main` of `sgleam/internal/repl`.
 7. **sgleam:** the public constructor of the project, the changes in the trait
    `Engine`, and the source that the REPL writes for WebAssembly. Tests in
    `engine/tests/` run a `Repl` over the new engine.
    `docs/repl-redefinition.md`, which shows `repl_memo`, says what differs.
+   Done in `c10f4f40e` to `a25f58c31`. `run_main` gives back the time that the
+   program ran, without the time to generate it.
 8. **sgleam:** `sgleam wasm-repl [-d MODE] [-q] [FILE]`, the few default tests
    and the feature that runs the tests of the REPL on both engines, with the
    ones that differ listed with the reason.
+   Done, with the feature `wasm-repl` of the crate `cli`. Nine tests have a
+   session that runs only on QuickJS, and a session with `-n` is not compared.
+   One difference was not foreseen: the type variables that `:type` and an
+   error show have other letters, as no external of JavaScript comes before.
 9. **sgleam:** `quiet`, for a value whose type has a variable. The tests use a
    `[]` and a `fn` at two types, in one input and in two, inside a generic
    function, in a pattern with a closed name, and with an `echo`.

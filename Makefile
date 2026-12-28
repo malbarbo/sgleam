@@ -93,13 +93,14 @@ check:
 
 # `sgleam wasm` on WAMR. Both need cmake and the source of WAMR in WAMR_DIR,
 # as an absolute path, so CI does not run them. They name the packages because
-# the crate `wasm` turns wasmtime on.
+# the crate `wasm` turns wasmtime on. The feature `wasm-repl` runs each session
+# of the REPL of the tests on `sgleam wasm-repl` as well.
 WAMR_FLAGS = -p engine -p sgleam --no-default-features --features wamr --target-dir target/wamr
 check-wamr:
-	cargo clippy $(WAMR_FLAGS) --all-targets -- -D warnings
+	cargo clippy $(WAMR_FLAGS) --features sgleam/wasm-repl --all-targets -- -D warnings
 
 test-wamr:
-	INSTA_UPDATE=no cargo test $(WAMR_FLAGS)
+	INSTA_UPDATE=no cargo test $(WAMR_FLAGS) --features sgleam/wasm-repl
 
 docs:
 	bash docs/build-docs.sh
