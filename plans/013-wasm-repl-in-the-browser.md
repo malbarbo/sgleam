@@ -1,20 +1,31 @@
 # The WebAssembly REPL in the browser, on srepl
 
-Status: draft. The functions of a language changed after the first review, and wait
-for a second one. Two subagents checked the draft on 2026-12-28, with prototypes in
-copies of the repositories:
+Status: reviewed twice, on 2026-12-28. After the first review the user asked for no
+generated code in srepl, and for a second review. The first had two subagents,
+with prototypes in copies of the repositories:
 
 - One checked the compiler, with programs on node that share one memory and that
   ask for a Stop. Because of it there are the rules of the memory, the cost and
-  the limits of the Stop, and other tests in steps 2 and 3.
+  the limits of the Stop, and other tests in the steps of the compiler.
 - One checked srepl, sgleam and the page, with this REPL inside `sgleam.wasm` in
   Deno, Chromium and Firefox. Because of it there are "What was measured", the
   guard of the functions of a language, the frames of each
   browser, `sgleam/check` in what the page would lose, and what `repl_new` does.
 
+The second had two others:
+
+- One checked the functions of a language, with the exports of the real engine in
+  `sgleam.wasm`, on node, Deno, Chromium and Firefox. Because of it there are the
+  size of the guard and how it is written, the mark of a function that did not
+  end, the need of one memory, and a smaller part in srepl.
+- One checked the whole text, and a memory that two cells share on WAMR. Because
+  of it `wasm_frames` keeps its format, there are the three waves, what changes
+  in the Tab, what `page` needs, and the decisions 1 to 3.
+
 The author read in the code that `sgleam/check` has no WebAssembly version, that
 simplecode always sends `coverage=true` and never `bigint`, and that only
-`wasm_stack` raises `stackTraceLimit`.
+`wasm_stack` raises `stackTraceLimit`, how sc reads `wasm_frames`, how the Tab
+of srepl works, and which tests of the page the CI runs.
 
 On the page, sgleam runs on QuickJS the JavaScript that Gleam generates. In the
 terminal, `sgleam wasm-repl` already runs each input as a WebAssembly program,
@@ -64,11 +75,13 @@ compiler.
   130 ms for `repl_new`.
 - In Deno an image took 14 ms, and the first world 142 ms.
 - `sgleam.wasm` grows from 7.99 to 8.13 MB, and from 3.54 to 3.59 MB with gzip.
-- The guard, on 2026-12-28, by the author, with two small modules in Rust, a
-  recursion that calls a function whose state is in a `RefCell`: without it, the
-  first overflow broke each of 40 sessions. With it, 2,400 overflows, 60 in each
-  session, broke none, on node and on Deno. It costs about 0.5 us for each call.
-  It was not tried in Chromium, in Firefox, or with sgleam.
+- The guard, on 2026-12-28, by the third reviewer, with the functions of images
+  of sgleam. Without it, the overflow broke the engine every time. 200 calls
+  were too few: for `same_pixels` in Firefox, and in V8 for the first call of a
+  function of JavaScript, such as `draw_svg`. 1,200 passed the 66 trials in Deno
+  and in Chromium, and those that finished in Firefox, where the longest lists
+  took too long. 200 calls cost about 0.35 us in V8. Images nested 3,000 deep
+  needed no more than small ones.
 - Chromium stopped at input 119, with "Cannot allocate Wasm memory". 200
   sessions, one after the other, passed in both browsers.
 
@@ -78,33 +91,50 @@ Today sgleam, spython, `engines/expr` and sc each write the exports that
 `ENGINE.md` asks for (`repl_new`, `repl_run`, `repl_ready`, `repl_complete`, the
 strings), over a shell of their own. srepl gets:
 
-1. **The functions of a language on every runtime.** `HostFunction` moves out of
-   `runtime/wamr`. A function receives the memory of the cell as a value with
-   `read` and `write`, and not as a `&mut [u8]`, since the page can only copy
-   (`wasm_memory_read` and `wasm_memory_write`).
+1. **The functions of a language on the page.** A cell can call only an export of
+   a module, so the functions are exports of the engine in plain Rust, such as
+   `sgleam_text_metrics`. sgleam writes them from `memory_functions!`, the list
+   that already declares them for WAMR and wasmtime. `Host` gets a table with the
+   module, the name and the export of each import, asks `wasm_export(0, name)`
+   for it, and gives it to the cells. WASI stays with simplecode, which does not
+   change for any of this. `HostFunction` stays as it is, for WAMR.
 
-   On WAMR a function stays a closure, as today. On the page a cell can call only
-   an export of a module, so the functions are exports of the engine in plain
-   Rust. sgleam writes them from `memory_functions!`, the list that already
-   declares them for WAMR and wasmtime. `Host` gets the name of the export for
-   each import, asks `wasm_export(0, name)` for it, and gives it to the cells.
-   srepl has the memory of the cell that runs, the guard below, and the end of a
-   cell by a function: `Host` keeps the code, the export executes `unreachable`,
-   and the call gives `Why::Exit`. WASI stays with simplecode, which does not
-   change for any of this.
+   srepl has four things for them:
 
-   The guard: a stack overflow inside the engine leaves its state broken, and in
-   the prototype the next input ended in a panic. So each export first makes 200
-   nested calls that do nothing, and an overflow comes there, before the engine
-   changes anything.
-2. **The exports of `ENGINE.md`**, in a module `page`, over `srepl::shell`: a
-   trait that the language implements, and a macro that writes the exports in its
-   crate, as an export can not be generic. The optional exports are chosen one by
-   one, since the page asks which ones exist.
+   - The memory, to `read` and `write`, as the page can only copy. An export does
+     not know which cell called it, and `print` of the first program is called by
+     all, so the session needs one memory.
+   - The guard. A stack overflow inside the engine leaves its state broken. So
+     each export first makes 1,200 nested calls that do nothing, and an overflow
+     comes there, before the engine changes anything. In V8 they take 45 to 64 KB.
+     The export only calls the guard and then a function that is never inlined,
+     and each call of the guard ends with a `write_volatile`. Written in other
+     ways, the compiler removed the guard, or each overflow that `env.wasm_try`
+     caught took some of the linear stack of the engine for ever.
+   - The mark. An export marks that it started, and that it ended. If a cell ends,
+     or another function starts, with the first mark only, the Rust panicked or
+     overflowed, and its state is broken: the engine traps out of `repl_run`, and
+     the page replaces it, as it does today after a panic.
+   - The frames of the last trap, for the lines of an overflow.
+2. **The exports of `ENGINE.md`**, in a module `page`: a trait that the language
+   implements, and a macro that writes the exports in its crate, as an export can
+   not be generic. The trait has the session, which owns a `srepl::shell::Shell`
+   and what the language keeps with it, such as the coverage; how to make one from
+   the code and the configuration; the stream of the errors of the commands; what
+   to do before the first call, such as the handler of a panic; and a `format`
+   that can refuse. The page asks which of `version`, `repl_ready`,
+   `repl_complete`, `repl_coverage` and `font_face` exist, so the language chooses
+   these. The functions that pass strings are public, as sgleam has exports of its
+   own.
 3. **The shell.** sgleam replaces `engine/src/shell.rs` with `srepl::shell`, in
-   the terminal and on the page. The user sees the same: sgleam gives its stdout
-   for the errors of the commands too, and registers a `:time` of its own. One
-   thing changes: an input that starts with `::` is code, and no unknown command.
+   the terminal and on the page. Plan 011 left this out, as it touches the default
+   REPL. sgleam gives its stdout for the errors of the commands, and registers a
+   `:time` of its own, for which srepl makes `format_duration` public. Two things
+   change for the user:
+   - an input that starts with `::` is code, and no unknown command;
+   - the Tab offers a command only at the start of the input, and nothing in the
+     word after `:theme`. Today `1 + :ty` offers `:type`, and `:theme l` offers
+     `let`.
 
 sgleam and the toy use the three in this plan. spython, `engines/expr` and sc
 move later, each with its own plan, as decision 3 of plan 001 of srepl says for
@@ -126,7 +156,12 @@ in it names sgleam.
   which repairs what a trap left in the Rust of any program, and frees what an
   input that stopped left in the arena. So an address does not outlive a run, and
   the docs of `memory.alloc` and `Session::shared` say so. The session has one
-  random generator, whose state is in the memory.
+  random generator, whose state is in the memory. The start of a module runs
+  before `run`, so it uses neither the Rust stack nor the arena.
+
+  On WAMR, cells written by hand share a memory that grows in the middle of a
+  call from one to the other, and so do the functions of the language (the fourth
+  reviewer, on srepl `cd99703`).
 
   A program that starts writes the data of `builtins-wasm` again. That is safe
   while all of it is constant, as today: the state (`TOP`, `RNG`, `FLOAT_WIDTH`)
@@ -187,47 +222,70 @@ numbers of JavaScript, and the page has no `:debug`.
 
 ## Steps
 
-Each step ends with its checks passing.
+Three waves, each with its review at the end. Each step ends with its checks
+passing. Step 7 needs step 2, and steps 3 to 6 need no other wave.
 
-1. srepl: the functions of a language on every runtime, with the guard. Tests:
-   the list of `tests/runtimes/`, the toy in Deno, and a recursion that calls a
-   function of the language and overflows 60 times, also in Chromium.
-2. Compiler: the memory of a session. Tests: a later program defines no memory;
-   one program reads what another wrote; the arena starts at the same place after
-   a leak; the stack pointer is back after a trap in Rust; the first program has
-   an empty `main`; the memory grows in one program and another uses it. The last
-   one runs on WAMR too, where no one tried it. Measure 1,000 inputs on WAMR
-   before and after.
-3. Compiler: the option of the Stop. Tests: a call to itself and between two
-   functions, inside `failure.catch` and `stack_overflow_try`, in a closure of an
-   earlier program, and an input after a Stop. Measure it again on an idle
-   machine.
-4. simplecode: `wasm_frames` gives the module and the index of each frame,
+### Wave 1, the compiler
+
+1. The memory of a session. Tests in the fork, on node: a later program defines
+   no memory; one program reads what another wrote; the arena starts at the same
+   place after a leak; the stack pointer is back after a trap in Rust; the first
+   program has an empty `main`; the memory grows in one program and another uses
+   it. Then in sgleam, on WAMR: the last one, and 1,000 inputs measured before
+   and after. It closes "the memory of a print that stops" of `PENDING.md`.
+2. The option of the Stop. Tests: a call to itself and between two functions,
+   inside `failure.catch` and `stack_overflow_try`, in a closure of an earlier
+   program, and an input after a Stop. Measure it again on an idle machine.
+
+### Wave 2, srepl and simplecode
+
+srepl gets a short plan of its own for these, as its rules ask.
+
+3. simplecode: a new import gives the frames of the last trap with the module and
+   the index of each. `wasm_frames` keeps its format, which sc and srepl read.
    `wasm_call` and `env.wasm_try` raise `stackTraceLimit`, as Chromium keeps 10
-   frames, and `wasm_try` keeps the frames of what it caught. srepl gives them to
-   the language. Safari gives no offset, by its code, and shows only the message.
-5. srepl: the module `page`, used by the toy.
-6. sgleam: `srepl::shell` in the place of `engine/src/shell.rs`. The editor of
-   the terminal shares the shell, as `enter` and `complete` take `&mut self`.
-7. sgleam: what `wamr/session.rs` has and does not need WAMR moves out, and
-   `WebAssemblyEngine` gets the runtime of the page. `imports.rs`, `images.rs`
-   and `scene/encoded.rs` build for the page, with the memory of step 1.
-   `print_image` draws with `draw_svg`. The lines of an overflow come from the
-   offsets. A run that returns after a Stop is interrupted, as in the terminal.
-8. sgleam: `wasm/` with `target=webassembly`, over `srepl::page`. One build, from
-   the text of the page, gives the examples and the session, with the warnings
-   that the page shows today. The session opens also when an example fails or a
-   Stop ends them. The Deno tests run each session on both targets, on the host
-   of simplecode, whose directory comes from `SIMPLECODE`, as in srepl.
+   frames, and `wasm_try` keeps the frames of what it caught. Firefox gives the
+   module as the start of the name. Safari gives no offset, by its code, and shows
+   only the message. simplecode has it before any engine imports it.
+4. srepl: the functions of a language on the page. Tests, in Deno and in Chromium:
+   60 overflows in a recursion that calls a function, 1,000 caught by `wasm_try`
+   in one run, a panic, and the guard still in the binary after `wasm-opt`.
+5. srepl: the module `page`, used by the toy, which gets a `cdylib`.
+
+### Wave 3, sgleam
+
+6. `srepl::shell` in the place of `engine/src/shell.rs`. The editor of the
+   terminal shares the shell, as `enter` and `complete` take `&mut self`. `run`,
+   `type_of` and `:time` clear the interrupt, as the shell of srepl does not.
+7. What `wamr/session.rs` has and does not need WAMR moves out, and
+   `WebAssemblyEngine` gets the runtime of the page. The functions of `imports.rs`
+   and `images.rs` take a small trait of sgleam with `read` and `write`, for the
+   slice of WAMR and wasmtime and for the memory of the page, and
+   `scene/encoded.rs` builds for the page. Their state lives outside the engine,
+   which is borrowed for the whole run. `print_image` draws with `draw_svg`. The
+   lines of an overflow come from the offsets. A run that returns after a Stop is
+   interrupted, as in the terminal. Tests: `same_pixels` and the first
+   `print_image` at the end of the stack, in Chromium and Firefox.
+8. `wasm/` with `target=webassembly`, over `srepl::page`. One build, from the text
+   of the page, gives the examples and the session, with the warnings that the
+   page shows today. The session opens also when an example fails or a Stop ends
+   them. `InputNotSupported` does not tell the page to use `sgleam repl`. The Deno
+   tests run each session on both targets.
 9. A real page, in Chromium and Firefox: images, a world, a Stop in a loop, in a
    world and in a `sleep`, an overflow in a cycle of six functions and in one
    `assert` before another, stdin, and 1,000 inputs. If the median of a small
    input passes 100 ms, stop and ask the user.
 
-Steps 1 and 4 to 7 do not need the compiler, as a short session works with a
-memory for each input.
-
 ## Decisions for the user
 
-None is open but the approval of the plan. It changes the Gleam compiler in the
-fork, and simplecode.
+1. New places for `unsafe`, in the "Exceptions" of the two `AGENTS.md`. In srepl,
+   `src/page.rs` and the toy, for the pointers of the page and the names of the
+   exports, and the guard. In sgleam, the exports of the functions, in `engine`.
+   `wasm/src/lib.rs` has it already.
+2. srepl as a dependency of every build of sgleam, without default features. Today
+   only the feature `wamr` brings it. The shell and the page need it.
+3. The tests of step 8 need the host of simplecode, whose repository is private,
+   and the CI of sgleam runs `make test-wasm`. The options are to keep the tests
+   on JavaScript in the CI, on the host of `wasm/tests/`, and to run the ones on
+   WebAssembly only on the machine of the user, as srepl does; to give the CI a
+   key; or to move the host to srepl, which is public.
