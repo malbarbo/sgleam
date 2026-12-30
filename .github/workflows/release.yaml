@@ -98,37 +98,50 @@ jobs:
       - name: Build archive
         shell: bash
         run: |
+          # The license of swasm asks for its notices in every copy of the
+          # binary. They come from the source that Cargo.lock names.
+          SWASM="$(cargo metadata --format-version 1 --locked |
+            jq -r '.packages[] | select(.name == "swasm") | .manifest_path' |
+            tr '\\' '/')"
+          SWASM="$(dirname "$SWASM")"
+          mkdir -p licenses/swasm
+          cp "$SWASM/LICENSE" "$SWASM/ATTRIBUTIONS.md" licenses/swasm/
           if [ "${{ matrix.os }}" = "windows-2022" ]; then
             ARCHIVE="sgleam-$VERSION-${{ matrix.target }}.zip"
             cp "target/${{ matrix.target }}/release/sgleam.exe" "sgleam.exe"
-            7z a "$ARCHIVE" "sgleam.exe"
+            7z a "$ARCHIVE" "sgleam.exe" licenses
             rm sgleam.exe
           else
             ARCHIVE="sgleam-$VERSION-${{ matrix.target }}.tar.gz"
             mkdir archive
             cp "target/${{ matrix.target }}/release/sgleam" archive/
+            cp -r licenses archive/
             # The licenses of the static libraries ask for their notices in
             # every copy of the binary.
             if ${{ contains(matrix.target, 'linux-musl') }}; then
-              cp -r static-libs/share/licenses archive/
+              cp -r static-libs/share/licenses/. archive/licenses/
             fi
             tar -czvf "$ARCHIVE" -C archive $(ls archive)
             rm -rf archive
           fi
+          rm -r licenses
 
           openssl dgst -r -sha256 -out "$ARCHIVE".sha256 "$ARCHIVE"
           echo "ASSET=$ARCHIVE" >> $GITHUB_ENV
 
+      # --version does not start swasm, so a program runs too.
       - name: Ensure binary successfully boots
         shell: bash
         run: |
           case "${{ matrix.target }}" in
             x86_64-pc-windows-msvc)
               7z x "$ASSET"
-              ./sgleam.exe --version ;;
+              ./sgleam.exe --version
+              ./sgleam.exe wasm -d none cli/tests/inputs/hello_world.gleam ;;
             *)
               tar -xvzf "$ASSET"
-              ./sgleam --version ;;
+              ./sgleam --version
+              ./sgleam wasm -d none cli/tests/inputs/hello_world.gleam ;;
           esac
 
       - name: Ensure the binary opens a window
