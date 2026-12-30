@@ -122,8 +122,13 @@ the memory:
    JavaScript shows one more. The two tests of the REPL need another input that
    fails. The limit of `the_program_of_an_input_is_small` goes up to what is
    measured, with the reason in the commit. `repl_bigint` runs on the two targets.
-   The comment of `step` in `random.gleam` changes. If the user wants it (decision
-   6), the Stop with large numbers comes before, in the fork.
+   The comment of `step` in `random.gleam` changes.
+
+   **Before it, in the fork, the Stop with large numbers** (decision 6). With
+   `check_interrupt`, an operation on a large `Int` counts as many calls, by its
+   size, so the program asks sooner. Measure `fib`, the sort and the loop of squares
+   of "Risks" before and after: small numbers must not get slower, and the loop has
+   to stop within the 1 s of simplecode with 208,000 bits. There is no prototype.
 
 The wave ends with `ci.yaml` and `release.yaml` green on the five targets, both
 started by hand, as the branch is `wasm-gleam` and `ci.yaml` runs alone only on
@@ -375,7 +380,8 @@ comes only after the page of step 11 ran in simplecode.
    yes, in the terminal and on the page.
 6. The Stop of the page with large numbers ("Risks"): to accept it, or to change the
    fork before step 4, so that an operation on a large `Int` counts as many calls, by
-   its size. One operation near the limit would still not stop in the middle.
+   its size. One operation near the limit would still not stop in the middle. Decided
+   on 2026-12-30: to change the fork.
 7. An image in a failure of `check.eq`, which JavaScript draws. (a) `eq` shows the text
    of the image, and only `same`, whose type is `Image`, draws: no more code, and the
    guide says to use `same` for images. (b) `eq` draws too: the values of a false
