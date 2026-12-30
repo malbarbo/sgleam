@@ -373,7 +373,7 @@ comes only after the page of step 11 ran in simplecode.
 ## Decisions for the user
 
 1. The option `check` in the compiler (step 5). Decided on 2026-12-30: yes.
-2. To remove `-n`.
+2. To remove `-n`. Decided on 2026-12-30: yes.
 3. To remove wasmtime too.
 4. To stop serving browsers without WasmGC.
 5. An `Int` of any size, against the 64 bits that 009 decided. Decided on 2026-12-30:
