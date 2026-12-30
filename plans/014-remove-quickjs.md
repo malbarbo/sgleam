@@ -371,7 +371,8 @@ comes only after the page of step 11 ran in simplecode.
 2. To remove `-n`.
 3. To remove wasmtime too.
 4. To stop serving browsers without WasmGC.
-5. An `Int` of any size, against the 64 bits that 009 decided.
+5. An `Int` of any size, against the 64 bits that 009 decided. Decided on 2026-12-30:
+   yes, in the terminal and on the page.
 6. The Stop of the page with large numbers ("Risks"): to accept it, or to change the
    fork before step 4, so that an operation on a large `Int` counts as many calls, by
    its size. One operation near the limit would still not stop in the middle.
