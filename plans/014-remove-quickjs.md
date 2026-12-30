@@ -1,6 +1,8 @@
 # Run everything on WebAssembly and remove QuickJS
 
-Status: reviewed
+Status: in progress, from 7a58b43c8
+
+The user approved the plan on 2026-12-30, with the decisions at its end.
 
 Two subagents reviewed the draft on 2026-12-30, against the code and with
 prototypes in copies of the repositories:
@@ -260,7 +262,10 @@ on WebAssembly, or is in "What changes for the user".
     error that says so. The page ignores `bigint`, as `ENGINE.md` of simplecode asks
     of a key that an engine does not know, and simplecode never sent it. It needs a
     page of simplecode at `0b227d1` or later published first. The commit of
-    simplecode that takes this engine is there, and not in this plan.
+    simplecode that takes this engine is there, and not in this plan. Before it, the
+    page says so in a browser that can not run the programs, which is a change in
+    simplecode, and the REPL runs in Safari, which needs a Mac or an iPhone of the
+    user.
 12. Remove `quickjs.rs`, `scene/javascript.rs`, `run.rs` but for the coverage, the
     JavaScript half of `engine.rs`, `repl.rs` and `gleam.rs`, `sgleam_ffi.mjs`, each
     `@external(javascript, ...)`, and `rquickjs`, `sourcemap` and `stacker` from the
@@ -375,7 +380,9 @@ comes only after the page of step 11 ran in simplecode.
 1. The option `check` in the compiler (step 5). Decided on 2026-12-30: yes.
 2. To remove `-n`. Decided on 2026-12-30: yes.
 3. To remove wasmtime too. Decided on 2026-12-30: yes.
-4. To stop serving browsers without WasmGC.
+4. To stop serving browsers without WasmGC and exceptions. Decided on 2026-12-30:
+   yes, with a message on the page for a browser that does not serve, and a test in
+   Safari before the switch (step 11).
 5. An `Int` of any size, against the 64 bits that 009 decided. Decided on 2026-12-30:
    yes, in the terminal and on the page.
 6. The Stop of the page with large numbers ("Risks"): to accept it, or to change the
