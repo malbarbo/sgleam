@@ -646,7 +646,7 @@ impl WebAssemblyBuild {
 
     /// The build of `source` as the file `path`, or of no file when it is
     /// blank. It hides the warnings that the REPL hides.
-    #[cfg(any(feature = "wamr", target_arch = "wasm32"))]
+    #[cfg(any(feature = "swasm", target_arch = "wasm32"))]
     pub fn of_source(path: &str, source: &str) -> Result<WebAssemblyBuild, Error> {
         let (mut project, modules) = Project::new(Backend::WebAssembly);
         let mut files = vec![];
@@ -686,7 +686,7 @@ impl WebAssemblyBuild {
 
     /// The project, whose compilations start from the interfaces of the build,
     /// and every module that a program can reach.
-    #[cfg(any(feature = "wamr", target_arch = "wasm32"))]
+    #[cfg(any(feature = "swasm", target_arch = "wasm32"))]
     pub fn into_parts(self) -> (Project, Vec<Module>) {
         let mut project = self.project;
         // For this target the compiler takes no module from its cache, so it

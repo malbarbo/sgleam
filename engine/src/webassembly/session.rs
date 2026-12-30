@@ -427,7 +427,7 @@ mod tests {
         check_value(&mut session, "after");
     }
 
-    /// WAMR takes stack for a tail call to another program, as the JavaScript
+    /// swasm takes stack for a tail call to another program, as the JavaScript
     /// target does for one to another function.
     #[test]
     fn tail_calls_between_two_programs_overflow_the_stack() {

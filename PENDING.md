@@ -26,15 +26,15 @@ What is open, one line each, with where its detail lives.
   with `target=webassembly`. To make it the default, it needs `sgleam/check`, the
   coverage and `:debug`, and then `rquickjs` leaves the browser ("Steps" of
   `plans/009-wasm-browser-repl.md`).
-- **wasm-repl, two changes in WAMR for a long session**: an input reserves
+- **wasm-repl, two changes in swasm for a long session**: an input reserves
   64 MiB of address space, which nothing touches, as a call between instances
   makes a stack that it does not use, and `ulimit -v` can refuse it. A program
-  that publishes nothing stays loaded, as WAMR ends no linked instance before
+  that publishes nothing stays loaded, as swasm ends no linked instance before
   the first one ("The address space" and "Options" of
   `plans/done/012-shared-functions-in-a-session.md`).
 - **wasm-repl, a line that a stack overflow leaves out**: a call of any import
   counts as a call of another program (`reaches` in
-  `engine/src/webassembly/wamr/call_sites.rs`), so a function with an `echo` in
+  `engine/src/webassembly/swasm/call_sites.rs`), so a function with an `echo` in
   one line and a closure of another input in the next shows no line. The name of
   the import would tell the two apart. The page has the offset of each call, and
   does not have this.
@@ -88,10 +88,6 @@ What is open, one line each, with where its detail lives.
 - **`sgleam server` on Windows** fails with `StageError::NoSession`:
   sinteract opens the session only on fd 3 and fd 4, which exist on Unix and
   WASI but not on Windows.
-- **WAMR, the funcref of `wasm_try`**: `wasm_try` calls any funcref as
-  `(ref) -> ()` without checking its type, and `check_program` in
-  `engine/src/webassembly/wamr.rs` can not see the type of the funcref that
-  the program passes at run time.
 
 ## Waiting for a decision
 
@@ -108,13 +104,10 @@ What is open, one line each, with where its detail lives.
   place of invalid bytes, and a new signature of `smain` that receives a
   `Result` for an error of reading (`lib/sgleam/internal/wasi.gleam`,
   `getline` in `engine/src/quickjs.rs`).
-- **WAMR, the line of each call in a stack overflow**: the fast interpreter
+- **swasm, the line of each call in a stack overflow**: the fast interpreter
   has no map from its code to the offsets of the module, so a function with
-  calls on two lines shows no line. The map is a change in WAMR ("Options
+  calls on two lines shows no line. The map is a change in swasm ("Options
   weighed" of `plans/done/008-wamr.md`).
-- **WAMR, what was left out**: a published source to build from, CI, targets
-  other than x86_64 Linux with glibc, and whether WAMR becomes the default
-  ("What landed" of `plans/done/008-wamr.md`).
 
 ## Upstream bugs
 

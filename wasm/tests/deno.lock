@@ -33,8 +33,8 @@
     "https://raw.githubusercontent.com/malbarbo/sinteract/c16b45b7f5be4759003f68ec375bb753d7515ce7/web/src/scene.ts": "0864e827e14031d32f1877d89e523e7f1847c731aafe080f360042b5bb332bbd",
     "https://raw.githubusercontent.com/malbarbo/sinteract/c16b45b7f5be4759003f68ec375bb753d7515ce7/web/src/screen.ts": "c00cf7fc59aba543244127b176c7f9c18c536201ecbd1d7f42ce58d9472e7722",
     "https://raw.githubusercontent.com/malbarbo/sinteract/c16b45b7f5be4759003f68ec375bb753d7515ce7/web/src/view.ts": "38081e18d9501519b44e38f12961287606e1a6b0e927e3674d71d71b15ad647f",
-    "https://raw.githubusercontent.com/malbarbo/srepl/0bfe7aa098ac553e18dd45798e928c8ee79322f7/web/wasm_host.ts": "56711615b238d86871006cebb7e1e4d4e88eb2affbba2e3c59009a5e2358943f",
-    "https://raw.githubusercontent.com/malbarbo/srepl/0bfe7aa098ac553e18dd45798e928c8ee79322f7/web/wasm_memory.ts": "ed1d9912fdf0c85957552295be63c29e7e42f203211dc531337fe4b40a03030b"
+    "https://raw.githubusercontent.com/malbarbo/srepl/2ce5c8c5fa7a0c17ef653563030f2853d0c72c67/web/wasm_host.ts": "56711615b238d86871006cebb7e1e4d4e88eb2affbba2e3c59009a5e2358943f",
+    "https://raw.githubusercontent.com/malbarbo/srepl/2ce5c8c5fa7a0c17ef653563030f2853d0c72c67/web/wasm_memory.ts": "ed1d9912fdf0c85957552295be63c29e7e42f203211dc531337fe4b40a03030b"
   },
   "workspace": {
     "dependencies": [

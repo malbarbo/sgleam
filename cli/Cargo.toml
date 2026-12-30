@@ -31,16 +31,16 @@ libc = "0.2"
 default = ["wasmtime"]
 # The engine of `sgleam wasm`, as in `engine/Cargo.toml`.
 wasmtime = ["engine/wasmtime"]
-wamr = ["engine/wamr"]
+swasm = ["engine/swasm"]
 # Runs each `run_sgleam_cmd` of the CLI tests on the Deno `wasm/sgleam.ts`
 # wrapper as well, and checks that both backends print the same output. It
 # needs the wasm32-wasip1 target and Deno, so CI turns it on only in the Linux
 # job that runs `make test-wasm-cli`.
 wasm-backend = []
 # Runs each session of the REPL of the CLI tests on `sgleam wasm-repl` as well,
-# and checks that both engines print the same output. `make test-wamr` turns it
+# and checks that both engines print the same output. `make test-swasm` turns it
 # on.
-wasm-repl = ["wamr"]
+wasm-repl = ["swasm"]
 
 [dev-dependencies]
 # Runs the binary in the tests.

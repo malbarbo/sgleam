@@ -427,7 +427,7 @@ fn get_current_dir() -> Result<Utf8PathBuf, gleam_core::Error> {
         .map_err(|_| gleam_core::Error::NonUtf8Path { path: curr_dir })
 }
 
-#[cfg(feature = "wamr")]
+#[cfg(feature = "swasm")]
 fn run_wasm_repl(
     file: Option<String>,
     quiet: bool,
@@ -438,10 +438,10 @@ fn run_wasm_repl(
     })
 }
 
-#[cfg(not(feature = "wamr"))]
+#[cfg(not(feature = "swasm"))]
 fn run_wasm_repl(_: Option<String>, _: bool, _: HostOptions) -> Result<(), SgleamError> {
     Err(SgleamError::Other(
-        "`sgleam wasm-repl` needs a sgleam built with the feature `wamr`.".into(),
+        "`sgleam wasm-repl` needs a sgleam built with the feature `swasm`.".into(),
     ))
 }
 

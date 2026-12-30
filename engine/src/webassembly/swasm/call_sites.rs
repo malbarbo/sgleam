@@ -1,5 +1,5 @@
 //! Finds the line of a call on the stack from the functions alone. The fast
-//! interpreter of WAMR runs a code of its own, and its offsets there have no
+//! interpreter of swasm runs a code of its own, and its offsets there have no
 //! way back to the ones of the module, which `gleam.lines` has.
 
 use std::collections::{HashMap, HashSet};

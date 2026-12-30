@@ -1,7 +1,7 @@
 //! A REPL over the engine of WebAssembly. What each input prints is what
 //! `sgleam repl` prints.
 
-#![cfg(feature = "wamr")]
+#![cfg(feature = "swasm")]
 
 use std::cell::RefCell;
 use std::io::Write;

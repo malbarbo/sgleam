@@ -1,12 +1,12 @@
-//! Runs a program on the fast interpreter of WAMR, which has nothing to
-//! compile before the program starts. srepl builds WAMR and has the code that
+//! Runs a program on the interpreter of swasm, which has nothing to
+//! compile before the program starts. srepl builds swasm and has the code that
 //! calls it. The program of `sgleam wasm` is the only one of its runtime, and a
 //! `Session` runs one after another in the same runtime.
 
 mod call_sites;
 
 use srepl::runtime::Trap;
-use srepl::runtime::wamr::{Exit, HostFunction, Options, StartError, Wamr};
+use srepl::runtime::swasm::{Exit, HostFunction, Options, StartError, Swasm};
 
 use super::imports::{
     self, ProgramState, SGLEAM, Status, WASI, native_functions, sgleam_functions,
@@ -18,7 +18,7 @@ use crate::host::check_interrupt;
 pub(super) use call_sites::CallSites;
 
 /// What runs the programs.
-pub(super) type Runtime = Wamr<State>;
+pub(super) type Runtime = Swasm<State>;
 
 /// The stack of a program, which fits more than 400_000 calls of a small
 /// function. Only the part that the calls touch takes memory.
@@ -51,7 +51,7 @@ pub(super) fn runtime(state: State) -> Result<Runtime, SgleamError> {
         // `imports.rs` has what a program can import.
         wasi: None,
     };
-    Wamr::with_host(state, options, functions(), caught)
+    Swasm::with_host(state, options, functions(), caught)
         .map_err(|err: StartError| cannot_run(&err.to_string()))
 }
 

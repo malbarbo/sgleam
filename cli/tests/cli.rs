@@ -4353,7 +4353,7 @@ fn interrupt_wasm(source: &str) -> (Option<i32>, String) {
     (status.code(), err)
 }
 
-#[cfg(feature = "wamr")]
+#[cfg(feature = "swasm")]
 #[test]
 fn wasm_repl_runs_a_world_that_an_earlier_input_made() {
     let (out, err) = run_sgleam_cmd(
@@ -4372,7 +4372,7 @@ fn wasm_repl_runs_a_world_that_an_earlier_input_made() {
 
 /// Runs `inputs` in `sgleam wasm-repl` with `source` as its module, sends it
 /// Ctrl-C when it prints `"started"`, and gives what it prints after that.
-#[cfg(all(unix, feature = "wamr"))]
+#[cfg(all(unix, feature = "swasm"))]
 fn interrupt_wasm_repl(source: &str, inputs: &str) -> String {
     use std::io::{BufRead, BufReader, Read, Write};
     use std::process::Stdio;
@@ -4399,7 +4399,7 @@ fn interrupt_wasm_repl(source: &str, inputs: &str) -> String {
     rest
 }
 
-#[cfg(all(unix, feature = "wamr"))]
+#[cfg(all(unix, feature = "swasm"))]
 #[test]
 fn wasm_repl_goes_on_after_an_interrupt() {
     let rest = interrupt_wasm_repl(
@@ -4415,7 +4415,7 @@ fn wasm_repl_goes_on_after_an_interrupt() {
 
 /// The Ctrl-C comes while the first program of the session makes the text of
 /// the value, which has 9 MB, and prints none of it.
-#[cfg(all(unix, feature = "wamr"))]
+#[cfg(all(unix, feature = "swasm"))]
 #[test]
 fn wasm_repl_goes_on_after_an_interrupt_of_a_print() {
     let rest = interrupt_wasm_repl(
@@ -4433,7 +4433,7 @@ fn wasm_repl_goes_on_after_an_interrupt_of_a_print() {
 
 /// Runs `inputs` in `sgleam wasm-repl`, with a constructor `N` and a function
 /// `deep` whose value has more levels than the stack has room for.
-#[cfg(feature = "wamr")]
+#[cfg(feature = "swasm")]
 fn wasm_repl_with_a_deep_value(inputs: &str) -> (String, String) {
     let definitions = indoc! {"
         import gleam/string
@@ -4449,7 +4449,7 @@ fn wasm_repl_with_a_deep_value(inputs: &str) -> (String, String) {
 
 /// The first program of the session prints every value, so the names that a
 /// print receives have to go when it does not end.
-#[cfg(feature = "wamr")]
+#[cfg(feature = "swasm")]
 #[test]
 fn wasm_repl_forgets_the_names_of_a_print_that_overflows() {
     let (out, err) = wasm_repl_with_a_deep_value(indoc! {"
@@ -4470,7 +4470,7 @@ fn wasm_repl_forgets_the_names_of_a_print_that_overflows() {
 
 /// A print that overflows leaves what it took of the first program, which lives
 /// as long as the session.
-#[cfg(feature = "wamr")]
+#[cfg(feature = "swasm")]
 #[test]
 #[ignore = "takes about 3 minutes"]
 fn wasm_repl_goes_on_after_1000_prints_that_overflow() {
@@ -4913,20 +4913,20 @@ fn wasm_smain_that_returns_nil_prints_nothing() {
     assert_eq!(String::from_utf8_lossy(&output.stdout), "");
 }
 
-#[cfg(not(feature = "wamr"))]
+#[cfg(not(feature = "swasm"))]
 #[test]
 fn wasm_repl_names_the_feature_that_it_needs() {
     let output = run_in_dir(&[], &["wasm-repl", "-q"], Some("1\n"));
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(
         String::from_utf8_lossy(&output.stderr),
-        "`sgleam wasm-repl` needs a sgleam built with the feature `wamr`.\n"
+        "`sgleam wasm-repl` needs a sgleam built with the feature `swasm`.\n"
     );
 }
 
 /// The generation of the program of the second input finds the error, in the
 /// first one.
-#[cfg(feature = "wamr")]
+#[cfg(feature = "swasm")]
 #[test]
 fn wasm_repl_places_an_error_of_an_earlier_input() {
     let (out, err) = run_sgleam_cmd(
@@ -4949,7 +4949,7 @@ fn wasm_repl_places_an_error_of_an_earlier_input() {
     assert_eq!(out, "1\n");
 }
 
-#[cfg(feature = "wamr")]
+#[cfg(feature = "swasm")]
 #[test]
 fn wasm_repl_names_the_function_that_the_target_does_not_have() {
     let (out, err) = run_sgleam_cmd(

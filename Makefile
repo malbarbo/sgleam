@@ -1,7 +1,7 @@
 WASM_TARGET = wasm32-wasip1
 WASM_OPT = wasm-opt -Oz --enable-bulk-memory --enable-mutable-globals --enable-sign-ext --enable-nontrapping-float-to-int
 
-.PHONY: release release-min release-nightly wasm wasm-test wasm-nightly test test-rs test-wasm test-wasm-cli check check-wamr test-wamr docs clean
+.PHONY: release release-min release-nightly wasm wasm-test wasm-nightly test test-rs test-wasm test-wasm-cli check check-swasm test-swasm docs clean
 
 NIGHTLY_BIN = target/min-nightly/x86_64-unknown-linux-gnu/release/sgleam
 
@@ -91,16 +91,15 @@ check:
 	cargo run -- format --check lib/sgleam/*.gleam lib/sgleam/internal/*.gleam
 	deno fmt --check wasm/tests/ wasm/sgleam.ts wasm/bench/ lib/sgleam/sgleam_ffi.mjs
 
-# `sgleam wasm` on WAMR. Both need cmake and the source of WAMR in WAMR_DIR,
-# as an absolute path, so CI does not run them. They name the packages because
-# the crate `wasm` turns wasmtime on. The feature `wasm-repl` runs each session
-# of the REPL of the tests on `sgleam wasm-repl` as well.
-WAMR_FLAGS = -p engine -p sgleam --no-default-features --features wamr --target-dir target/wamr
-check-wamr:
-	cargo clippy $(WAMR_FLAGS) --features sgleam/wasm-repl --all-targets -- -D warnings
+# `sgleam wasm` on swasm. They name the packages because the crate `wasm` turns
+# wasmtime on. The feature `wasm-repl` runs each session of the REPL of the
+# tests on `sgleam wasm-repl` as well.
+SWASM_FLAGS = -p engine -p sgleam --no-default-features --features swasm --target-dir target/swasm
+check-swasm:
+	cargo clippy $(SWASM_FLAGS) --features sgleam/wasm-repl --all-targets -- -D warnings
 
-test-wamr:
-	INSTA_UPDATE=no cargo test $(WAMR_FLAGS) --features sgleam/wasm-repl
+test-swasm:
+	INSTA_UPDATE=no cargo test $(SWASM_FLAGS) --features sgleam/wasm-repl
 
 docs:
 	bash docs/build-docs.sh

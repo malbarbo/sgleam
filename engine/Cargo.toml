@@ -10,9 +10,9 @@ workspace = true
 default = ["wasmtime"]
 # Run `sgleam wasm` on wasmtime.
 wasmtime = ["dep:wasmtime"]
-# Run `sgleam wasm` on the fast interpreter of WAMR, also when `wasmtime` is
-# on. It needs cmake and the source of WAMR in WAMR_DIR.
-wamr = ["srepl/wamr", "dep:wasmparser"]
+# Run `sgleam wasm` on the interpreter of swasm, also when `wasmtime` is on. It
+# needs a C compiler, which on Windows is clang-cl.
+swasm = ["srepl/swasm", "dep:wasmparser"]
 
 [dependencies]
 # The UTF-8 paths of the compiler and of the files the user gives.
@@ -59,8 +59,8 @@ tracing = "0.1.40"
 # The width of the text above the underline in a coverage report.
 unicode-width = "0.2"
 
-# The `:` commands of the REPL (shell.rs). With its feature `wamr` it builds
-# WAMR, and runs a program on it.
+# The `:` commands of the REPL (shell.rs). With its feature `swasm` it runs a
+# program on swasm.
 srepl = { git = "https://github.com/malbarbo/srepl.git", branch = "main", default-features = false }
 
 [build-dependencies]
@@ -87,7 +87,7 @@ tracing-subscriber = { version = "0.3.18", features = ["fmt"] }
 # Runs a program of the webassembly backend of gleam. gc-copying is the
 # collector that webassembly/wasmtime.rs chooses.
 wasmtime = { version = "48", optional = true, default-features = false, features = ["cranelift", "gc", "gc-copying", "parallel-compilation", "runtime"] }
-# Reads the imports and the calls of a program, for WAMR. It is the version of
+# Reads the imports and the calls of a program, for swasm. It is the version of
 # gleam-core.
 wasmparser = { version = "0.245.1", optional = true, default-features = false, features = ["std", "features"] }
 
