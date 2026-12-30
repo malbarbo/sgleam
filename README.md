@@ -21,7 +21,8 @@ Download the archive for your system from the
 put the `sgleam` binary somewhere on your `PATH`. That is all. The Gleam
 standard library ships inside the binary.
 
-To build from source you need stable Rust:
+To build from source you need stable Rust, with the target
+`wasm32-unknown-unknown`, and a C compiler, which on Windows is clang-cl:
 
 ```sh
 cargo build --release

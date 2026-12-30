@@ -103,7 +103,7 @@ mod tests {
     use super::super::tests::run;
 
     /// The start of a program makes its constants, with all the parts of one on
-    /// the stack. wasmtime takes more than a minute to compile this one.
+    /// the stack.
     #[test]
     fn a_constant_with_ten_thousand_parts_fits_in_the_stack() {
         let parts = "struct.new_default $t\n".repeat(10_000);

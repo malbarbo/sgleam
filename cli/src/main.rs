@@ -427,7 +427,6 @@ fn get_current_dir() -> Result<Utf8PathBuf, gleam_core::Error> {
         .map_err(|_| gleam_core::Error::NonUtf8Path { path: curr_dir })
 }
 
-#[cfg(feature = "swasm")]
 fn run_wasm_repl(
     file: Option<String>,
     quiet: bool,
@@ -436,13 +435,6 @@ fn run_wasm_repl(
     run_interactive(quiet, || {
         webassembly::new_repl(&file_to_load(file)?, options, webassembly::Io::std())
     })
-}
-
-#[cfg(not(feature = "swasm"))]
-fn run_wasm_repl(_: Option<String>, _: bool, _: HostOptions) -> Result<(), SgleamError> {
-    Err(SgleamError::Other(
-        "`sgleam wasm-repl` needs a sgleam built with the feature `swasm`.".into(),
-    ))
 }
 
 /// A REPL that runs on JavaScript, with the first of `paths` in its scope.

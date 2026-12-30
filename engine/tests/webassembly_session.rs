@@ -1,7 +1,7 @@
 //! A Ctrl-C in a session on WebAssembly. The interrupt is one flag for the
 //! whole process, so this test has a process of its own.
 
-#![cfg(all(unix, feature = "swasm"))]
+#![cfg(unix)]
 
 use std::io::Write;
 use std::time::{Duration, Instant};

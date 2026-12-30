@@ -237,14 +237,14 @@ native binary and in the browser.
 - `engine/src/program.rs`: what a file has to run, on any target.
   `engine/src/run.rs` runs it on JavaScript.
 - `engine/src/webassembly_program.rs`: builds the program of `sgleam wasm`.
-  `engine/src/webassembly.rs` runs it on wasmtime, or on swasm with the
-  feature `swasm`. The crates `srepl` and `swasm` are of the same author.
+  `engine/src/webassembly.rs` runs it on swasm. The crates `srepl` and
+  `swasm` are of the same author.
 - `engine/src/webassembly/page.rs`: runs the programs on the page, on the
   WebAssembly of the browser.
 - `engine/src/shell.rs`: the `:` commands and the keys of the REPL, over the
   shell of `srepl`, for the terminal and for the page.
 - `engine/src/webassembly/repl.rs`: the engine of `sgleam wasm-repl`, which
-  runs on swasm alone, and of the page with `target=webassembly`.
+  runs on swasm, and of the page with `target=webassembly`.
 - `cli/`: the `sgleam` binary. `cli/tests/integration.rs` has one test per
   file under `cli/tests/inputs` and `cli/tests/images`; `cli/build.rs`
   writes the list, so adding a file is enough. The expected output lives in
@@ -270,16 +270,13 @@ make test         # cargo test, the deno tests and the wasm CLI tests
 make wasm         # the WASM binary (needs the wasm32-wasip1 target)
 cargo test -p sgleam --test integration   # snapshots of what the binary prints
 cargo test -- --ignored                   # image snapshots, slow
-make check-swasm  # clippy with the feature `swasm`
-make test-swasm   # cargo test with the feature `swasm`,
-                  # and each session of the REPL also on `sgleam wasm-repl`
 ```
 
-Every build needs the target `wasm32-unknown-unknown`, for which the fork of
+Every build needs a C compiler, which on Windows is clang-cl, and the target `wasm32-unknown-unknown`, for which the fork of
 the compiler builds its runtime: `rustup target add wasm32-unknown-unknown`.
 `make test-rs` takes about 50 s once the tests are built. Run `make test`
-and the ignored tests at the end of a plan or a wave. Run the
-`-swasm` targets after a change in `engine/src/webassembly/`.
+and the ignored tests at the end of a plan or a wave.
+The tests of the CLI also run each session of the REPL on `sgleam wasm-repl`.
 
 ### Conventions in the code
 

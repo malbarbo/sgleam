@@ -1,8 +1,7 @@
 //! Runs the files of the user, and their examples, on WebAssembly. The program
 //! that gleam generates calls the functions that `sgleam/internal/wasi`
-//! imports, and `env.wasm_try`, which `failure.isolate` imports. The engine that
-//! answers them is wasmtime, or swasm with the feature `swasm`. In the browser it
-//! is the page.
+//! imports, and `env.wasm_try`, which `failure.isolate` imports. swasm answers
+//! them, and in the browser the page does.
 
 mod images;
 mod imports;
@@ -18,40 +17,16 @@ mod page;
 #[cfg(target_arch = "wasm32")]
 use page as engine;
 
-#[cfg(all(feature = "swasm", not(target_arch = "wasm32")))]
+#[cfg(not(target_arch = "wasm32"))]
 mod swasm;
-#[cfg(all(feature = "swasm", not(target_arch = "wasm32")))]
+#[cfg(not(target_arch = "wasm32"))]
 use swasm as engine;
 
-#[cfg(any(feature = "swasm", target_arch = "wasm32"))]
 mod programs;
-#[cfg(any(feature = "swasm", target_arch = "wasm32"))]
 mod repl;
-#[cfg(any(feature = "swasm", target_arch = "wasm32"))]
 mod session;
-#[cfg(any(feature = "swasm", target_arch = "wasm32"))]
 pub use repl::{WebAssemblyEngine, new_page_repl, new_repl};
-#[cfg(any(feature = "swasm", target_arch = "wasm32"))]
 pub use session::{Program, Session};
-
-#[cfg(all(
-    feature = "wasmtime",
-    not(any(feature = "swasm", target_arch = "wasm32"))
-))]
-mod wasmtime;
-#[cfg(all(
-    feature = "wasmtime",
-    not(any(feature = "swasm", target_arch = "wasm32"))
-))]
-use wasmtime as engine;
-
-// With both features on, swasm runs the programs and wasmtime is not used,
-// which cargo warns about.
-#[cfg(all(feature = "wasmtime", feature = "swasm", not(target_arch = "wasm32")))]
-use ::wasmtime as _;
-
-#[cfg(not(any(feature = "wasmtime", feature = "swasm", target_arch = "wasm32")))]
-compile_error!("a native sgleam needs the feature `wasmtime` or `wamr`");
 
 use std::fmt::{self, Display, Formatter};
 use std::io::{Read, Write};

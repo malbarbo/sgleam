@@ -6,14 +6,6 @@ edition = "2024"
 [lints]
 workspace = true
 
-[features]
-default = ["wasmtime"]
-# Run `sgleam wasm` on wasmtime.
-wasmtime = ["dep:wasmtime"]
-# Run `sgleam wasm` on the interpreter of swasm, also when `wasmtime` is on. It
-# needs a C compiler, which on Windows is clang-cl.
-swasm = ["srepl/swasm", "dep:wasmparser"]
-
 [dependencies]
 # The UTF-8 paths of the compiler and of the files the user gives.
 camino = "1.1.9"
@@ -59,19 +51,17 @@ tracing = "0.1.40"
 # The width of the text above the underline in a coverage report.
 unicode-width = "0.2"
 
-# The `:` commands of the REPL (shell.rs). With its feature `swasm` it runs a
-# program on swasm.
+# The `:` commands of the REPL (shell.rs).
 srepl = { git = "https://github.com/malbarbo/srepl.git", branch = "main", default-features = false }
+
+# Reads the imports and the calls of a program (webassembly/programs.rs). It is
+# the version of gleam-core.
+wasmparser = { version = "0.245.1", default-features = false, features = ["std", "features"] }
 
 [build-dependencies]
 # Pack the stdlib, which the engine unpacks into the in-memory project.
 flate2 = "1"
 tar = "0.4.41"
-
-[target.'cfg(target_arch = "wasm32")'.dependencies]
-# Finds the lines of a stack overflow of a program (webassembly/page/offsets.rs).
-# It is the version of gleam-core.
-wasmparser = { version = "0.245.1", default-features = false, features = ["std", "features"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 # The terminal and the window that show an image natively. In a browser the
@@ -79,17 +69,14 @@ wasmparser = { version = "0.245.1", default-features = false, features = ["std",
 sinteract = { git = "https://github.com/malbarbo/sinteract.git", branch = "master", default-features = false, features = ["terminal", "window"] }
 # Ctrl-C stops a run (host/native.rs).
 ctrlc = "3.4.6"
-# Grows the stack of QuickJS (quickjs.rs) and of wasmtime
-# (webassembly/wasmtime.rs).
+# Grows the stack of QuickJS (quickjs.rs).
 stacker = "0.1.23"
 # Writes the logs of tracing (logger.rs).
 tracing-subscriber = { version = "0.3.18", features = ["fmt"] }
-# Runs a program of the webassembly backend of gleam. gc-copying is the
-# collector that webassembly/wasmtime.rs chooses.
-wasmtime = { version = "48", optional = true, default-features = false, features = ["cranelift", "gc", "gc-copying", "parallel-compilation", "runtime"] }
-# Reads the imports and the calls of a program, for swasm. It is the version of
-# gleam-core.
-wasmparser = { version = "0.245.1", optional = true, default-features = false, features = ["std", "features"] }
+# Runs a program of the webassembly backend on swasm. It needs a C compiler,
+# which on Windows is clang-cl. The page runs its programs on the wasm of the
+# browser.
+srepl = { git = "https://github.com/malbarbo/srepl.git", branch = "main", default-features = false, features = ["swasm"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 wat = "1"
