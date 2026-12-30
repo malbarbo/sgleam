@@ -372,7 +372,7 @@ comes only after the page of step 11 ran in simplecode.
 
 ## Decisions for the user
 
-1. The option `check` in the compiler (step 5).
+1. The option `check` in the compiler (step 5). Decided on 2026-12-30: yes.
 2. To remove `-n`.
 3. To remove wasmtime too.
 4. To stop serving browsers without WasmGC.
