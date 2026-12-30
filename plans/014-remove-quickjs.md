@@ -187,7 +187,7 @@ until this run nothing says that sgleam does.
 6. **`sgleam/internal/check`**, in Gleam. Each function runs its arguments and its
    comparison in `failure.isolate`, counts in the counters of `internal/tests`,
    and prints as `show_check_failure` of `sgleam_ffi.mjs` does. An image of a
-   failure draws under its label. The counters and `location` of
+   failure of `same` draws under its label. The counters and `location` of
    `internal/tests.gleam` are shared, and not written again.
    - The functions of `sgleam/check` get a body in Gleam, or the analyser refuses
      them for this target. The body calls the one of `internal/check`. With one that
@@ -199,9 +199,8 @@ until this run nothing says that sgleam does.
      needs the option `check` too, and a failure there goes through
      `host.repl_place`, to say `<repl>:1`. JavaScript says `repl4_1.gleam
      (repl_main_18ad3f87:12)`, which names what the REPL wrote.
-   - `eq` takes any type, and on JavaScript it also draws an image. `same` has an
-     `Image`. `eq` has only a value of a type variable, and the way from it to an
-     `Image` is decision 7.
+   - Only `same`, whose type is `Image`, draws the images of a failure. `eq` takes
+     any type, and shows the text of an image (decision 7).
    - The result has to be the snapshots `run_tests` of the 12 inputs that use
      `sgleam/check`, but for `check_error_in_examples`, which has a false `assert`:
      1 failure and 2 errors, in place of 3 errors.
@@ -290,7 +289,7 @@ on WebAssembly, or is in "What changes for the user".
     upstream. It comes after the page and a release of sgleam are out, as an older
     sgleam that takes the branch, and not its `Cargo.lock`, would not build.
 14. The README, `docs/en/`, `docs/pt-br/` and `CHANGELOG.md`: QuickJS, `-n` and the
-    `:debug` of JavaScript. A commit that makes a line of `AGENTS.md` untrue changes
+    `:debug` of JavaScript, and `check.same` for images. A commit that makes a line of `AGENTS.md` untrue changes
     it, also in waves 1 and 2. Close the plans 003 and 009, and the items of
     `PENDING.md` that this ends. The ones that name WAMR and are still true, such as
     the address space of a long session and the line of a call, name swasm.
@@ -312,6 +311,7 @@ comes only after the page of step 11 ran in simplecode.
   tests to 14.
 - A false `assert` inside an argument of a check of the example is a failure of its
   own, and the check goes on. On JavaScript it is an error of the check.
+- A failure of `check.eq` shows an image as text, and only `check.same` draws it.
 - `assert check.eq(1, 2)` shows no value under the `assert`, only under the check.
 - `NaN` and the infinities show as `NaN.0` and `Infinity.0`, and not as
   `//js(NaN)`. Accepted in 009.
@@ -386,4 +386,5 @@ comes only after the page of step 11 ran in simplecode.
    of the image, and only `same`, whose type is `Image`, draws: no more code, and the
    guide says to use `same` for images. (b) `eq` draws too: the values of a false
    `assert` give the type at run time (`reflect.view`), but `image.gleam` then needs a
-   second encoder that reads each constructor from a `Dynamic`. The proposal is (a).
+   second encoder that reads each constructor from a `Dynamic`. Decided on 2026-12-30:
+   (a).
