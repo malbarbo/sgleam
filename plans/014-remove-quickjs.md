@@ -23,13 +23,12 @@ which has swasm at `e1487bb`:
   the feature `srepl/wamr` with `srepl/swasm`. All the native tests passed, with
   each session of the REPL also on `sgleam wasm-repl`, and so did the ignored
   ones, of images. The tests of the page did not run.
-- With `int: WasmInt::Big` in `webassembly_config`, five tests failed. Four expect
+- With `int: WasmInt::Big` in `webassembly_config`, six tests failed. Five expect
   the limit of 64 bits: `run_wasm_main_int_overflow`,
-  `run_wasm_main_int_overflow_bit_array`,
+  `run_wasm_main_int_overflow_bit_array`, `test_wasm_check_assert_overflow`,
   `an_input_that_the_target_does_not_have_leaves_the_session` and
-  `wasm_repl_places_an_error_of_an_earlier_input`. The fifth,
-  `test_wasm_check_assert_overflow`, has one error less for the same reason.
-  A sixth, `the_program_of_an_input_is_small`, refuses the 11,482 bytes of
+  `wasm_repl_places_an_error_of_an_earlier_input`. The sixth,
+  `the_program_of_an_input_is_small`, refuses the 11,482 bytes of
   `list.map([1, 2], fn(x) { x + 1 })`. The images did not run with `big`.
 
 The CPU time of the whole command, compile included, the median of 5 runs of a
