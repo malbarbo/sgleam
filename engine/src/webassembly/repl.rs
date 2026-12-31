@@ -76,7 +76,7 @@ fn tests_of(build: &WebAssemblyBuild) -> Result<Option<Vec<u8>>, SgleamError> {
     if examples(module, path)?.is_empty() {
         return Ok(None);
     }
-    build_tests(build).map(Some)
+    build_tests(build, &[(path, module)]).map(Some)
 }
 
 /// A REPL with the first file of `build` in its scope.

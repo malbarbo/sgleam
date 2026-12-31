@@ -140,9 +140,9 @@ enum Command {
     WasmTest {
         #[bpaf(external(display_arg))]
         display: DisplayMode,
-        /// Gleam file to test.
-        #[bpaf(positional("FILE"))]
-        file: String,
+        /// Gleam files to test.
+        #[bpaf(positional("FILE"), some("expected a file to test"))]
+        files: Vec<String>,
     },
     /// Run tests.
     #[bpaf(command)]
@@ -319,10 +319,7 @@ fn run() -> Result<(), SgleamError> {
         Command::Test {
             files, no_coverage, ..
         } => {
-            let user_files = files
-                .into_iter()
-                .map(user_module)
-                .collect::<Result<Vec<_>, _>>()?;
+            let user_files = user_modules(files)?;
             let files = find_imports(user_files.clone())?;
             if no_coverage {
                 run_test(&user_files, &files, options)
@@ -339,8 +336,10 @@ fn run() -> Result<(), SgleamError> {
             exit_on_failure(webassembly::run_main(&with_imports(file)?, options, &args)?);
             Ok(())
         }
-        Command::WasmTest { file, .. } => {
-            exit_on_failure(webassembly::run_test(&with_imports(file)?, options)?);
+        Command::WasmTest { files, .. } => {
+            let user_files = user_modules(files)?;
+            let files = find_imports(user_files.clone())?;
+            exit_on_failure(webassembly::run_test(&user_files, &files, options)?);
             Ok(())
         }
         Command::WasmRepl { file, quiet, .. } => run_wasm_repl(file, quiet, options),
@@ -382,6 +381,11 @@ fn user_module(file: String) -> Result<Utf8PathBuf, SgleamError> {
         return Err(SgleamError::PathIsADirectory { path });
     }
     Ok(path)
+}
+
+/// The files that a command names, each as `user_module` gives it.
+fn user_modules(files: Vec<String>) -> Result<Vec<Utf8PathBuf>, SgleamError> {
+    files.into_iter().map(user_module).collect()
 }
 
 /// The file that a command names, with the files that it imports.

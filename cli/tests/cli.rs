@@ -3665,6 +3665,82 @@ fn test_of_a_file_that_is_not_a_module_fails() {
     assert!(err.contains("not a module"), "got: {err}");
 }
 
+/// Two files with one name in different directories, one with no example, one
+/// given twice, and one that is only imported, whose examples do not run.
+#[test]
+fn wasm_test_runs_many_files_as_test_does() {
+    let files = [
+        (
+            "a.gleam",
+            indoc! {"
+                import helper
+                import sgleam/check
+
+                pub fn b_examples() {
+                  check.eq(helper.boom(), 1)
+                  check.eq(1, 1)
+                }
+
+                pub fn a_examples() {
+                  helper.half(1)
+                }
+            "},
+        ),
+        (
+            "helper.gleam",
+            indoc! {"
+                import sgleam/check
+
+                pub fn boom() -> Int {
+                  panic as \"boom\"
+                }
+
+                pub fn half(n: Int) -> Bool {
+                  check.eq(n / 2, 1)
+                }
+
+                pub fn helper_examples() {
+                  check.eq(1, 2)
+                }
+            "},
+        ),
+        (
+            "dir/a.gleam",
+            "import sgleam/check\n\npub fn a_examples() {\n  check.true(True)\n}\n",
+        ),
+        ("none.gleam", "pub fn f() {\n  1\n}\n"),
+    ];
+    let given = ["none.gleam", "a.gleam", "dir/a.gleam", "./a.gleam"];
+    let run = |args: &[&str]| {
+        let args = [args, &["-d", "none"], &given].concat();
+        let output = run_in_dir(&files, &args, None);
+        assert_eq!(output.status.code(), Some(1), "{args:?}");
+        String::from_utf8_lossy(&output.stdout).into_owned()
+    };
+    let wasm = run(&["wasm-test"]);
+    assert_eq!(wasm, run(&["test", "--no-coverage"]));
+    assert!(
+        wasm.contains("4 tests, 2 successes, 1 failure and 1 error."),
+        "{wasm}"
+    );
+    assert!(!wasm.contains("helper_examples"), "{wasm}");
+}
+
+#[test]
+fn wasm_test_refuses_one_file_that_is_not_a_module() {
+    let source = "pub fn a_examples() {\n  assert True\n}\n";
+    let output = run_in_dir(
+        &[("ok.gleam", source), ("dir-1/bad.gleam", source)],
+        &["wasm-test", "ok.gleam", "dir-1/bad.gleam"],
+        None,
+    );
+    let err = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "");
+    assert!(err.contains("bad.gleam"), "{err}");
+    assert!(err.contains("not a module"), "{err}");
+}
+
 #[test]
 fn runtime_error_exits_with_nonzero() {
     let input = concat!(

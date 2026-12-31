@@ -3,14 +3,19 @@
 
 use std::fmt::Write;
 
-use camino::Utf8PathBuf;
+use camino::{Utf8Path, Utf8PathBuf};
 
-use gleam_core::{build::Target, type_::Type};
+use gleam_core::{
+    build::{Module, Target},
+    type_::Type,
+};
 
 use crate::{
     error::SgleamError,
-    gleam::{WebAssemblyBuild, get_function},
-    program::{EntryPoint, Program, SMAIN, SmainKind, entry_point, examples, not_supported},
+    gleam::{Built, WebAssemblyBuild, get_function},
+    program::{
+        EntryPoint, Program, SMAIN, SmainKind, entry_point, examples, not_supported, user_modules,
+    },
     swriteln,
 };
 
@@ -29,47 +34,64 @@ pub fn main_program(paths: &[Utf8PathBuf], args: &[String]) -> Result<Vec<u8>, S
     })
 }
 
-/// The WebAssembly program that runs the `_examples` functions of the first
-/// of `paths`, as `run_test` runs them on JavaScript.
-pub fn tests_program(paths: &[Utf8PathBuf]) -> Result<Vec<u8>, SgleamError> {
-    build_tests(&WebAssemblyBuild::new(paths)?)
+/// The WebAssembly program that runs the `_examples` functions of each of
+/// `user_files`, which are in `paths` with the files that they import, as
+/// `run_test` runs them on JavaScript.
+pub fn tests_program(
+    user_files: &[Utf8PathBuf],
+    paths: &[Utf8PathBuf],
+) -> Result<Vec<u8>, SgleamError> {
+    let build = WebAssemblyBuild::new(paths)?;
+    let modules = user_modules(user_files, build.built())?;
+    build_tests(&build, &modules)
 }
 
-/// As `tests_program`, of the first file of `build`.
-pub(crate) fn build_tests(build: &WebAssemblyBuild) -> Result<Vec<u8>, SgleamError> {
-    let launcher = tests_launcher(Program::first(build.built())?)?;
+/// As `tests_program`, of the `modules` of `build`.
+pub(crate) fn build_tests(
+    build: &WebAssemblyBuild,
+    modules: &[(&Utf8Path, &Module)],
+) -> Result<Vec<u8>, SgleamError> {
+    let launcher = tests_launcher(build.built(), modules)?;
     Ok(build.launcher_program(&launcher)?)
 }
 
-/// The source of the launcher that runs the `examples` of `program` with
-/// `tests.run`, and exits with 1 when one does not pass.
-fn tests_launcher(program: Program) -> Result<String, SgleamError> {
-    let module = program.module;
+/// The source of the launcher that runs the `examples` of `modules`, which are of
+/// `built`, with `tests.run`, and exits with 1 when one does not pass.
+fn tests_launcher(built: &Built, modules: &[(&Utf8Path, &Module)]) -> Result<String, SgleamError> {
+    let mut imports = String::new();
     let mut tests = String::new();
-    for (name, function) in examples(module, program.path)? {
-        // The launcher calls every one of them, so it would not support the
-        // target either, and the program would have no `main` to run.
-        if !function.implementations.supports(Target::WebAssembly) {
-            return Err(not_supported(
-                program,
-                function,
-                Target::WebAssembly,
-                "sgleam test",
-            ));
+    // Numbered, as two modules in different directories can have one name.
+    for (n, (path, module)) in modules.iter().enumerate() {
+        swriteln!(&mut imports, "import {} as m{n}", module.name);
+        for (name, function) in examples(module, path)? {
+            // The launcher calls every one of them, so it would not support the
+            // target either, and the program would have no `main` to run.
+            if !function.implementations.supports(Target::WebAssembly) {
+                let program = Program {
+                    modules: built.modules(),
+                    module,
+                    path,
+                };
+                return Err(not_supported(
+                    program,
+                    function,
+                    Target::WebAssembly,
+                    "sgleam test",
+                ));
+            }
+            // A test gives back what its last check gave, which `tests.run` does
+            // not take.
+            swriteln!(
+                &mut tests,
+                "    #(\"{module}.gleam\", \"{name}\", fn() {{\n      let _ = m{n}.{name}()\n      Nil\n    }}),",
+                module = module.name
+            );
         }
-        // A test gives back what its last check gave, which `tests.run` does
-        // not take.
-        swriteln!(
-            &mut tests,
-            "    #(\"{module}.gleam\", \"{name}\", fn() {{\n      let _ = program.{name}()\n      Nil\n    }}),",
-            module = module.name
-        );
     }
     Ok(format!(
-        "import sgleam/internal/tests\nimport sgleam/internal/wasi\nimport {} as program\n\n\
+        "import sgleam/internal/tests\nimport sgleam/internal/wasi\n{imports}\n\
          pub fn main() {{\n  case tests.run([\n{tests}  ]) {{\n    \
-         True -> Nil\n    False -> wasi.exit(1)\n  }}\n}}\n",
-        module.name
+         True -> Nil\n    False -> wasi.exit(1)\n  }}\n}}\n"
     ))
 }
 

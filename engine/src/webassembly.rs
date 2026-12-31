@@ -103,10 +103,14 @@ pub fn run_main(
     run_with(&main_program(paths, args)?, options, args, Io::std())
 }
 
-/// Runs the examples of the first of `paths`, which imports the rest, and
-/// returns 0 if they all pass.
-pub fn run_test(paths: &[Utf8PathBuf], options: HostOptions) -> Result<u8, SgleamError> {
-    run_with(&tests_program(paths)?, options, &[], Io::std())
+/// Runs the examples of each of `user_files`, which are in `paths` with the files
+/// that they import, and returns 0 if they all pass.
+pub fn run_test(
+    user_files: &[Utf8PathBuf],
+    paths: &[Utf8PathBuf],
+    options: HostOptions,
+) -> Result<u8, SgleamError> {
+    run_with(&tests_program(user_files, paths)?, options, &[], Io::std())
 }
 
 /// Runs `program` with `args` on `io`. A failure of the program goes to the
