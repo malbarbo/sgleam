@@ -8,7 +8,8 @@ use std::time::{Duration, Instant};
 
 use engine::error::SgleamError;
 use engine::host::{HostOptions, check_interrupt, clear_interrupt};
-use engine::webassembly::{Io, Program, Session};
+use engine::webassembly::{Io, Session};
+use gleam_core::webassembly::Generated;
 
 /// A stdout that sends the signal of Ctrl-C to this process when the program
 /// writes, and then does not return for a time, as a pipe that no one reads.
@@ -32,7 +33,7 @@ fn interrupt() {
 }
 
 /// A program that runs `body`, whose module has the name `$module`.
-fn program(module: &str, body: &str) -> Program {
+fn program(module: &str, body: &str) -> Generated {
     let wat = format!(
         r#"(module ${module}
             (import "wasi_snapshot_preview1" "fd_write"
@@ -44,7 +45,7 @@ fn program(module: &str, body: &str) -> Program {
               (drop (call $fd_write (i32.const 1) (i32.const 0) (i32.const 1) (i32.const 8))))
             (func (export "run") {body}))"#
     );
-    Program {
+    Generated {
         wasm: wat::parse_str(wat).expect("a valid module"),
         exports: vec![],
         leaves_values: false,

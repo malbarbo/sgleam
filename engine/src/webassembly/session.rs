@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use ecow::EcoString;
+use gleam_core::webassembly::Generated;
 use srepl::runtime::{Frame, Import, Runtime as _, TrapKind, Why};
 use srepl::session::{Cell, Ended, Published, Session as Cells};
 use wasmparser::{BinaryReaderError, Parser, Payload};
@@ -16,18 +16,6 @@ use super::{Ending, Failure, Io, Ran, finish};
 use crate::engine::ReplFile;
 use crate::error::SgleamError;
 use crate::host::{self, HostOptions, check_interrupt};
-
-/// A program that `gleam_core::webassembly::module` generated for a session.
-/// The name of its module is of no other program of the session.
-pub struct Program {
-    pub wasm: Vec<u8>,
-    /// The names of the exports that a later program imports from the module
-    /// `repl`, when this one returns.
-    pub exports: Vec<EcoString>,
-    /// Whether a later program can call the code of this one without an export
-    /// of it, or after it fails, by a function that it kept.
-    pub leaves_values: bool,
-}
 
 /// What the functions that a program calls know of the ones of its runtime.
 pub(super) struct State {
@@ -184,25 +172,26 @@ impl Session {
         state.program.repl_files.extend(files);
     }
 
-    /// Runs the `run` of `program`, and returns the time that it took. Its
+    /// Runs the `run` of `program`, whose module has a name that no other program
+    /// of the session has, and returns the time that it took. Its
     /// failure is printed, and comes back as `UserProgramFailed`. The session
     /// goes on after any error. An interrupt stops every program until
     /// `clear_interrupt`.
-    pub fn run(&mut self, program: Program) -> Result<Duration, SgleamError> {
+    pub fn run(&mut self, program: Generated) -> Result<Duration, SgleamError> {
         let (ending, elapsed) = self.end(program)?;
         self.answer(ending.or_interrupted(), elapsed)
     }
 
     /// As `run`, for a program so short that an interrupt that waits since
     /// before it does not count.
-    pub fn load(&mut self, program: Program) -> Result<Duration, SgleamError> {
+    pub fn load(&mut self, program: Generated) -> Result<Duration, SgleamError> {
         let (ending, elapsed) = self.end(program)?;
         self.answer(ending, elapsed)
     }
 
     /// Runs `program`, and returns how it ended and the time that it took.
-    fn end(&mut self, program: Program) -> Result<(Ending, Duration), SgleamError> {
-        let Program {
+    fn end(&mut self, program: Generated) -> Result<(Ending, Duration), SgleamError> {
+        let Generated {
             wasm,
             exports,
             leaves_values,
@@ -213,7 +202,6 @@ impl Session {
             state.program.quiet = 0;
             state.programs.add(&wasm)?
         };
-        let has_exports = !exports.is_empty();
         let publishes = exports
             .into_iter()
             .map(|name| Published {
@@ -236,9 +224,8 @@ impl Session {
         let mut state = self.0.runtime_mut().state_mut();
         // The footer of a display in the terminal has no room for a failure.
         state.program.close_display();
-        let published = has_exports && result.is_ok();
         let ending = state.ending(result);
-        if !published && !leaves_values {
+        if !leaves_values {
             // A later program has no way to reach this one.
             state.programs.remove(&name);
         }
@@ -269,7 +256,7 @@ pub(super) fn cannot_run(message: &str) -> SgleamError {
 #[cfg(test)]
 mod tests {
     use super::super::tests::Output;
-    use super::{Io, Program, Session};
+    use super::{Generated, Io, Session};
     use crate::error::SgleamError;
     use crate::host::HostOptions;
 
@@ -284,11 +271,11 @@ mod tests {
         (session, stdout)
     }
 
-    fn program(wat: &str, exports: &[&str]) -> Program {
-        Program {
+    fn program(wat: &str, exports: &[&str]) -> Generated {
+        Generated {
             wasm: wat::parse_str(wat).expect("a valid module"),
             exports: exports.iter().map(|&name| name.into()).collect(),
-            leaves_values: false,
+            leaves_values: !exports.is_empty(),
         }
     }
 

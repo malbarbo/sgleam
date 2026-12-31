@@ -26,7 +26,7 @@ mod programs;
 mod repl;
 mod session;
 pub use repl::{WebAssemblyEngine, new_page_repl, new_repl};
-pub use session::{Program, Session};
+pub use session::Session;
 
 use std::fmt::{self, Display, Formatter};
 use std::io::{Read, Write};

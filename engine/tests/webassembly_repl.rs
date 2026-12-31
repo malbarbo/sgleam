@@ -439,6 +439,17 @@ fn a_function_is_equal_to_itself_in_a_later_input() {
     assert_eq!(session.run("f(1, 2) + add(1, 2)"), "6\n");
 }
 
+/// Both take an `Int` and give a `String`, and the REPL has its own
+/// `string.inspect`.
+#[test]
+fn two_functions_of_the_library_are_different() {
+    let mut session = Session::new();
+    session.run("import gleam/int\nimport gleam/string");
+    session.run("let f: fn(Int) -> String = string.inspect");
+    assert_eq!(session.run("f == string.inspect"), "True\n");
+    assert_eq!(session.run("f == int.to_string"), "False\n");
+}
+
 /// An input that fails gives no function to the next ones.
 #[test]
 fn a_function_that_an_input_that_fails_uses() {

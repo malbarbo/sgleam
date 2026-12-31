@@ -12,11 +12,13 @@ use ecow::EcoString;
 use gleam_core::ast::TypedModule;
 use gleam_core::build::Module;
 use gleam_core::config::{WasmFunction, WebAssemblyConfig};
-use gleam_core::webassembly::{self, Once, Place, RuntimeModule, Session as Link, runtime_modules};
+use gleam_core::webassembly::{
+    self, Generated, Once, Place, RuntimeModule, Session as Link, runtime_modules,
+};
 
 use src_span::LineNumbers;
 
-use super::{Io, Program, Session, run_tests};
+use super::{Io, Session, run_tests};
 use crate::coverage::Coverage;
 use crate::engine::{Engine, ReplRun};
 use crate::error::SgleamError;
@@ -246,7 +248,7 @@ impl Generator {
         name: &str,
         computes: Option<&Once>,
         place: Place<'_>,
-    ) -> Result<Program, SgleamError> {
+    ) -> Result<Generated, SgleamError> {
         let modules: HashMap<EcoString, &TypedModule> = self
             .modules
             .iter()
@@ -258,7 +260,7 @@ impl Generator {
             shared: &self.shared,
             computes,
         };
-        let generated = webassembly::module(
+        webassembly::module(
             &module.ast,
             &modules,
             &self.lines,
@@ -274,11 +276,6 @@ impl Generator {
                 src: module.code.clone(),
                 error,
             })
-        })?;
-        Ok(Program {
-            wasm: generated.wasm,
-            exports: generated.exports,
-            leaves_values: generated.leaves_values,
         })
     }
 }
