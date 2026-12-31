@@ -4297,22 +4297,23 @@ fn help_shows_the_help_of_the_command_it_names() {
     assert!(out.contains("Usage: sgleam COMMAND ..."), "got: {out}");
 }
 
-/// Starts `sgleam command` on a `main.gleam` with `source`, in the directory
-/// that it returns.
-#[cfg(unix)]
+/// Starts `sgleam args` on a `main.gleam` with `source`, in the directory that
+/// it returns.
 fn spawn_sgleam(
-    command: &str,
+    args: &[&str],
     source: &str,
     stdin: std::process::Stdio,
+    stdout: std::process::Stdio,
     stderr: std::process::Stdio,
 ) -> (tempfile::TempDir, std::process::Child) {
     let dir = tempfile::tempdir().expect("a temporary directory");
     std::fs::write(dir.path().join("main.gleam"), source).expect("write the module");
     let child = std::process::Command::new(assert_cmd::cargo::cargo_bin!("sgleam"))
         .current_dir(dir.path())
-        .args([command, "main.gleam"])
+        .args(args)
+        .arg("main.gleam")
         .stdin(stdin)
-        .stdout(std::process::Stdio::piped())
+        .stdout(stdout)
         .stderr(stderr)
         .spawn()
         .expect("run sgleam");
@@ -4357,7 +4358,13 @@ fn interrupt_run(source: &str) -> (Option<i32>, String) {
     use std::io::{BufRead, BufReader, Read};
     use std::process::Stdio;
 
-    let (_dir, mut child) = spawn_sgleam("run", source, Stdio::piped(), Stdio::piped());
+    let (_dir, mut child) = spawn_sgleam(
+        &["run"],
+        source,
+        Stdio::piped(),
+        Stdio::piped(),
+        Stdio::piped(),
+    );
     let _stdin = child.stdin.take();
     let mut stdout = BufReader::new(child.stdout.take().expect("the stdout of sgleam"));
     let mut line = String::new();
@@ -4399,7 +4406,13 @@ fn interrupt_repl(source: &str, inputs: &str) -> String {
     use std::io::{BufRead, BufReader, Read, Write};
     use std::process::Stdio;
 
-    let (_dir, mut child) = spawn_sgleam("repl", source, Stdio::piped(), Stdio::null());
+    let (_dir, mut child) = spawn_sgleam(
+        &["repl"],
+        source,
+        Stdio::piped(),
+        Stdio::piped(),
+        Stdio::null(),
+    );
     let mut stdin = child.stdin.take().expect("the stdin of sgleam");
     stdin
         .write_all(inputs.as_bytes())
@@ -4664,7 +4677,7 @@ fn run_interrupt_stops_a_read_after_a_print() {
 
 // `smain` prints nothing before the read, which comes first. A write of more
 // than a pipe holds returns only after the read has begun, and what is left
-// in the pipe is read with no JavaScript between the lines that could see the
+// in the pipe is read with no call of the host between the lines that could see the
 // interrupt.
 #[cfg(unix)]
 #[test]
@@ -4677,7 +4690,13 @@ fn run_interrupt_stops_a_read_of_stdin() {
           input
         }
     "};
-    let (_dir, mut child) = spawn_sgleam("run", source, Stdio::piped(), Stdio::piped());
+    let (_dir, mut child) = spawn_sgleam(
+        &["run"],
+        source,
+        Stdio::piped(),
+        Stdio::piped(),
+        Stdio::piped(),
+    );
     let mut stdin = child.stdin.take().expect("the stdin of sgleam");
     stdin
         .write_all(&b"x\n".repeat(512 * 1024))
@@ -4726,7 +4745,7 @@ fn run_interrupt_stops_the_message_of_a_failure() {
     use std::time::Duration;
 
     let (_dir, mut child) = spawn_sgleam(
-        "run",
+        &["run"],
         indoc! {"
             import gleam/string
             import sgleam/internal/wasi
@@ -4742,6 +4761,7 @@ fn run_interrupt_stops_the_message_of_a_failure() {
             }
         "},
         Stdio::null(),
+        Stdio::piped(),
         Stdio::null(),
     );
     // Sgleam handles Ctrl-C before the program starts.
@@ -4766,7 +4786,7 @@ fn run_interrupt_stops_a_write_to_a_full_stdout() {
     use std::time::Duration;
 
     let (_dir, mut child) = spawn_sgleam(
-        "run",
+        &["run"],
         indoc! {"
             import gleam/string
 
@@ -4775,6 +4795,7 @@ fn run_interrupt_stops_a_write_to_a_full_stdout() {
             }
         "},
         Stdio::null(),
+        Stdio::piped(),
         Stdio::null(),
     );
     // Sgleam handles Ctrl-C before the program starts.
@@ -4788,7 +4809,6 @@ fn run_interrupt_stops_a_write_to_a_full_stdout() {
 /// Runs `sgleam args` on a `main.gleam` with an `smain` and an example, with
 /// `stdout`, and returns the code and the stderr.
 fn run_with_stdout(args: &[&str], stdout: std::process::Stdio) -> (Option<i32>, String) {
-    let dir = tempfile::tempdir().expect("a temporary directory");
     let source = indoc! {r#"
         import sgleam/check
 
@@ -4800,18 +4820,9 @@ fn run_with_stdout(args: &[&str], stdout: std::process::Stdio) -> (Option<i32>, 
           check.eq(1, 1)
         }
     "#};
-    std::fs::write(dir.path().join("main.gleam"), source).expect("write the module");
-    let output = std::process::Command::new(assert_cmd::cargo::cargo_bin!("sgleam"))
-        .current_dir(dir.path())
-        .args(args)
-        .arg("main.gleam")
-        .stdin(std::process::Stdio::null())
-        .stdout(stdout)
-        .stderr(std::process::Stdio::piped())
-        .spawn()
-        .expect("run sgleam")
-        .wait_with_output()
-        .expect("wait for sgleam");
+    let null = std::process::Stdio::null();
+    let (_dir, child) = spawn_sgleam(args, source, null, stdout, std::process::Stdio::piped());
+    let output = child.wait_with_output().expect("wait for sgleam");
     let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
     (output.status.code(), stderr)
 }

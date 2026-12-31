@@ -17,6 +17,8 @@ interface WasmContext {
 }
 
 interface LoadOptions {
+  // The config that `newRepl` opens the REPL with.
+  config?: string;
   interruptAfter?: number;
   // What the player does in a world.
   steps?: Step[];
@@ -85,7 +87,7 @@ async function newRepl(
   options: LoadOptions = {},
 ): Promise<ReplContext> {
   const ctx = await loadWasm(options);
-  const repl = openRepl(ctx.exports, source, "");
+  const repl = openRepl(ctx.exports, source, options.config ?? "");
   return { ...ctx, repl };
 }
 
@@ -516,12 +518,11 @@ pub fn f_examples() {
     ["", 1],
   ];
   for (const [config, interruptAfter] of cases) {
-    const ctx = await loadWasm({ interruptAfter });
-    const repl = openRepl(ctx.exports, source, config);
+    const ctx = await newRepl(source, { config, interruptAfter });
     const stderr = ctx.stderr.join("");
     assertEquals(stderr.includes("Interrupted"), true, `${config}: ${stderr}`);
-    assertEquals(repl !== 0, true, config);
-    ctx.exports.repl_destroy(repl);
+    assertEquals(ctx.repl !== 0, true, config);
+    destroy(ctx);
   }
 });
 
@@ -971,11 +972,10 @@ async function coverage(
   source: string,
   config: string,
 ): Promise<{ lines: string | null; stdout: string; ctx: ReplContext }> {
-  const ctx = await loadWasm();
-  const repl = openRepl(ctx.exports, source, config);
-  const ptr = ctx.exports.repl_coverage(repl);
+  const ctx = await newRepl(source, { config });
+  const ptr = ctx.exports.repl_coverage(ctx.repl);
   const lines = ptr === 0 ? null : takeCstr(ctx.exports, ptr);
-  return { lines, stdout: ctx.stdout.join(""), ctx: { ...ctx, repl } };
+  return { lines, stdout: ctx.stdout.join(""), ctx };
 }
 
 Deno.test("repl_coverage gives the code the examples did not run", async () => {
@@ -1018,8 +1018,7 @@ Deno.test("repl_coverage is null when repl_new measured nothing", async () => {
 // The keys that asked for JavaScript numbers and for what runs the code.
 Deno.test("repl_new ignores bigint and takes target=webassembly", async () => {
   for (const config of ["bigint=false", "bigint=true", "target=webassembly"]) {
-    const ctx = await loadWasm();
-    const repl = { ...ctx, repl: openRepl(ctx.exports, "", config) };
+    const repl = await newRepl("", { config });
     const r = run(repl, "9_007_199_254_740_993");
     assertEquals(r.stdout, "9007199254740993\n", config);
     destroy(repl);
@@ -1056,8 +1055,8 @@ Deno.test("repl_new refuses another target", async () => {
     ["javascript", "no longer has the target `javascript`"],
   ];
   for (const [target, message] of cases) {
-    const ctx = await loadWasm();
-    assertEquals(openRepl(ctx.exports, "", `target=${target}`), 0);
+    const ctx = await newRepl("", { config: `target=${target}` });
+    assertEquals(ctx.repl, 0);
     const stderr = ctx.stderr.join("");
     assertEquals(stderr.includes(message), true, stderr);
   }
