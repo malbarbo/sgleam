@@ -65,11 +65,10 @@ fn repl_smoke_test() {
     assert_eq!(repl_exec(&lit), lit);
 }
 
-/// An `Int` has 64 bits on WebAssembly.
 #[test]
 fn repl_bigint() {
     let lit = "781239812731283189237890123781923";
-    assert_eq!(repl_exec_on_quickjs(lit), lit);
+    assert_eq!(repl_exec(lit), lit);
 }
 
 #[test]
@@ -4129,7 +4128,7 @@ fn compare_with_wasm_repl(
     input: Option<&str>,
     run: impl FnOnce(&[&str], Option<&str>) -> Ran,
 ) {
-    // The REPL on WebAssembly has no `-n`, as an `Int` always has 64 bits.
+    // The REPL on WebAssembly has no `-n`, as an `Int` always has any size.
     if args.first() != Some(&"repl") || args.contains(&"-n") {
         return;
     }
@@ -4901,24 +4900,30 @@ fn wasm_smain_that_returns_nil_prints_nothing() {
     assert_eq!(String::from_utf8_lossy(&output.stdout), "");
 }
 
-/// The generation of the program of the second input finds the error, in the
+/// The generation of the program of the third input finds the error, in the
 /// first one.
 #[test]
 fn wasm_repl_places_an_error_of_an_earlier_input() {
     let (out, err) = run_sgleam_cmd(
         &["wasm-repl", "-q"],
-        Some("fn f() { 99999999999999999999 }\nf()\n1"),
+        Some("type T(a) { T(a, T(#(a, a))) E }\nfn f() { T(1, E) }\nf()\n1"),
     );
     assert_eq!(
         err,
         indoc! {"
-            error: Integer literal out of range
-              ┌─ <repl>:1:10
+            error: Type too large
+              ┌─ <repl>:1:1
               │
-            1 │ fn f() { 99999999999999999999 }
-              │          ^^^^^^^^^^^^^^^^^^^^
+            1 │ type T(a) { T(a, T(#(a, a))) E }
+              │ ^^^^^^^^^
 
-            The value 99999999999999999999 does not fit in I64.
+            The type repl1.T(#(#(#(#(#(#(#(#(#(Int, Int), #(Int, Int)), #(#(Int, … is
+            too large for the WebAssembly target, which generates code for each type a
+            function or a custom type is used with.
+
+            A type grows without bound when a function calls itself, through other
+            functions, with a larger type, or when a custom type has a field that is a
+            function that returns the same custom type with a larger type.
 
         "}
     );

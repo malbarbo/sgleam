@@ -232,7 +232,7 @@ fn positions_loop(
 }
 
 /// The body is the mulberry32 of `random_step`, for the WebAssembly target.
-/// Int has 64 bits there, so each operation keeps the low 32 of its result.
+/// Int has any size there, so each operation keeps the low 32 of its result.
 @external(javascript, "../sgleam/sgleam_ffi.mjs", "random_step")
 fn step(state: Int) -> #(Float, Int) {
   let #(high, state) = mulberry32(u32(state))
@@ -258,8 +258,8 @@ fn xor_shift(x: Int, bits: Int) -> Int {
   int.bitwise_exclusive_or(x, int.bitwise_shift_right(x, bits))
 }
 
-/// `a * b` modulo 2^32. A product of two u32 can pass 2^63, which overflows
-/// an Int, so the product is an `I32`, which wraps.
+/// `a * b` modulo 2^32. The product is an `I32`, which wraps, as the one of
+/// two u32 can pass 2^63, where the operations of an Int are slow.
 fn mul32(a: Int, b: Int) -> Int {
   u32(wasm.i32_to_int(wasm.i32_mul(wasm.i32_wrap(a), wasm.i32_wrap(b))))
 }

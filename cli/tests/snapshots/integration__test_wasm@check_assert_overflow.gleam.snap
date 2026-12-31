@@ -4,11 +4,9 @@ source: cli/tests/integration.rs
 STDOUT
 Running tests...
   check_assert_overflow.gleam/fact_examples
-    Error at fact:4
-      Int overflow.
   check_assert_overflow.gleam/loop_examples
     Stack overflow
       at loop (check_assert_overflow.gleam:9)
       ...
-4 tests, 2 successes, 0 failures and 2 errors.
+4 tests, 3 successes, 0 failures and 1 error.
 STDERR

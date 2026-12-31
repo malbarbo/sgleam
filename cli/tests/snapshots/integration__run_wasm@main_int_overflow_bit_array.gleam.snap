@@ -2,6 +2,6 @@
 source: cli/tests/integration.rs
 ---
 STDOUT
-Error at main_int_overflow_bit_array.gleam (main:2)
-  Int overflow.
+main_int_overflow_bit_array.gleam:3
+18446744073709551615
 STDERR

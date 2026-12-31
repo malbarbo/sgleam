@@ -1109,6 +1109,16 @@ testTargets("check_interrupt stops infinite recursion", async (target) => {
 
 const wasm = { target: "webassembly" } as const;
 
+Deno.test("check_interrupt stops one operation of a large Int", async () => {
+  const ctx = await newRepl("", { ...wasm, interruptAfter: 100 });
+  // What runs before the operation asks fewer times.
+  assertEquals(run(ctx, "import gleam/int int.to_string(1)").result, REPL_OK);
+  const r = run(ctx, "int.to_string(int.bitwise_shift_left(1, 200_000))");
+  assertEquals(r.result, REPL_ERROR);
+  assertEquals(r.stderr.includes("Interrupted"), true, r.stderr);
+  destroy(ctx);
+});
+
 Deno.test("repl_new refuses an unknown target", async () => {
   const ctx = await loadWasm();
   const { exports } = ctx;

@@ -329,7 +329,7 @@ mod tests {
             let place = Place::Later { computed: &[] };
             let program = generator.program(&name, None, place).expect("a program");
             let size = program.wasm.len();
-            assert!(size <= 10_000, "{value}: {size} bytes");
+            assert!(size <= 14_000, "{value}: {size} bytes");
         }
     }
 }

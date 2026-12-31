@@ -197,7 +197,7 @@ fn an_input_that_the_target_does_not_have_leaves_the_session() {
     session.run("fn f() { check.eq(1, 1) }\nlet x = 1");
     assert_eq!(session.fail("f()"), "");
     assert_eq!(session.fail("let y = f()"), "");
-    session.run("fn g() { 99999999999999999999 }");
+    session.run("type T(a) { T(a, T(#(a, a))) E }\nfn g() { T(1, E) }");
     assert_eq!(session.fail("g()"), "");
     assert_eq!(session.run("x"), "1\n");
 }
@@ -283,4 +283,17 @@ fn a_text_grows_the_memory_of_the_session() {
             "1000000\n"
         );
     }
+}
+
+/// The limit of an `Int` of any size, of 4194240 bits.
+#[test]
+fn an_int_that_is_too_large_fails() {
+    let mut session = Session::new();
+    session.run("import gleam/int\nfn f(n) { int.bitwise_shift_left(1, n) }");
+    assert_eq!(session.run("f(4_194_239) > 0"), "True\n");
+    assert_eq!(
+        session.fail("f(4_194_240)"),
+        "Error at gleam/int.gleam (bitwise_shift_left:781)\n  Int overflow.\n"
+    );
+    assert_eq!(session.run("f(64)"), "18446744073709551616\n");
 }

@@ -369,7 +369,7 @@ pub(crate) fn webassembly_config() -> WebAssemblyConfig {
         })
     };
     WebAssemblyConfig {
-        int: WasmInt::I64,
+        int: WasmInt::Big,
         float: WasmFloat::F64,
         failure: WasmFailure::Exception,
         int_overflow: WasmIntOverflow::Fail,
