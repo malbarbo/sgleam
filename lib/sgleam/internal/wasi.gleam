@@ -96,7 +96,10 @@ pub fn stdin_lines() -> List(String) {
     Ok(read_stdin(iovec, buffer, []))
   }
   let bytes = result.unwrap(bytes, <<>>)
-  split_lines(bytes, bytes, 0, 0, [])
+  case bit_array.to_string(bytes) {
+    Ok(text) -> text_lines(text)
+    Error(Nil) -> split_lines(bytes, bytes, 0, 0, [])
+  }
 }
 
 /// Writes `text` and a line feed to stdout.
@@ -167,6 +170,16 @@ fn read_stdin(iovec: Int, buffer: Int, chunks: List(BitArray)) -> BitArray {
   case chunk {
     Ok(chunk) if chunk != <<>> -> read_stdin(iovec, buffer, [chunk, ..chunks])
     _ -> bit_array.concat(list.reverse(chunks))
+  }
+}
+
+/// As `split_lines`, for a text, with functions that read it much faster.
+fn text_lines(text: String) -> List(String) {
+  let lines = text |> string.replace("\r\n", "\n") |> string.split("\n")
+  // The text either ends in a line feed, or has a last line without one.
+  case list.reverse(lines) {
+    ["", ..lines] -> list.reverse(lines)
+    _ -> lines
   }
 }
 
