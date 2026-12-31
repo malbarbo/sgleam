@@ -123,6 +123,13 @@ enum Command {
         #[bpaf(positional("ARG"), many)]
         args: Vec<String>,
     },
+    /// Run a program for a game server on the webassembly backend.
+    #[bpaf(command("wasm-server"), hide)]
+    WasmServer {
+        /// Gleam file to run.
+        #[bpaf(positional("FILE"))]
+        file: String,
+    },
     /// Start the interactive REPL on the webassembly backend.
     #[bpaf(command("wasm-repl"), hide)]
     WasmRepl {
@@ -284,7 +291,7 @@ fn run() -> Result<(), SgleamError> {
             players: *players,
             stepped_clock,
         },
-        Command::Server { .. } => HostOptions {
+        Command::Server { .. } | Command::WasmServer { .. } => HostOptions {
             display: DisplayMode::Session,
             players: None,
             stepped_clock,
@@ -337,6 +344,10 @@ fn run() -> Result<(), SgleamError> {
         Command::Check { file, .. } => Ok(gleam::check(&with_imports(file)?)?),
         Command::Wasm { file, args, .. } => {
             exit_on_failure(webassembly::run_main(&with_imports(file)?, options, &args)?);
+            Ok(())
+        }
+        Command::WasmServer { file } => {
+            exit_on_failure(webassembly::run_main(&with_imports(file)?, options, &[])?);
             Ok(())
         }
         Command::WasmTest {

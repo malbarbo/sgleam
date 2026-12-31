@@ -14,10 +14,13 @@ use indoc::indoc;
 use sinteract::server::{Lobby, Next, Room};
 use sinteract::session::{ENGINE_TO_SERVER_FD, FrameRate, PlayerRange, SERVER_TO_ENGINE_FD};
 
+/// The command of each target.
+const COMMANDS: [&str; 2] = ["server", "wasm-server"];
+
 /// How long the test waits for the engine before it fails.
 const TIMEOUT: Duration = Duration::from_secs(20);
 
-/// A run of `sgleam server game.gleam`, with the ends of its pipes that the
+/// A run of `game.gleam` with one of `COMMANDS`, with the ends of its pipes that the
 /// server keeps.
 struct Engine {
     child: Child,
@@ -28,7 +31,7 @@ struct Engine {
 }
 
 impl Engine {
-    fn spawn(source: &str) -> Engine {
+    fn spawn(server: &str, source: &str) -> Engine {
         let dir = tempfile::tempdir().expect("a temporary directory");
         std::fs::write(dir.path().join("game.gleam"), source).expect("write the module");
         let (engine_reads, to_engine) = std::io::pipe().expect("a pipe to the engine");
@@ -36,7 +39,7 @@ impl Engine {
         let mut command = Command::new(env!("CARGO_BIN_EXE_sgleam"));
         command
             .current_dir(dir.path())
-            .args(["server", "game.gleam"])
+            .args([server, "game.gleam"])
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .fd_mappings(vec![
@@ -129,7 +132,10 @@ fn frame_rate() -> FrameRate {
 
 #[test]
 fn server_plays_a_world_in_a_room() {
-    let mut engine = Engine::spawn(indoc! {"
+    for server in COMMANDS {
+        let mut engine = Engine::spawn(
+            server,
+            indoc! {"
         import sgleam/fill
         import sgleam/image
         import sgleam/world
@@ -138,31 +144,36 @@ fn server_plays_a_world_in_a_room() {
           world.create(0, fn(_) { image.square(10, fill.red) })
           |> world.run
         }
-    "});
-    let lobby = engine.hello();
-    assert_eq!(lobby.player_range(), PlayerRange::new(1, 1));
-    let mut room = lobby
-        .start(&["ana"], frame_rate())
-        .map_err(|(_, error)| error)
-        .expect("start");
-    let (player, _) = room.players().next().expect("a player");
-    let conn = room.connect(player).expect("a connection");
-    let deadline = Instant::now() + TIMEOUT;
-    loop {
-        room.tick();
-        engine.write(&mut room);
-        let bytes = engine.read(deadline).expect("a frame before the end");
-        room.from_engine(&bytes).expect("whole messages");
-        if let Next::Send(_) = room.next_for(conn) {
-            break;
+    "},
+        );
+        let lobby = engine.hello();
+        assert_eq!(lobby.player_range(), PlayerRange::new(1, 1));
+        let mut room = lobby
+            .start(&["ana"], frame_rate())
+            .map_err(|(_, error)| error)
+            .expect("start");
+        let (player, _) = room.players().next().expect("a player");
+        let conn = room.connect(player).expect("a connection");
+        let deadline = Instant::now() + TIMEOUT;
+        loop {
+            room.tick();
+            engine.write(&mut room);
+            let bytes = engine.read(deadline).expect("a frame before the end");
+            room.from_engine(&bytes).expect("whole messages");
+            if let Next::Send(_) = room.next_for(conn) {
+                break;
+            }
         }
+        engine.close(room);
     }
-    engine.close(room);
 }
 
 #[test]
 fn server_says_the_players_of_an_mworld() {
-    let mut engine = Engine::spawn(indoc! {"
+    for server in COMMANDS {
+        let mut engine = Engine::spawn(
+            server,
+            indoc! {"
         import sgleam/fill
         import sgleam/image
         import sgleam/mworld
@@ -173,23 +184,26 @@ fn server_says_the_players_of_an_mworld() {
           })
           |> mworld.run
         }
-    "});
-    let lobby = engine.hello();
-    assert_eq!(lobby.player_range(), PlayerRange::new(2, 3));
-    let mut room = lobby
-        .start(&["ana", "bia"], frame_rate())
-        .map_err(|(_, error)| error)
-        .expect("start");
-    engine.write(&mut room);
-    engine.close(room);
+    "},
+        );
+        let lobby = engine.hello();
+        assert_eq!(lobby.player_range(), PlayerRange::new(2, 3));
+        let mut room = lobby
+            .start(&["ana", "bia"], frame_rate())
+            .map_err(|(_, error)| error)
+            .expect("start");
+        engine.write(&mut room);
+        engine.close(room);
+    }
 }
 
 #[test]
 fn server_fails_without_the_pipes_of_a_server() {
-    let dir = tempfile::tempdir().expect("a temporary directory");
-    std::fs::write(
-        dir.path().join("game.gleam"),
-        indoc! {"
+    for server in COMMANDS {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        std::fs::write(
+            dir.path().join("game.gleam"),
+            indoc! {"
             import sgleam/fill
             import sgleam/image
             import sgleam/world
@@ -199,31 +213,32 @@ fn server_fails_without_the_pipes_of_a_server() {
               |> world.run
             }
         "},
-    )
-    .expect("write the module");
-    // A file on fd 3 and fd 4, as a shell gives with 3>file, and never the
-    // pipes of a jobserver that the test may have.
-    let null = || OwnedFd::from(File::open("/dev/null").expect("/dev/null"));
-    let mut command = Command::new(env!("CARGO_BIN_EXE_sgleam"));
-    command
-        .current_dir(dir.path())
-        .args(["server", "game.gleam"])
-        .stdin(Stdio::null())
-        .fd_mappings(vec![
-            FdMapping {
-                parent_fd: null(),
-                child_fd: SERVER_TO_ENGINE_FD,
-            },
-            FdMapping {
-                parent_fd: null(),
-                child_fd: ENGINE_TO_SERVER_FD,
-            },
-        ])
-        .expect("fd 3 and fd 4");
-    let out = command.output().expect("run sgleam");
-    assert!(!out.status.success());
-    assert_eq!(
-        String::from_utf8_lossy(&out.stdout),
-        "Error: fd 3 is not a pipe or a socket, so no server opened it\n"
-    );
+        )
+        .expect("write the module");
+        // A file on fd 3 and fd 4, as a shell gives with 3>file, and never the
+        // pipes of a jobserver that the test may have.
+        let null = || OwnedFd::from(File::open("/dev/null").expect("/dev/null"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_sgleam"));
+        command
+            .current_dir(dir.path())
+            .args([server, "game.gleam"])
+            .stdin(Stdio::null())
+            .fd_mappings(vec![
+                FdMapping {
+                    parent_fd: null(),
+                    child_fd: SERVER_TO_ENGINE_FD,
+                },
+                FdMapping {
+                    parent_fd: null(),
+                    child_fd: ENGINE_TO_SERVER_FD,
+                },
+            ])
+            .expect("fd 3 and fd 4");
+        let out = command.output().expect("run sgleam");
+        assert!(!out.status.success());
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout),
+            "Error: fd 3 is not a pipe or a socket, so no server opened it\n"
+        );
+    }
 }
