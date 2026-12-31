@@ -192,6 +192,9 @@ until this run nothing says that sgleam does.
    compiler with "a constant created after the function of the constants"
    (`webassembly.rs`), with no check in it. It runs on JavaScript. A constant such as
    `[check.eq]` hits it, and so does a program of a user after step 10.
+   Done in `1e8811092`, the bug, and `5824b8403`, the option, of the fork. The type of
+   an anonymous function is in its name too, so two of them in one place already had
+   different names. The rewrite still gives each one a place of its own.
 6. **`sgleam/internal/check`**, in Gleam. Each function runs its arguments and its
    comparison in `failure.isolate`, counts in the counters of `internal/tests`,
    and prints as `show_check_failure` of `sgleam_ffi.mjs` does. An image of a
@@ -216,6 +219,8 @@ until this run nothing says that sgleam does.
      have need another one: `wasm_names_the_missing_function_of_a_constant` and
      the ones near it in `cli.rs`, and one in `engine/tests/webassembly_repl.rs`.
      The hint "Use `assert`" goes away (`has_assert` in `error.rs`).
+   - Done in `601875fb9`. The host has one more function, `sgleam.prints_images`, as a
+     failure of `same` prints the label before the image.
 7. **The tests of many files**: `tests_launcher` takes the modules that
    `program::user_modules` gives, with an alias for each, and lists the examples of
    each, in that order. `user_modules` already keeps out a file that is only
