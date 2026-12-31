@@ -587,6 +587,18 @@ impl Built {
         &self.modules
     }
 
+    /// Puts each of `modules` in the place of the one with its name, and returns
+    /// the ones that were there.
+    fn replace(&mut self, modules: Vec<Module>) -> Vec<Module> {
+        modules
+            .into_iter()
+            .map(|module| {
+                let old = self.modules.iter_mut().find(|old| old.name == module.name);
+                std::mem::replace(old.expect("a module of the build"), module)
+            })
+            .collect()
+    }
+
     /// Each path that became a module, with the module.
     pub fn with_paths(&self) -> Vec<(&Utf8Path, &Module)> {
         self.files()
@@ -733,6 +745,49 @@ impl WebAssemblyBuild {
             &mut imbl::HashMap::new(),
         )?;
         self.program(get_module(&launcher, LAUNCHER).expect("the module of the launcher"))
+    }
+
+    /// As `launcher_program`, but the module of each name in `marked` has the
+    /// source that comes with it, with the coverage marks. The build ends as it
+    /// was, so another program has the code that the user wrote.
+    pub fn marked_program(
+        &mut self,
+        launcher: &str,
+        marked: &[(EcoString, String)],
+    ) -> Result<Vec<u8>, Error> {
+        let mut interfaces = self.interfaces.clone();
+        let modules = self.compile_marked(marked, &mut interfaces)?;
+        std::mem::swap(&mut self.interfaces, &mut interfaces);
+        let modules = self.built.replace(modules);
+        let program = self.launcher_program(launcher);
+        self.built.replace(modules);
+        self.interfaces = interfaces;
+        program
+    }
+
+    /// Compiles the sources of `marked` over `interfaces`, which ends with the
+    /// new ones. The rest of the program stays, as the compiler puts no code of a
+    /// module inside another. The compile drops its warnings, as the first one
+    /// already showed them.
+    fn compile_marked(
+        &self,
+        marked: &[(EcoString, String)],
+        interfaces: &mut imbl::HashMap<EcoString, ModuleInterface>,
+    ) -> Result<Vec<Module>, Error> {
+        let root = Utf8Path::new("/marked");
+        for (name, source) in marked {
+            let path = root.join("src").join(format!("{name}.gleam"));
+            self.project.fs.write(&path, source)?;
+            interfaces.remove(name);
+        }
+        self.project.compile_package(
+            &self.project.user_config(),
+            root,
+            &root.join("build"),
+            Rc::new(NullWarningEmitterIO),
+            interfaces,
+            &mut imbl::HashMap::new(),
+        )
     }
 }
 

@@ -23,7 +23,7 @@ fn main() {
         ("tests/images", "run_images", "run -d none", "check_image", all),
         ("tests/images", "run_images_wasm", "wasm -d none", "check_wasm_image", all),
         ("tests/inputs", "run_wasm", "wasm -d none", "check", all),
-        ("tests/inputs", "test_wasm", "wasm-test -d none", "check", checks),
+        ("tests/inputs", "test_wasm", "wasm-test -d none", "check_test", checks),
         ("tests/inputs", "check_file", "check", "check", reserved),
     ];
     for (dir, snapshot, args, check, keep) in rows {

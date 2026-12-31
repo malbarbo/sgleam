@@ -19,7 +19,7 @@ What is open, one line each, with where its detail lives.
   store of a float in the compiler ("Measurements before the work" of
   `plans/done/010-images-on-wasm.md`).
 - **wasm, step 9 and the default of the page**: the page runs WebAssembly only
-  with `target=webassembly`. To make it the default, it needs the coverage and
+  with `target=webassembly`. To make it the default, it needs
   `:debug`, and then `rquickjs` leaves the browser ("Steps" of
   `plans/009-wasm-browser-repl.md`).
 - **wasm-repl, two changes in swasm for a long session**: an input takes a
@@ -57,9 +57,12 @@ What is open, one line each, with where its detail lives.
 - **wasm-repl, a hint that can be wrong**: an input with a function that has no
   WebAssembly version is told to run in `sgleam repl`, also when the function
   has no JavaScript version (`InputNotSupported` in `engine/src/error.rs`).
-- **wasm, coverage**: the page shows the coverage of the examples, which only
-  QuickJS measures (`run_modules_coverage` in `engine/src/run.rs`). No plan
-  says how to measure it on wasm, and step 9 takes QuickJS out of the browser.
+- **Coverage on JavaScript, a file without marks that imports one that has**:
+  `sgleam test top.gleam words.gleam` ends with "Fatal bug! ... is_same_file
+  unimplemented" when `top` imports `sign`, which was not given, and `sign`
+  imports `words` (`engine/tests/coverage/`). The second compile takes `sign`
+  again, and `rewrite_source` deletes only the files of the marked ones.
+  `--no-coverage` and `wasm-test` run it, and it goes away with QuickJS.
 - **wasm, documents**: bring the top of `plans/done/002-wasm-review.md` up to
   date, and the decision about the native build in
   `plans/009-wasm-browser-repl.md`.

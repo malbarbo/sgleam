@@ -11,7 +11,27 @@ use engine::{
     host::HostOptions,
     quickjs::QuickJsEngine,
     run::{run_modules_coverage, run_test_coverage},
+    webassembly,
 };
+
+/// Runs the examples of `user_files` on the two targets, and checks that they
+/// agree on the regions. Returns the regions, and if the examples pass.
+fn run_with_coverage(user_files: &[Utf8PathBuf]) -> (Vec<(RegionKind, String, bool)>, bool) {
+    let paths = find_imports(user_files.to_vec()).expect("find the imports");
+    let options = HostOptions::default();
+    let (coverage, result) = run_test_coverage(user_files, &paths, options);
+    let javascript = (
+        ran(&coverage.expect("measure the coverage")),
+        result.is_ok(),
+    );
+    let (coverage, result) = webassembly::run_test(user_files, &paths, options, true);
+    let webassembly = (
+        ran(&coverage.expect("measure the coverage")),
+        result.expect("run the examples") == 0,
+    );
+    assert_eq!(javascript, webassembly);
+    webassembly
+}
 
 #[test]
 fn the_second_compile_runs_the_marks() {
@@ -75,11 +95,10 @@ fn ran(files: &[coverage::File]) -> Vec<(RegionKind, String, bool)> {
 #[test]
 fn a_test_run_says_which_regions_ran() {
     let user_files = vec![Utf8PathBuf::from("tests/coverage/sign.gleam")];
-    let paths = find_imports(user_files.clone()).expect("find the imports");
-    let (coverage, result) = run_test_coverage(&user_files, &paths, HostOptions::default());
-    result.expect("run the examples");
+    let (regions, passed) = run_with_coverage(&user_files);
+    assert!(passed);
     assert_eq!(
-        ran(&coverage.expect("measure the coverage")),
+        regions,
         vec![
             (
                 RegionKind::Function,
@@ -116,10 +135,10 @@ fn the_run_writes_back_the_sources() {
 #[test]
 fn a_failed_example_and_a_panic_keep_the_regions() {
     let user_files = vec![Utf8PathBuf::from("tests/coverage/half.gleam")];
-    let (coverage, result) = run_test_coverage(&user_files, &user_files, HostOptions::default());
-    assert!(result.is_err());
+    let (regions, passed) = run_with_coverage(&user_files);
+    assert!(!passed);
     assert_eq!(
-        ran(&coverage.expect("measure the coverage")),
+        regions,
         vec![
             (
                 RegionKind::Function,
@@ -138,6 +157,10 @@ fn a_program_that_does_not_compile_has_no_regions() {
     let (coverage, result) = run_test_coverage(&user_files, &user_files, HostOptions::default());
     assert!(matches!(result, Err(SgleamError::Gleam(_))));
     assert!(coverage.expect("measure the coverage").is_empty());
+    let (coverage, result) =
+        webassembly::run_test(&user_files, &user_files, HostOptions::default(), true);
+    assert!(matches!(result, Err(SgleamError::Gleam(_))));
+    assert!(coverage.expect("measure the coverage").is_empty());
 }
 
 #[test]
@@ -147,10 +170,10 @@ fn an_operand_that_panics_ran() {
     let source = std::fs::read_to_string(&path).expect("read the source");
     let user_files = vec![path];
     let start = source.find("n > 0").expect("the left operand") as u32;
-    let (coverage, result) = run_test_coverage(&user_files, &user_files, HostOptions::default());
-    assert!(result.is_err());
+    let (regions, passed) = run_with_coverage(&user_files);
+    assert!(!passed);
     assert_eq!(
-        ran(&coverage.expect("measure the coverage")),
+        regions,
         vec![
             (
                 RegionKind::Function,
@@ -163,6 +186,32 @@ fn an_operand_that_panics_ran() {
                 },
                 "panic as \"positive\"".into(),
                 true
+            ),
+        ]
+    );
+}
+
+/// `top.gleam` calls `words.gleam` through `sign.gleam`, which has no marks.
+/// Only on WebAssembly, as QuickJS does not run it (`PENDING.md`).
+#[test]
+fn a_file_without_marks_calls_the_one_that_has() {
+    let user_files = ["top", "words"].map(|name| format!("tests/coverage/{name}.gleam").into());
+    let paths = find_imports(user_files.to_vec()).expect("find the imports");
+    let (coverage, result) =
+        webassembly::run_test(&user_files, &paths, HostOptions::default(), true);
+    assert_eq!(result.expect("run the examples"), 0);
+    assert_eq!(
+        ran(&coverage.expect("measure the coverage")),
+        vec![
+            (
+                RegionKind::Function,
+                "pub fn negative() -> String {".into(),
+                true
+            ),
+            (
+                RegionKind::Function,
+                "pub fn zero() -> String {".into(),
+                false
             ),
         ]
     );

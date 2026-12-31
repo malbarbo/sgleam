@@ -25,4 +25,14 @@ Running tests...
     Error at line 41
       not ready
 7 tests, 2 successes, 1 failure and 4 errors.
+
+Code that no example ran:
+
+  check_assert.gleam:7, in positive
+    True -> x
+    ^^^^^^^^^ no example reaches this clause
+
+  check_assert.gleam:15, in maybe
+    _ -> Ok(x)
+    ^^^^^^^^^^ no example reaches this clause
 STDERR

@@ -38,4 +38,6 @@ Running tests...
       left: 3
       right: 4
 10 tests, 4 successes, 3 failures and 3 errors.
+
+Every part of the code ran in some example.
 STDERR

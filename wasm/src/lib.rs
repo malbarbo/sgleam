@@ -90,7 +90,7 @@ impl Page for Session {
         configure(config);
         let session = match config.get("target") {
             None | Some("javascript") => open_javascript(code, config),
-            Some("webassembly") => open_webassembly(code),
+            Some("webassembly") => open_webassembly(code, config),
             Some(target) => Err(SgleamError::Other(
                 format!("sgleam has no target `{target}`").into(),
             )),
@@ -139,12 +139,23 @@ fn configure(config: Config<'_>) {
     gleam_core::javascript::set_bigint_enabled(config.get("bigint") == Some("true"));
 }
 
-fn open_webassembly(source: &str) -> Result<Session, SgleamError> {
-    let repl = new_page_repl(USER_FILE, source, HostOptions, PageEngine::WebAssembly)?;
+/// Returns `true` if the page asks for the coverage of the examples, `false`
+/// otherwise.
+fn asks_coverage(config: Config<'_>) -> bool {
+    config.get("coverage") == Some("true")
+}
+
+fn open_webassembly(source: &str, config: Config<'_>) -> Result<Session, SgleamError> {
+    let (repl, coverage) = new_page_repl(
+        USER_FILE,
+        source,
+        HostOptions,
+        asks_coverage(config),
+        PageEngine::WebAssembly,
+    )?;
     Ok(Session {
         shell: shell::new_shell(repl),
-        // Only QuickJS measures it.
-        coverage: None,
+        coverage: not_run(coverage),
     })
 }
 
@@ -158,7 +169,7 @@ fn open_javascript(source: &str, config: Config<'_>) -> Result<Session, SgleamEr
     let module = get_module(&modules, USER);
     let coverage = match module {
         Some(module) if has_examples(module) => {
-            if config.get("coverage") == Some("true") {
+            if asks_coverage(config) {
                 run_examples_with_coverage(&mut project, module)
             } else {
                 if let Err(err) =
@@ -186,15 +197,20 @@ fn javascript_session(
     Ok(Session { shell, coverage })
 }
 
-/// Runs the examples of `module` with the coverage marks, and returns the
-/// regions that did not run, as `repl_coverage` gives them. Returns `None`
-/// if it measured nothing.
+/// Runs the examples of `module` with the coverage marks, and returns what
+/// `not_run` gives.
 fn run_examples_with_coverage(project: &mut Project, module: &Module) -> Option<String> {
     let (coverage, result) =
         run_modules_coverage(project, &[(Utf8Path::new(USER_FILE), module)], HostOptions);
     if let Err(err) = &result {
         show_error(err);
     }
+    not_run(coverage)
+}
+
+/// The regions of `coverage` that did not run, as `repl_coverage` gives them,
+/// or `None` if it measured nothing.
+fn not_run(coverage: coverage::Coverage) -> Option<String> {
     let files = coverage.inspect_err(show_error).ok()?;
     if files.is_empty() {
         return None;

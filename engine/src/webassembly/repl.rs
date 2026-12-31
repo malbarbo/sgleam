@@ -17,8 +17,8 @@ use gleam_core::webassembly::{self, Once, Place, RuntimeModule, Session as Link,
 
 use src_span::LineNumbers;
 
-use super::run_with;
-use super::{Io, Program, Session};
+use super::{Io, Program, Session, run_tests};
+use crate::coverage::Coverage;
 use crate::engine::{Engine, ReplRun};
 use crate::error::SgleamError;
 use crate::error::show_error;
@@ -26,7 +26,10 @@ use crate::gleam::{WebAssemblyBuild, get_function, get_module, webassembly_confi
 use crate::host::HostOptions;
 use crate::repl::{HOOKS, Repl};
 use crate::target_support::missing_function;
-use crate::{program::examples, webassembly_program::build_tests};
+use crate::{
+    program::examples,
+    webassembly_program::{Tests, build_tests},
+};
 
 /// The functions of `HOOKS` that only the first program has. They call all that
 /// prints a value, an `echo` or a failure, which is nearly all of a program
@@ -45,38 +48,43 @@ pub fn new_repl(
 
 /// The REPL of the page, with `source` in its scope as the file `path`, after
 /// the examples of it run. An example that fails, or a Stop, does not keep the
-/// REPL from opening. `wrap` makes the engine of the REPL.
+/// REPL from opening. `wrap` makes the engine of the REPL. The coverage of the
+/// examples comes with it, empty if `coverage` does not ask for it or if there is
+/// nothing to measure.
 pub fn new_page_repl<E: Engine>(
     path: &str,
     source: &str,
     options: HostOptions,
+    coverage: bool,
     wrap: impl FnOnce(WebAssemblyEngine) -> E,
-) -> Result<Repl<E>, SgleamError> {
-    let build = WebAssemblyBuild::of_source(path, source)?;
-    let tests = tests_of(&build);
+) -> Result<(Repl<E>, Coverage), SgleamError> {
+    let mut build = WebAssemblyBuild::of_source(path, source)?;
+    let tests = tests_of(&mut build, coverage);
     // A Stop stays until the next input, so the first program of the session
     // runs before the examples.
     let repl = open(build, options, Io::std(), wrap)?;
-    let ran = tests.and_then(|tests| match tests {
-        Some(program) => run_with(&program, options, &[], Io::std()).map(|_| ()),
-        None => Ok(()),
-    });
+    let (coverage, ran) = match tests {
+        Ok(Some(tests)) => run_tests(tests, options),
+        Ok(None) => (Ok(vec![]), Ok(0)),
+        Err(err) => (Ok(vec![]), Err(err)),
+    };
     if let Err(err) = ran {
         show_error(&err);
     }
-    Ok(repl)
+    Ok((repl, coverage))
 }
 
 /// The program of the examples of the file of `build`, or `None` when it has
 /// none.
-fn tests_of(build: &WebAssemblyBuild) -> Result<Option<Vec<u8>>, SgleamError> {
+fn tests_of(build: &mut WebAssemblyBuild, coverage: bool) -> Result<Option<Tests>, SgleamError> {
     let Some((path, module)) = build.built().with_paths().into_iter().next() else {
         return Ok(None);
     };
     if examples(module, path)?.is_empty() {
         return Ok(None);
     }
-    build_tests(build, &[(path, module)]).map(Some)
+    let user_files = [path.to_path_buf()];
+    build_tests(build, &user_files, coverage).map(Some)
 }
 
 /// A REPL with the first file of `build` in its scope.

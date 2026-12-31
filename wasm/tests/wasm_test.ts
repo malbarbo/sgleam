@@ -510,7 +510,7 @@ pub fn a_examples() {
 
 Deno.test("repl_new refuses an example with arguments", async () => {
   const source = "pub fn a_examples(n: Int) { assert n == n }";
-  for (const config of ["", "coverage=true", "target=webassembly"]) {
+  for (const config of ["", "target=webassembly", ...COVERAGE]) {
     const { lines, stdout, ctx } = await coverage(source, config);
     const stderr = ctx.stderr.join("");
     assertEquals(stdout, "");
@@ -533,6 +533,7 @@ pub fn f_examples() {
     ["", 100],
     ["coverage=true", 100],
     ["target=webassembly", 100],
+    ["coverage=true\ntarget=webassembly", 100],
     // The Stop comes while the page compiles the code.
     ["target=webassembly", 1],
   ];
@@ -542,7 +543,7 @@ pub fn f_examples() {
     const stderr = ctx.stderr.join("");
     assertEquals(stderr.includes("Interrupted"), true, `${config}: ${stderr}`);
     // A Stop also ends the code that JavaScript runs to open the session.
-    const opens = config === "target=webassembly";
+    const opens = config.includes("target=webassembly");
     assertEquals(repl !== 0, opens, config);
     ctx.exports.repl_destroy(repl);
   }
@@ -1023,6 +1024,9 @@ pub fn sign_examples() {
 }
 `;
 
+// The configurations that ask for the coverage, one for each target.
+const COVERAGE = ["coverage=true", "coverage=true\ntarget=webassembly"];
+
 // What `repl_coverage` gives for `source` and `config`, or null.
 async function coverage(
   source: string,
@@ -1036,15 +1040,17 @@ async function coverage(
 }
 
 Deno.test("repl_coverage gives the code the examples did not run", async () => {
-  const { lines, stdout, ctx } = await coverage(SIGN, "coverage=true");
   const start = SIGN.indexOf(`False -> "positive"`);
   const end = start + `False -> "positive"`.length;
-  assertEquals(lines, `${start} ${end} clause\n`);
-  assertEquals(stdout.split("Running tests").length, 2, stdout);
-  // The repl still runs the program after the run with the marks.
-  const r = run(ctx, "sign(1)");
-  assertEquals(r.stdout, '"positive"\n');
-  destroy(ctx);
+  for (const config of COVERAGE) {
+    const { lines, stdout, ctx } = await coverage(SIGN, config);
+    assertEquals(lines, `${start} ${end} clause\n`, config);
+    assertEquals(stdout.split("Running tests").length, 2, stdout);
+    // The repl still runs the program after the run with the marks.
+    const r = run(ctx, "sign(1)");
+    assertEquals(r.stdout, '"positive"\n', config);
+    destroy(ctx);
+  }
 });
 
 Deno.test("repl_coverage is empty when every part ran", async () => {
@@ -1052,19 +1058,22 @@ Deno.test("repl_coverage is empty when every part ran", async () => {
     `check.eq(sign(-1), "negative")`,
     `check.eq(sign(-1), "negative")\n  check.eq(sign(1), "positive")`,
   );
-  const { lines, ctx } = await coverage(source, "coverage=true");
-  assertEquals(lines, "");
-  destroy(ctx);
+  for (const config of COVERAGE) {
+    const { lines, ctx } = await coverage(source, config);
+    assertEquals(lines, "", config);
+    destroy(ctx);
+  }
 });
 
 Deno.test("repl_coverage is null when repl_new measured nothing", async () => {
   const noExamples = SIGN.slice(0, SIGN.indexOf("pub fn sign_examples"));
   const cases: [string, string][] = [
     [SIGN, ""],
-    [noExamples, "coverage=true"],
-    ["", "coverage=true"],
-    // Only the JavaScript target measures it.
-    [SIGN, "coverage=true\ntarget=webassembly"],
+    [SIGN, "target=webassembly"],
+    ...COVERAGE.flatMap((config): [string, string][] => [
+      [noExamples, config],
+      ["", config],
+    ]),
   ];
   for (const [source, config] of cases) {
     const { lines, ctx } = await coverage(source, config);

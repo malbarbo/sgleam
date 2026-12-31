@@ -9,7 +9,7 @@ use ecow::{EcoString, eco_format};
 use gleam_core::{
     ast::{
         AssignmentKind, BinOp, Definition, FunctionLiteralKind, Statement, TodoKind, UntypedExpr,
-        UntypedStatement,
+        UntypedFunction, UntypedStatement,
     },
     build::{Module, Target},
 };
@@ -115,16 +115,9 @@ pub fn compile(
 
 fn mark(project: &mut Project, modules: &[(&Utf8Path, &Module)]) -> Result<Vec<File>, SgleamError> {
     let mut files = vec![];
-    let mut first = 0;
-    for &(path, module) in modules {
-        let rewrite = rewrite(path.into(), &module.code, first)?;
-        first += rewrite.regions.len();
-        project.rewrite_source(&module.name, &rewrite.source)?;
-        files.push(File {
-            path: path.into(),
-            source: module.code.clone(),
-            regions: rewrite.regions,
-        });
+    for (name, source, file) in mark_modules(modules, Target::JavaScript)? {
+        project.rewrite_source(&name, &source)?;
+        files.push(file);
     }
 
     project.compile_quietly().map_err(|err| {
@@ -134,6 +127,37 @@ fn mark(project: &mut Project, modules: &[(&Utf8Path, &Module)]) -> Result<Vec<F
         SgleamError::CoverageCompile
     })?;
     Ok(files)
+}
+
+/// The name of each of `modules`, its source with the marks for `target`, and
+/// its regions. Each module comes with the path the user gave for it.
+pub(crate) fn mark_modules(
+    modules: &[(&Utf8Path, &Module)],
+    target: Target,
+) -> Result<Vec<(EcoString, String, File)>, gleam_core::Error> {
+    let mut first = 0;
+    modules
+        .iter()
+        .map(|&(path, module)| {
+            let rewrite = rewrite(path.into(), &module.code, first, target)?;
+            first += rewrite.regions.len();
+            let file = File {
+                path: path.into(),
+                source: module.code.clone(),
+                regions: rewrite.regions,
+            };
+            Ok((module.name.clone(), rewrite.source, file))
+        })
+        .collect()
+}
+
+/// Tells each region of `files` if it ran, which `ran` answers for the number
+/// of its mark.
+pub(crate) fn set_ran(files: &mut [File], ran: impl Fn(usize) -> bool) {
+    let regions = files.iter_mut().flat_map(|file| file.regions.iter_mut());
+    for (n, region) in regions.enumerate() {
+        region.ran = ran(n);
+    }
 }
 
 /// Writes back the sources of `modules` that `compile` rewrote, so the
@@ -267,6 +291,16 @@ fn under(text: &str, mark: char) -> String {
         .collect()
 }
 
+/// Returns `true` if a call of `function` on `target` runs another function in
+/// place of its body, `false` otherwise.
+fn is_external(function: &UntypedFunction, target: Target) -> bool {
+    match target {
+        Target::Erlang => function.external_erlang.is_some(),
+        Target::JavaScript => function.external_javascript.is_some(),
+        Target::WebAssembly => function.external_webassembly.is_some(),
+    }
+}
+
 /// Returns `true` if an example never calls the function `name`, `false`
 /// otherwise. Such a function would always show as not run.
 fn no_example_calls(name: &str) -> bool {
@@ -277,8 +311,13 @@ fn no_example_calls(name: &str) -> bool {
 /// `hit_false` of `sgleam/internal/coverage` when it starts. A function that
 /// no example calls, as `main`, `smain` and the examples, has no regions. The
 /// numbers start at `first`, so the files of one program can share a single
-/// set of numbers.
-pub fn rewrite(path: Utf8PathBuf, src: &str, first: usize) -> Result<Rewrite, gleam_core::Error> {
+/// set of numbers. The program runs on `target`.
+pub fn rewrite(
+    path: Utf8PathBuf,
+    src: &str,
+    first: usize,
+    target: Target,
+) -> Result<Rewrite, gleam_core::Error> {
     let parsed = gleam::parse(path, src)?;
 
     let mut marker = Marker {
@@ -290,11 +329,11 @@ pub fn rewrite(path: Utf8PathBuf, src: &str, first: usize) -> Result<Rewrite, gl
         inserts: vec![],
     };
     for definition in &parsed.module.definitions {
-        // A function that never runs on JavaScript would always show as not
-        // run.
+        // A function whose body never runs on the target would always show as
+        // not run.
         if let Definition::Function(function) = &definition.definition
-            && definition.is_for(Target::JavaScript)
-            && function.external_javascript.is_none()
+            && definition.is_for(target)
+            && !is_external(function, target)
         {
             marker.function = function
                 .name
@@ -637,7 +676,11 @@ mod tests {
     use super::*;
 
     fn rewrite_ok(src: &str, first: usize) -> Rewrite {
-        rewrite("/src/a.gleam".into(), src, first).expect("parse the source")
+        rewrite_for(src, first, Target::JavaScript)
+    }
+
+    fn rewrite_for(src: &str, first: usize, target: Target) -> Rewrite {
+        rewrite("/src/a.gleam".into(), src, first, target).expect("parse the source")
     }
 
     fn rewritten(src: &str) -> String {
@@ -811,6 +854,19 @@ mod tests {
     fn a_function_for_another_target_or_external() {
         let src = "@target(erlang)\nfn g() { 1 }\n@external(javascript, \"./x.mjs\", \"h\")\nfn h() -> Int { 2 }";
         assert_eq!(rewrite_ok(src, 0).source, src);
+    }
+
+    #[test]
+    fn a_function_external_on_one_target_runs_on_the_other() {
+        let functions = "@external(javascript, \"./x.mjs\", \"f\")\nfn f() { 1 }\n\
+                         @external(webassembly, \"x\", \"g\")\nfn g() { 2 }\n\
+                         @target(webassembly)\nfn h() { 3 }";
+        let names = |target| -> Vec<EcoString> {
+            let rewrite = rewrite_for(functions, 0, target);
+            rewrite.regions.into_iter().map(|r| r.function).collect()
+        };
+        assert_eq!(names(Target::JavaScript), ["g"]);
+        assert_eq!(names(Target::WebAssembly), ["f", "h"]);
     }
 
     #[test]

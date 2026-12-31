@@ -11,4 +11,6 @@ Running tests...
       right: 3
   check_internal.gleam/public_examples
 2 tests, 1 success, 1 failure and 0 errors.
+
+Every part of the code ran in some example.
 STDERR

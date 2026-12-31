@@ -8,6 +8,7 @@ mod call_sites;
 use srepl::runtime::Trap;
 use srepl::runtime::swasm::{Exit, HostFunction, Options, StartError, Swasm};
 
+use super::Ran;
 use super::imports::{self, ProgramState, SGLEAM, Status, WASI, sgleam_functions};
 use super::session::{InvalidLines, State, cannot_run, run_alone};
 use super::ticker::{Ticker, end_if_stuck};
@@ -34,8 +35,8 @@ fn caught(state: &mut State, trap: &Trap) -> Result<(), Exit> {
     state.caught(&trap.frames).map_err(|InvalidLines| Exit(1))
 }
 
-/// Runs `program` over `state`, and returns the code that it exits with.
-pub(super) fn run(program: &[u8], state: ProgramState) -> Result<u8, SgleamError> {
+/// Runs `program` over `state`.
+pub(super) fn run(program: &[u8], state: ProgramState) -> Result<Ran, SgleamError> {
     let mut end_if_stuck = end_if_stuck(state.host.displaying());
     run_alone(program, state, |runtime| {
         let mut stop_if_interrupted = stop_if_interrupted(runtime);

@@ -35,9 +35,10 @@ use std::sync::Arc;
 
 use camino::Utf8PathBuf;
 
+use crate::coverage::{self, Coverage};
 use crate::error::SgleamError;
 use crate::host::{self, HostOptions};
-use crate::webassembly_program::{main_program, tests_program};
+use crate::webassembly_program::{Tests, main_program, tests_program};
 use imports::ProgramState;
 use stack_overflow::StackOverflow;
 #[cfg(not(target_arch = "wasm32"))]
@@ -67,6 +68,14 @@ enum Ending {
     Exit(i32),
     Interrupted,
     Failed(Failure),
+}
+
+/// What a program that ended leaves.
+struct Ran {
+    /// The code that it exits with.
+    code: u8,
+    /// If each of its coverage marks ran.
+    marks: Vec<bool>,
 }
 
 /// A failure that the program did not print.
@@ -104,13 +113,40 @@ pub fn run_main(
 }
 
 /// Runs the examples of each of `user_files`, which are in `paths` with the files
-/// that they import, and returns 0 if they all pass.
+/// that they import, and returns 0 if they all pass. The coverage is empty if
+/// `coverage` does not ask for it, or if the program does not compile.
 pub fn run_test(
     user_files: &[Utf8PathBuf],
     paths: &[Utf8PathBuf],
     options: HostOptions,
-) -> Result<u8, SgleamError> {
-    run_with(&tests_program(user_files, paths)?, options, &[], Io::std())
+    coverage: bool,
+) -> (Coverage, Result<u8, SgleamError>) {
+    match tests_program(user_files, paths, coverage) {
+        Ok(tests) => run_tests(tests, options),
+        Err(err) => (Ok(vec![]), Err(err)),
+    }
+}
+
+/// Runs `tests`, and returns its coverage, with the regions that ran, and 0 if
+/// all the examples pass. The regions keep what ran also when an example fails
+/// or a failure stops the run, but not when Ctrl-C does.
+fn run_tests(tests: Tests, options: HostOptions) -> (Coverage, Result<u8, SgleamError>) {
+    let Tests { program, coverage } = tests;
+    let marks = coverage
+        .iter()
+        .flatten()
+        .map(|file| file.regions.len())
+        .sum();
+    match run_marked(&program, options, &[], Io::std(), marks) {
+        Ok(Ran { code, marks }) => {
+            let coverage = coverage.map(|mut files| {
+                coverage::set_ran(&mut files, |n| marks.get(n) == Some(&true));
+                files
+            });
+            (coverage, Ok(code))
+        }
+        Err(err) => (coverage.map(|_| vec![]), Err(err)),
+    }
 }
 
 /// Runs `program` with `args` on `io`. A failure of the program goes to the
@@ -122,8 +158,20 @@ pub fn run_with(
     args: &[String],
     io: Io,
 ) -> Result<u8, SgleamError> {
+    run_marked(program, options, args, io, 0).map(|ran| ran.code)
+}
+
+/// As `run_with`, for a program that has as many coverage marks as `marks`.
+fn run_marked(
+    program: &[u8],
+    options: HostOptions,
+    args: &[String],
+    io: Io,
+    marks: usize,
+) -> Result<Ran, SgleamError> {
     host::init()?;
-    let state = ProgramState::new(args, io, options);
+    let mut state = ProgramState::new(args, io, options);
+    state.marks = vec![false; marks];
     engine::run(program, state)
 }
 

@@ -11,7 +11,7 @@ use super::engine::{Runtime, runtime, watch};
 use super::imports::{ProgramState, unknown_import};
 use super::programs::Programs;
 use super::stack_overflow::{StackOverflow, invalid_lines};
-use super::{Ending, Failure, Io, finish};
+use super::{Ending, Failure, Io, Ran, finish};
 use crate::engine::ReplFile;
 use crate::error::SgleamError;
 use crate::host::{self, HostOptions, check_interrupt};
@@ -108,13 +108,12 @@ impl Ending {
 /// The lines of a program can not be read, which is a bug of the compiler.
 pub(super) struct InvalidLines;
 
-/// Runs `program` alone in its runtime, over `state`, and returns the code that
-/// it exits with. `watch` gives what stays alive while the program runs.
+/// Runs `program` alone in its runtime, over `state`. `watch` gives what stays alive while the program runs.
 pub(super) fn run_alone<W>(
     program: &[u8],
     state: ProgramState,
     watch: impl FnOnce(&Runtime) -> W,
-) -> Result<u8, SgleamError> {
+) -> Result<Ran, SgleamError> {
     let mut state = State::new(state);
     state.programs.add(program)?;
     let mut runtime = runtime(state)?;
@@ -124,7 +123,10 @@ pub(super) fn run_alone<W>(
     };
     let mut state = runtime.state_mut();
     let ending = state.ending(result)?.or_interrupted();
-    finish(ending, &mut state.program)
+    Ok(Ran {
+        code: finish(ending, &mut state.program)?,
+        marks: std::mem::take(&mut state.program.marks),
+    })
 }
 
 /// Calls `_start` of `program`. A program can import a name twice, so it does

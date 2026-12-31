@@ -7,4 +7,6 @@ Running tests...
   check_image_same.gleam/same_examples
   check_image_same.gleam/transparent_fill_examples
 12 tests, 12 successes, 0 failures and 0 errors.
+
+Every part of the code ran in some example.
 STDERR

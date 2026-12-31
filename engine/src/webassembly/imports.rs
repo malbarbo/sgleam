@@ -47,6 +47,7 @@ macro_rules! sgleam_functions {
             SGLEAM "open_mworld" open_mworld as sgleam_open_mworld(min_players: i32, max_players: i32);
             SGLEAM "close_display" close_display as sgleam_close_display();
             SGLEAM "wait_event" wait_event as sgleam_wait_event(ms: i64);
+            SGLEAM "coverage_hit" coverage_hit as sgleam_coverage_hit(mark: f64);
             SGLEAM "sleep" sleep as sgleam_sleep(ms: i64);
             SGLEAM "image_to_svg" image_to_svg as sgleam_image_to_svg(image: i32, size: i32, width: f64, height: f64);
         }
@@ -120,6 +121,8 @@ pub(super) struct ProgramState {
     pub(super) answer: Vec<u8>,
     /// The images that the program loaded, by their numbers.
     pub(super) images: Vec<Loaded>,
+    /// If each coverage mark of the program ran, by its number.
+    pub(super) marks: Vec<bool>,
 }
 
 impl ProgramState {
@@ -133,6 +136,7 @@ impl ProgramState {
             quiet: 0,
             answer: Vec::new(),
             images: Vec::new(),
+            marks: Vec::new(),
         }
     }
 
@@ -190,6 +194,19 @@ pub(super) fn store_u32(
 ) -> Result<(), Errno> {
     let value = u32::try_from(value).map_err(|_| Errno::Inval)?;
     memory.write(address, &value.to_le_bytes())
+}
+
+/// Keeps that the coverage mark `mark` ran. A program that the engine did not
+/// mark has none to keep.
+pub(super) fn coverage_hit(
+    _memory: &mut (impl Memory + ?Sized),
+    state: &mut ProgramState,
+    mark: f64,
+) -> i32 {
+    if let Some(ran) = state.marks.get_mut(mark as usize) {
+        *ran = true;
+    }
+    0
 }
 
 /// Writes the text of the last stack overflow that `wasm_try` caught at

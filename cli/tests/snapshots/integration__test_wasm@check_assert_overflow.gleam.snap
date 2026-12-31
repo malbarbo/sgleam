@@ -9,4 +9,6 @@ Running tests...
       at loop (check_assert_overflow.gleam:9)
       ...
 4 tests, 3 successes, 0 failures and 1 error.
+
+Every part of the code ran in some example.
 STDERR

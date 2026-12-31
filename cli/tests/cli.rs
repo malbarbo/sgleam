@@ -3717,8 +3717,11 @@ fn wasm_test_runs_many_files_as_test_does() {
         assert_eq!(output.status.code(), Some(1), "{args:?}");
         String::from_utf8_lossy(&output.stdout).into_owned()
     };
-    let wasm = run(&["wasm-test"]);
+    let wasm = run(&["wasm-test", "--no-coverage"]);
     assert_eq!(wasm, run(&["test", "--no-coverage"]));
+    let covered = run(&["wasm-test"]);
+    assert!(covered.starts_with(&wasm), "{covered}");
+    assert_eq!(covered, run(&["test"]));
     assert!(
         wasm.contains("4 tests, 2 successes, 1 failure and 1 error."),
         "{wasm}"

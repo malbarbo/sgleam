@@ -11,6 +11,7 @@ use gleam_core::{
 };
 
 use crate::{
+    coverage::{self, Coverage},
     error::SgleamError,
     gleam::{Built, WebAssemblyBuild, get_function},
     program::{
@@ -34,25 +35,67 @@ pub fn main_program(paths: &[Utf8PathBuf], args: &[String]) -> Result<Vec<u8>, S
     })
 }
 
-/// The WebAssembly program that runs the `_examples` functions of each of
-/// `user_files`, which are in `paths` with the files that they import, as
-/// `run_test` runs them on JavaScript.
-pub fn tests_program(
-    user_files: &[Utf8PathBuf],
-    paths: &[Utf8PathBuf],
-) -> Result<Vec<u8>, SgleamError> {
-    let build = WebAssemblyBuild::new(paths)?;
-    let modules = user_modules(user_files, build.built())?;
-    build_tests(&build, &modules)
+/// The program that runs the examples of files of the user.
+pub(crate) struct Tests {
+    pub(crate) program: Vec<u8>,
+    /// The regions of the files, whose marks the program has, before it runs.
+    /// They are empty if the coverage was not asked for.
+    pub(crate) coverage: Coverage,
 }
 
-/// As `tests_program`, of the `modules` of `build`.
+/// The program that runs the `_examples` functions of each of `user_files`,
+/// which are in `paths` with the files that they import, as `run_test` runs them
+/// on JavaScript, with the coverage marks if `coverage`.
+pub(crate) fn tests_program(
+    user_files: &[Utf8PathBuf],
+    paths: &[Utf8PathBuf],
+    coverage: bool,
+) -> Result<Tests, SgleamError> {
+    build_tests(&mut WebAssemblyBuild::new(paths)?, user_files, coverage)
+}
+
+/// As `tests_program`, of `user_files` that are in `build`. When the marks do
+/// not compile, the program has none, and the coverage says why.
 pub(crate) fn build_tests(
-    build: &WebAssemblyBuild,
-    modules: &[(&Utf8Path, &Module)],
-) -> Result<Vec<u8>, SgleamError> {
-    let launcher = tests_launcher(build.built(), modules)?;
-    Ok(build.launcher_program(&launcher)?)
+    build: &mut WebAssemblyBuild,
+    user_files: &[Utf8PathBuf],
+    coverage: bool,
+) -> Result<Tests, SgleamError> {
+    let modules = user_modules(user_files, build.built())?;
+    let launcher = tests_launcher(build.built(), &modules)?;
+    let marked = if coverage {
+        coverage::mark_modules(&modules, Target::WebAssembly)?
+    } else {
+        vec![]
+    };
+    let (sources, files): (Vec<_>, Vec<_>) = marked
+        .into_iter()
+        .map(|(name, source, file)| ((name, source), file))
+        .unzip();
+    let marked = if sources.is_empty() {
+        None
+    } else {
+        Some(build.marked_program(&launcher, &sources))
+    };
+    Ok(match marked {
+        Some(Ok(program)) => Tests {
+            program,
+            coverage: Ok(files),
+        },
+        Some(Err(err)) => {
+            // The error names the rewritten source, which the user never
+            // wrote, so only the log has it.
+            tracing::debug!("coverage compile: {err:?}");
+            Tests {
+                program: build.launcher_program(&launcher)?,
+                coverage: Err(SgleamError::CoverageCompile),
+            }
+        }
+        None => Tests {
+            program: build.launcher_program(&launcher)?,
+            coverage: Ok(vec![]),
+        },
+    })
 }
 
 /// The source of the launcher that runs the `examples` of `modules`, which are of
@@ -183,5 +226,47 @@ impl Display {
             Display::World | Display::Animation => "import sgleam/world\n",
             Display::MultiWorld => "import sgleam/mworld\n",
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// If `program` calls the function of the host that keeps a mark.
+    fn has_marks(program: &[u8]) -> bool {
+        let name = b"coverage_hit";
+        program.windows(name.len()).any(|window| window == name)
+    }
+
+    #[test]
+    fn a_program_with_marks_leaves_the_build_as_it_was() {
+        let source = "pub fn a_examples() { assert f() == 1 }\nfn f() { 1 }";
+        let mut build = WebAssemblyBuild::of_source("a.gleam", source).expect("compile");
+        let user_files = ["a.gleam".into()];
+        let tests = build_tests(&mut build, &user_files, true).expect("the program");
+        assert!(has_marks(&tests.program));
+        let tests = build_tests(&mut build, &user_files, false).expect("the program");
+        assert!(!has_marks(&tests.program));
+        assert!(tests.coverage.expect("no coverage").is_empty());
+    }
+
+    #[test]
+    fn marks_that_do_not_compile_leave_the_build_as_it_was() {
+        let source = "pub fn main() { 1 }";
+        let mut build = WebAssemblyBuild::of_source("a.gleam", source).expect("compile");
+        let launcher = "import a\npub fn main() { a.main() }";
+        let marked = [("a".into(), "pub fn main() { hit(0.0) }".into())];
+        assert!(build.marked_program(launcher, &marked).is_err());
+        build.launcher_program(launcher).expect("the program");
+        assert_eq!(
+            build
+                .built()
+                .modules()
+                .iter()
+                .filter(|m| m.name == "a")
+                .count(),
+            1
+        );
     }
 }

@@ -15,7 +15,7 @@ const NAME: &str = env!("CARGO_PKG_NAME");
 use bpaf::{Bpaf, Parser};
 use camino::Utf8PathBuf;
 use engine::{
-    coverage,
+    coverage::{self, Coverage},
     engine::Engine,
     error::{SgleamError, color_stdout, show_error},
     format,
@@ -140,6 +140,9 @@ enum Command {
     WasmTest {
         #[bpaf(external(display_arg))]
         display: DisplayMode,
+        /// Do not show the code that no example ran.
+        #[bpaf(long("no-coverage"))]
+        no_coverage: bool,
         /// Gleam files to test.
         #[bpaf(positional("FILE"), some("expected a file to test"))]
         files: Vec<String>,
@@ -336,10 +339,15 @@ fn run() -> Result<(), SgleamError> {
             exit_on_failure(webassembly::run_main(&with_imports(file)?, options, &args)?);
             Ok(())
         }
-        Command::WasmTest { files, .. } => {
+        Command::WasmTest {
+            files, no_coverage, ..
+        } => {
             let user_files = user_modules(files)?;
             let files = find_imports(user_files.clone())?;
-            exit_on_failure(webassembly::run_test(&user_files, &files, options)?);
+            let (coverage, result) =
+                webassembly::run_test(&user_files, &files, options, !no_coverage);
+            show_coverage(coverage);
+            exit_on_failure(result?);
             Ok(())
         }
         Command::WasmRepl { file, quiet, .. } => run_wasm_repl(file, quiet, options),
@@ -363,6 +371,12 @@ fn test_coverage(
     options: HostOptions,
 ) -> Result<(), SgleamError> {
     let (coverage, result) = run_test_coverage(user_files, paths, options);
+    show_coverage(coverage);
+    result
+}
+
+/// Shows the code that no example ran, if the run measured it.
+fn show_coverage(coverage: Coverage) {
     match coverage {
         Ok(files) if !files.is_empty() => {
             let not_run = coverage::not_run(&files);
@@ -371,7 +385,6 @@ fn test_coverage(
         Ok(_) => {}
         Err(err) => show_error(&err),
     }
-    result
 }
 
 /// The file a command names, as a path the module name can come from.

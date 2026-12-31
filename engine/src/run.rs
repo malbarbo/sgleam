@@ -121,9 +121,6 @@ fn run_marked(
         Ok(hits) => hits,
         Err(err) => return (Err(err), result),
     };
-    let regions = files.iter_mut().flat_map(|file| file.regions.iter_mut());
-    for (n, region) in regions.enumerate() {
-        region.ran = hits.binary_search(&n).is_ok();
-    }
+    coverage::set_ran(&mut files, |n| hits.binary_search(&n).is_ok());
     (Ok(files), result)
 }

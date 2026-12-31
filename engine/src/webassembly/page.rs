@@ -12,6 +12,7 @@ use std::rc::Rc;
 use srepl::runtime::host::{self, Handle, Host};
 use srepl::runtime::{Import, Why};
 
+use super::Ran;
 use super::imports::{self, Errno, Memory, ProgramState, Status, sgleam_functions};
 use super::session::{State, imports as imports_of, run_alone};
 use crate::error::SgleamError;
@@ -175,7 +176,7 @@ pub(super) fn watch(_runtime: &Runtime) -> Watch {
     Watch
 }
 
-/// Runs `program` over `state`, and returns the code that it exits with.
-pub(super) fn run(program: &[u8], state: ProgramState) -> Result<u8, SgleamError> {
+/// Runs `program` over `state`.
+pub(super) fn run(program: &[u8], state: ProgramState) -> Result<Ran, SgleamError> {
     run_alone(program, state, watch)
 }
