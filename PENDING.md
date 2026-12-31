@@ -82,10 +82,6 @@ What is open, one line each, with where its detail lives.
 - Reproducers that wait for a fix in Gleam or in `gleam_stdlib`, each with
   the workaround sgleam uses (`bugs/README.md`).
 
-## Outside `main`
-
-- The `wasm-gleam` branch has work that `main` does not have.
-
 ## Checks
 
 - **wasm, the embedded engine**: the exit code in the `run_file` and
