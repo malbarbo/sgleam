@@ -9,6 +9,7 @@
 - A failed `check.eq` shows images as text, and only `check.same` draws them
 - `:debug` shows only the Gleam code, and is no longer in the web version
 - `smain` receives `\u{FFFD}` in the place of the bytes of stdin that are not UTF-8
+- A program ends when a write to stdout fails, as on a full disk, with an error and the code 1
 - NaN and the infinities print as `NaN.0` and `Infinity.0`
 - A program that keeps more than 1 GiB of memory ends with "Out of memory"
 

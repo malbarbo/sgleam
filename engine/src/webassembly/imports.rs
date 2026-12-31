@@ -174,8 +174,8 @@ impl ProgramState {
             })
     }
 
-    /// Returns an error if a write to stdout failed. The program does not see
-    /// it, so the run gives it at the end.
+    /// Returns an error if a write to stdout failed. It ends the
+    /// program, which does not print it.
     pub(super) fn written(&mut self) -> Result<(), SgleamError> {
         match self.failed_write.take() {
             Some(err) => Err(SgleamError::OutputNotWritten(err)),

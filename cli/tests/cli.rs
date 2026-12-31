@@ -4330,7 +4330,6 @@ fn interrupt(child: &std::process::Child) {
 
 /// Waits up to `limit` for `child` to end. Past it, kills `child` and gives
 /// `None`, so a test that waits for an end fails instead of hanging.
-#[cfg(unix)]
 fn wait_or_kill(
     child: &mut std::process::Child,
     limit: std::time::Duration,
@@ -4843,6 +4842,62 @@ fn a_write_to_stdout_that_fails_is_an_error() {
             "{args:?}: {stderr}"
         );
     }
+}
+
+/// Runs a program that prints for ever, with `stdout`, and returns the code and
+/// the stderr. The code is `None` if a signal ended it, also the one that comes
+/// after a time limit.
+fn print_for_ever(command: &str, stdout: std::process::Stdio) -> (Option<i32>, String) {
+    use std::io::Read;
+    use std::process::Stdio;
+    use std::time::Duration;
+
+    let source = indoc! {"
+        pub fn main() {
+          forever(0)
+        }
+
+        pub fn forever_examples() {
+          forever(0)
+        }
+
+        fn forever(n: Int) -> Nil {
+          echo n
+          forever(n + 1)
+        }
+    "};
+    let (_dir, mut child) = spawn_sgleam(&[command], source, Stdio::null(), stdout, Stdio::piped());
+    let status = wait_or_kill(&mut child, Duration::from_secs(20));
+    let mut stderr = String::new();
+    let mut pipe = child.stderr.take().expect("the stderr of sgleam");
+    pipe.read_to_string(&mut stderr).expect("read the stderr");
+    let status = status.unwrap_or_else(|| panic!("sgleam {command} did not end: {stderr}"));
+    (status.code(), stderr)
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_write_to_stdout_that_fails_ends_a_program_that_never_ends() {
+    for command in ["run", "test"] {
+        let full = std::fs::OpenOptions::new()
+            .write(true)
+            .open("/dev/full")
+            .expect("open /dev/full");
+        let (code, stderr) = print_for_ever(command, full.into());
+        assert_eq!(code, Some(1), "{command}: {stderr}");
+        let errors = stderr.matches("No space left on device").count();
+        assert_eq!(errors, 1, "{command}: {stderr}");
+    }
+}
+
+// On Unix the signal of the closed pipe ends sgleam. Windows has no signal.
+#[test]
+fn a_reader_that_closes_stdout_ends_a_program_that_never_ends() {
+    let (reader, writer) = std::io::pipe().expect("a pipe");
+    drop(reader);
+    let (code, stderr) = print_for_ever("run", writer.into());
+    assert_ne!(code, Some(0));
+    assert_eq!(stderr, "");
 }
 
 // The program writes the value of an expression, and the shell what a command

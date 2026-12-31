@@ -102,9 +102,10 @@ pub fn stdin_lines() -> List(String) {
   }
 }
 
-/// Writes `text` and a line feed to stdout.
+/// Writes `text` and a line feed to stdout. A write that fails ends the program,
+/// which could print for ever and no one would see it. The run gives the error.
 pub fn println(text: String) -> Nil {
-  let _ = {
+  let written = {
     use <- memory.scope
     use #(address, size) <- result.try(
       memory.write(bit_array.from_string(text <> "\n")),
@@ -113,7 +114,10 @@ pub fn println(text: String) -> Nil {
     use iovec <- result.try(memory.alloc(12))
     write_stdout(iovec, address, size)
   }
-  Nil
+  case written {
+    Ok(Nil) -> Nil
+    Error(Nil) -> exit(1)
+  }
 }
 
 /// Writes the `size` bytes at `address` to stdout. `fd_write` can write

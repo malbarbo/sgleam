@@ -366,8 +366,8 @@ Each step of wave 3 is a commit that can be reverted, the later ones first.
   it to 52 with a warning (`main_int_overflow_bit_array`).
 - `smain` receives `\u{FFFD}` in the place of each byte of stdin that is not UTF-8,
   where JavaScript stopped with a message. Decided by the user.
-- A failed write to stdout does not stop the program. The run ends with an error and
-  the code 1, as on JavaScript. A stdout that the reader closed has no message.
+- A failed write to stdout ends the program, with an error and the code 1, as on
+  JavaScript. Decided by the user on 2026-12-31, after the reviews. A stdout that the reader closed has no message.
 - `NaN` and the infinities show as `NaN.0` and `Infinity.0`, and not as
   `//js(NaN)`. Accepted in 009.
 - An `Int` of more than 4,194,240 bits fails. QuickJS fails sooner, between 832,000
@@ -463,5 +463,4 @@ Each step of wave 3 is a commit that can be reverted, the later ones first.
   only on Linux.
 
 Left out, and in `PENDING.md`: simplecode and Safari before this engine goes to the
-page, a program that prints for ever to a stdout that failed, and the reads of files
-inside the build.
+page, and the reads of files inside the build.
