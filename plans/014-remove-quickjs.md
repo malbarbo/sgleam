@@ -138,14 +138,13 @@ the memory:
    squares went from 27.6 s to less than 1 ms. With 4,000,000, the longest time
    between two questions was 7 ms, in 15 loops of operations.
 
-The wave ended with `ci.yaml` green at `18b2d9bfa` and `release.yaml` at
-`4aeb89943`, on the five targets.
-
 The wave ends with `ci.yaml` and `release.yaml` green on the five targets, both
 started by hand, as the branch is `wasm-gleam` and `ci.yaml` runs alone only on
 `main`. Only `release.yaml` links the static libraries of musl. The user has to ask
 for the push. swasm and srepl pass their own tests on the same five targets, and
 until this run nothing says that sgleam does.
+
+Done: `ci.yaml` at `18b2d9bfa` and `release.yaml` at `4aeb89943`.
 
 ## Wave 2: what only JavaScript has
 
@@ -259,6 +258,13 @@ until this run nothing says that sgleam does.
 
 The wave ends when each test of `sgleam test`, `run`, `server` and the REPL passes
 on WebAssembly, or is in "What changes for the user".
+
+On 2026-12-31, with `run`, `test`, `server` and `repl` on WebAssembly for one run, 728
+of the 748 tests of `cli.rs` and `integration.rs` passed, two were ignored, and 18
+failed, each for a reason of that section or of step 4: the names of the type
+variables, `:debug`, an external function of JavaScript, the infinities, the stack
+overflows, a number of 64 bits, the name of the target in an error, and how an
+`assert` counts.
 
 ## Wave 3: the switch
 
