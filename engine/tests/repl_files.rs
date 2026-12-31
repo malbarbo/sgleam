@@ -15,7 +15,7 @@ use engine::{
     repl::Repl,
 };
 
-/// `run_main` takes `&self`, and the repl clones the engine to snapshot itself,
+/// `run` takes `&self`, and the repl clones the engine to snapshot itself,
 /// so an `Rc` holds what the repl told it — which is also what keeps a rollback
 /// from taking it back, as a rollback does not take back a real run either.
 #[derive(Clone)]

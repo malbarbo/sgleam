@@ -30,11 +30,9 @@ pub struct ReplFile {
     pub lines: Vec<u32>,
 }
 
-/// What the repl runs of a module that it wrote.
+/// What the repl gives with a module that it wrote, whose `main` runs.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ReplRun {
-    /// The function that the engine calls.
-    pub main: String,
     /// The files that the repl wrote since the last run.
     pub files: Vec<ReplFile>,
     /// The function that this run computes, whose value a later run reads.

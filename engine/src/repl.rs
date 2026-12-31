@@ -37,7 +37,8 @@ pub const REPL_PATH: &str = "<repl>";
 pub(crate) const HOOKS: &str = "sgleam/internal/repl";
 
 /// The function that a program runs.
-const MAIN: &str = "main";
+/// The function of a module of the repl that the engine runs.
+pub(crate) const MAIN: &str = "main";
 
 /// Why the repl compiled a module. Only a module compiled to run reaches the
 /// runtime. A module that answers `:type` never runs, and nothing even names
@@ -472,11 +473,9 @@ impl<E: Engine> Repl<E> {
         // The repl collects the warnings instead of printing each one as it
         // comes, so it can move them onto the input like errors.
         let warnings = VectorWarningEmitterIO::new();
-        let result = self.project.compile_with_modules(
-            Rc::new(warnings.clone()),
-            &mut self.existing_modules,
-            &mut imbl::HashMap::new(),
-        );
+        let result = self
+            .project
+            .compile_with_modules(Rc::new(warnings.clone()), &mut self.existing_modules);
 
         // The files go as soon as the compiler has them. The next input needs
         // the interface and the module, not the source.
@@ -695,7 +694,7 @@ impl<E: Engine> Repl<E> {
         let name = format!("{}_main", self.module_name());
         let module = self.compile(&name, src, Purpose::Run)?;
         self.engine.add_modules(vec![module]);
-        self.run_module(&name, MAIN.into(), computes);
+        self.run_module(&name, computes);
         Ok(())
     }
 
@@ -711,11 +710,10 @@ impl<E: Engine> Repl<E> {
         }
     }
 
-    fn run_module(&mut self, module: &str, main: String, computes: Option<Once>) {
+    fn run_module(&mut self, module: &str, computes: Option<Once>) {
         let result = self.engine.run(
             module,
             ReplRun {
-                main,
                 files: std::mem::take(&mut self.pending_files),
                 computes,
             },

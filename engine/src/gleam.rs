@@ -13,7 +13,7 @@ use gleam_core::{
         PackageConfig, WasmCheck, WasmFailure, WasmFloat, WasmFunction, WasmInt, WebAssemblyConfig,
     },
     diagnostic::Diagnostic,
-    error::{DefinedModuleOrigin, FileIoAction, FileIoCause, FileKind},
+    error::{FileIoAction, FileIoCause, FileKind},
     io::{FileSystemReader, FileSystemWriter, Stdio, memory::InMemoryFileSystem},
     parse::{Parsed, parse_module},
     requirement::Requirement,
@@ -175,7 +175,6 @@ impl Project {
             Project::stdlib_out(),
             Rc::new(NullWarningEmitterIO),
             interfaces,
-            &mut imbl::HashMap::new(),
         )
         .expect("Compile the stdlib")
     }
@@ -184,7 +183,6 @@ impl Project {
         &mut self,
         warnings: Rc<dyn WarningEmitterIO>,
         existing_modules: &mut imbl::HashMap<EcoString, ModuleInterface>,
-        defined_modules: &mut imbl::HashMap<EcoString, DefinedModuleOrigin>,
     ) -> Result<Vec<Module>, Error> {
         self.compile_package(
             &self.user_config(),
@@ -192,7 +190,6 @@ impl Project {
             Project::out(),
             warnings,
             existing_modules,
-            defined_modules,
         )
     }
 
@@ -218,7 +215,6 @@ impl Project {
         out: &Utf8Path,
         warnings: Rc<dyn WarningEmitterIO>,
         existing_modules: &mut imbl::HashMap<EcoString, ModuleInterface>,
-        defined_modules: &mut imbl::HashMap<EcoString, DefinedModuleOrigin>,
     ) -> Result<Vec<Module>, Error> {
         // With `programs`, the compiler would give a program for each module,
         // also those of the library of sgleam, and only one runs.
@@ -247,7 +243,7 @@ impl Project {
             .compile(
                 &WarningEmitter::new(warnings),
                 existing_modules,
-                defined_modules,
+                &mut imbl::HashMap::new(),
                 &mut StaleTracker::default(),
                 &mut HashSet::new(),
                 &NullTelemetry,
@@ -260,12 +256,6 @@ impl Project {
 /// How a program behaves on WebAssembly, with the functions of the library of
 /// sgleam that it calls.
 pub(crate) fn webassembly_config() -> WebAssemblyConfig {
-    let function = |module: &str, function: &str| {
-        Some(WasmFunction {
-            module: module.into(),
-            function: function.into(),
-        })
-    };
     WebAssemblyConfig {
         int: WasmInt::Big,
         float: WasmFloat::F64,
@@ -273,17 +263,25 @@ pub(crate) fn webassembly_config() -> WebAssemblyConfig {
         call_lines: true,
         // Each `assert` of the user's code is a check of its own, which a
         // test counts and goes on from.
-        assert: function("sgleam/internal/tests", "run_assert"),
+        assert: Some(wasm_function("sgleam/internal/tests", "run_assert")),
         check: Some(WasmCheck {
             module: "sgleam/check".into(),
             run: "sgleam/internal/check".into(),
         }),
-        echo: function("sgleam/internal/inspect", "print"),
-        inspect: function("sgleam/internal/inspect", "show"),
-        start: function("sgleam/internal/start", "start"),
+        echo: Some(wasm_function("sgleam/internal/inspect", "print")),
+        inspect: Some(wasm_function("sgleam/internal/inspect", "show")),
+        start: Some(wasm_function("sgleam/internal/start", "start")),
         // A browser stops no code by itself.
         check_interrupt: cfg!(target_arch = "wasm32"),
         ..Default::default()
+    }
+}
+
+/// The function `name` of `module`.
+pub(crate) fn wasm_function(module: &str, name: &str) -> WasmFunction {
+    WasmFunction {
+        module: module.into(),
+        function: name.into(),
     }
 }
 
@@ -566,7 +564,6 @@ impl WebAssemblyBuild {
         modules.extend(project.compile_with_modules(
             Rc::new(ConsoleWarningEmitter::with_repl(repl)),
             &mut interfaces,
-            &mut imbl::HashMap::new(),
         )?);
         Ok(WebAssemblyBuild {
             project,
@@ -681,13 +678,11 @@ impl WebAssemblyBuild {
             &root.join("build"),
             Rc::new(NullWarningEmitterIO),
             interfaces,
-            &mut imbl::HashMap::new(),
         )
     }
 }
 
-/// The module whose `main` calls the `smain` or the tests of a program on the
-/// WebAssembly target.
+/// The module whose `main` calls the `smain` or the tests of a program.
 const LAUNCHER: &str = "sgleam/launcher";
 
 fn validate_path(path: &Utf8Path) -> bool {

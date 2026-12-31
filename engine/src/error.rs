@@ -50,8 +50,8 @@ pub enum SgleamError {
         missing: QualifiedName,
     },
 
-    /// An input of the REPL that uses `missing`, which has no code for the
-    /// WebAssembly target.
+    /// An input of the REPL that uses `missing`, which has no code for
+    /// WebAssembly.
     #[error("the input does not support the target")]
     InputNotSupported { missing: QualifiedName },
 
@@ -97,7 +97,7 @@ pub enum SgleamError {
     #[error("runtime error")]
     UserProgramFailed,
 
-    /// An import of a program for the WebAssembly target that sgleam does not
+    /// An import of a program that sgleam does not
     /// provide. An `@external` of the user names it.
     #[error("unknown import")]
     UnknownImport { module: String, name: String },

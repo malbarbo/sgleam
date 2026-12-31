@@ -21,9 +21,11 @@ use crate::coverage::Coverage;
 use crate::engine::{Engine, ReplRun};
 use crate::error::SgleamError;
 use crate::error::show_error;
-use crate::gleam::{TARGET, WebAssemblyBuild, get_function, get_module, webassembly_config};
+use crate::gleam::{
+    TARGET, WebAssemblyBuild, get_function, get_module, wasm_function, webassembly_config,
+};
 use crate::host::HostOptions;
-use crate::repl::{HOOKS, Repl};
+use crate::repl::{HOOKS, MAIN, Repl};
 use crate::target_support::missing_function;
 use crate::{
     program::examples,
@@ -48,7 +50,19 @@ pub fn new_repl(
     options: HostOptions,
     io: Io,
 ) -> Result<Repl<WebAssemblyEngine>, SgleamError> {
-    open(build, options, io)
+    let user_module = build
+        .built()
+        .first_module()?
+        .map(|module| module.name.clone());
+    let (project, mut modules) = build.into_parts();
+    let position = modules
+        .iter()
+        .position(|module| Some(&module.name) == user_module.as_ref());
+    let user_module = position.map(|position| modules.swap_remove(position));
+    let engine = WebAssemblyEngine::new(modules, options, io)?;
+    let repl = Repl::new(project, user_module.as_ref(), engine.clone());
+    engine.add_modules(user_module.into_iter().collect());
+    Ok(repl)
 }
 
 /// The REPL of the page, with `source` in its scope as the file `path`, after
@@ -69,7 +83,7 @@ pub fn new_page_repl(
     let tests = tests_of(&build, coverage);
     // A Stop stays until the next input, so the first program of the session
     // runs before the examples.
-    let repl = open(build, options, Io::std())?;
+    let repl = new_repl(build, options, Io::std())?;
     let (coverage, ran) = match tests {
         Ok(Some(tests)) => run_tests(tests, options),
         Ok(None) => (Ok(vec![]), Ok(0)),
@@ -94,28 +108,7 @@ fn tests_of(build: &WebAssemblyBuild, coverage: bool) -> Result<Option<Tests>, S
     tests_program(build, &user_files, coverage).map(Some)
 }
 
-/// A REPL with the first file of `build` in its scope.
-fn open(
-    build: WebAssemblyBuild,
-    options: HostOptions,
-    io: Io,
-) -> Result<Repl<WebAssemblyEngine>, SgleamError> {
-    let user_module = build
-        .built()
-        .first_module()?
-        .map(|module| module.name.clone());
-    let (project, mut modules) = build.into_parts();
-    let position = modules
-        .iter()
-        .position(|module| Some(&module.name) == user_module.as_ref());
-    let user_module = position.map(|position| modules.swap_remove(position));
-    let engine = WebAssemblyEngine::new(modules, options, io)?;
-    let repl = Repl::new(project, user_module.as_ref(), engine.clone());
-    engine.add_modules(user_module.into_iter().collect());
-    Ok(repl)
-}
-
-/// Runs what a REPL compiles for the WebAssembly target. A clone is the same
+/// Runs what a REPL compiles. A clone is the same
 /// engine.
 #[derive(Clone)]
 pub struct WebAssemblyEngine(Rc<RefCell<State>>);
@@ -176,15 +169,11 @@ impl Engine for WebAssemblyEngine {
 
 impl State {
     fn run(&mut self, module: &str, run: ReplRun) -> Result<Duration, SgleamError> {
-        let ReplRun {
-            main,
-            files,
-            computes,
-        } = run;
+        let ReplRun { files, computes } = run;
         let State { session, generator } = self;
         // The files stay with the session also when the program does not run.
         session.add_files(files);
-        generator.check_target(module, &main)?;
+        generator.check_target(module)?;
         let place = Place::Later {
             computed: &generator.computed,
         };
@@ -201,7 +190,9 @@ impl Generator {
     fn new(modules: Vec<Module>) -> Generator {
         let mut generator = Generator {
             config: repl_config(),
-            shared: SHARED.map(|(module, name)| function(module, name)).into(),
+            shared: SHARED
+                .map(|(module, name)| wasm_function(module, name))
+                .into(),
             runtime: runtime_modules(),
             modules: vec![],
             lines: HashMap::new(),
@@ -231,12 +222,12 @@ impl Generator {
         get_module(&self.modules, name).expect("a module of the engine")
     }
 
-    /// Refuses the module `name` when its function `main` reaches a function that the
+    /// Refuses the module `name` when its `main` reaches a function that the
     /// target does not have, which the generation would only find in the code
     /// that the REPL wrote.
-    fn check_target(&self, name: &str, main: &str) -> Result<(), SgleamError> {
+    fn check_target(&self, name: &str) -> Result<(), SgleamError> {
         let module = self.module(name);
-        let main = get_function(module, main).expect("the main of a program");
+        let main = get_function(module, MAIN).expect("the main of a program");
         if main.implementations.supports(TARGET) {
             return Ok(());
         }
@@ -287,23 +278,15 @@ impl Generator {
     }
 }
 
-/// The function `name` of `module`.
-fn function(module: &str, name: &str) -> WasmFunction {
-    WasmFunction {
-        module: module.into(),
-        function: name.into(),
-    }
-}
-
 /// How a program of the REPL behaves: as the one of `sgleam run`, with the
 /// places and the names of the session in what it prints. It runs no test, so an
 /// `assert` calls nothing.
 fn repl_config() -> WebAssemblyConfig {
     WebAssemblyConfig {
         assert: None,
-        echo: Some(function(HOOKS, "print")),
-        inspect: Some(function(HOOKS, "show")),
-        start: Some(function(HOOKS, "start")),
+        echo: Some(wasm_function(HOOKS, "print")),
+        inspect: Some(wasm_function(HOOKS, "show")),
+        start: Some(wasm_function(HOOKS, "start")),
         ..webassembly_config()
     }
 }
@@ -352,7 +335,6 @@ mod tests {
             .compile_with_modules(
                 Rc::new(NullWarningEmitterIO),
                 &mut project.compiled_modules(),
-                &mut imbl::HashMap::new(),
             )
             .expect("compiled modules")
     }

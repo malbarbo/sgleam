@@ -113,9 +113,9 @@ fn tests_launcher(built: &Built, modules: &[(&Utf8Path, &Module)]) -> Result<Str
     ))
 }
 
-/// The argument, as a Gleam expression, that `try_main` passes to an `smain`
-/// of `kind`. The program reads stdin and the env from WASI when it starts,
-/// as `try_main` reads them.
+/// The argument, as a Gleam expression, that the launcher passes to an
+/// `smain` of `kind`. The program reads stdin and the env from WASI when it
+/// starts.
 fn smain_argument(kind: SmainKind) -> &'static str {
     match kind {
         SmainKind::NoArgument => "",
@@ -126,8 +126,8 @@ fn smain_argument(kind: SmainKind) -> &'static str {
 }
 
 /// The source of the launcher for `program`, which passes `argument` to its
-/// `smain`. It prints the result of `smain` as `try_main` does, with the
-/// printer that the type of the result picks, and runs a world or an animation.
+/// `smain`. The type of the result picks how it shows, and a world or an
+/// animation runs.
 fn smain_launcher(program: Program, argument: &str) -> String {
     let module = program.module;
     let smain = get_function(module, SMAIN).expect("a module with smain");
