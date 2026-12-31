@@ -268,6 +268,8 @@ fn run() -> Result<(), SgleamError> {
 
     set_bigint_enabled(!number);
 
+    // Only the tests set it, see `HostOptions::stepped_clock`.
+    let stepped_clock = std::env::var_os("SGLEAM_STEPPED_CLOCK").is_some();
     let options = match &command {
         Command::Run {
             display, players, ..
@@ -277,10 +279,12 @@ fn run() -> Result<(), SgleamError> {
         } => HostOptions {
             display: *display,
             players: *players,
+            stepped_clock,
         },
         Command::Server { .. } => HostOptions {
             display: DisplayMode::Session,
             players: None,
+            stepped_clock,
         },
         Command::Repl { display, .. }
         | Command::Test { display, .. }
@@ -288,6 +292,7 @@ fn run() -> Result<(), SgleamError> {
         | Command::WasmRepl { display, .. } => HostOptions {
             display: *display,
             players: None,
+            stepped_clock,
         },
         _ => HostOptions::default(),
     };

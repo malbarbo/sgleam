@@ -3825,6 +3825,53 @@ fn world_clamps_the_tick_rate_to_100() {
     assert!(out.contains("max\nTrue\n"), "{out}");
 }
 
+/// Each tick takes longer than the time between two of them, as on a machine
+/// that is late, and the stepped clock still shows a view for each.
+#[test]
+fn a_late_world_shows_each_tick_with_the_stepped_clock() {
+    let source = indoc! {"
+        import sgleam/fill
+        import sgleam/image
+        import sgleam/internal/system
+        import sgleam/world
+
+        fn wait(until: Int) -> Nil {
+          case system.unix_time_ms() >= until {
+            True -> Nil
+            False -> wait(until)
+          }
+        }
+
+        pub fn smain() {
+          world.create(0, fn(_) { image.square(10, fill.red) })
+          |> world.tick_rate(50)
+          |> world.on_tick(fn(ticks) {
+            wait(system.unix_time_ms() + 60)
+            echo ticks + 1 as \"tick\"
+          })
+          |> world.stop_when(fn(ticks) { ticks == 4 })
+        }
+    "};
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    std::fs::write(dir.path().join("game.gleam"), source).expect("write the module");
+    let output = sgleam()
+        .current_dir(dir.path())
+        .env("SGLEAM_STEPPED_CLOCK", "1")
+        .args(["wasm", "-d", "none", "game.gleam"])
+        .output()
+        .expect("run sgleam");
+    let out = String::from_utf8_lossy(&output.stdout);
+    let shown: Vec<&str> = out.lines().filter(|line| !line.contains("tick")).collect();
+    assert_eq!(
+        shown,
+        [
+            "Image", "1", "Image", "2", "Image", "3", "Image", "4", "Image"
+        ],
+        "{out}{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
 /// A terminal backend that `-d` names prints even when stdout is not a
 /// terminal, so the image itself goes out, and not the word `Image`.
 #[test]

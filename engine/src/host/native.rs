@@ -85,10 +85,18 @@ pub struct HostOptions {
     /// How many players a multiplayer world has, each in a window, or the
     /// fewest it takes when `None`.
     pub players: Option<NonZeroU32>,
+    /// With `DisplayMode::None`, a world does not follow the real time, see
+    /// `Clock::Stepped`. The tests of the binary ask for it.
+    pub stepped_clock: bool,
 }
 
 pub(super) fn players(options: HostOptions) -> Option<NonZeroU32> {
     options.players
+}
+
+/// The display of another mode ticks in the real time.
+pub(super) fn has_stepped_clock(options: HostOptions) -> bool {
+    options.stepped_clock && options.display == DisplayMode::None
 }
 
 /// The graphics of the terminal that `mode` asks for, or `None` to ask the

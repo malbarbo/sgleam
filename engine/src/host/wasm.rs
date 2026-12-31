@@ -45,6 +45,11 @@ pub(super) fn players(_options: HostOptions) -> Option<NonZeroU32> {
     None
 }
 
+/// The page follows the clock of its host.
+pub(super) fn has_stepped_clock(_options: HostOptions) -> bool {
+    false
+}
+
 /// The page has no choice to make about its displays.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct HostOptions;

@@ -15,12 +15,14 @@ fn sgleam() -> assert_cmd::Command {
 
 /// The binary is run from the directory of the file it is given, and given only
 /// its name — so a path in a diagnostic is the one a user of that file sees,
-/// and says nothing of where these tests keep it. Returns the stdout, the
+/// and says nothing of where these tests keep it. A world has the stepped clock,
+/// so a machine that is late shows the same frames. Returns the stdout, the
 /// stderr and the exit code of sgleam with `args`, which spaces separate.
 fn run(args: &str, file: &str) -> (String, String, Option<i32>) {
     let (dir, name) = file.rsplit_once('/').expect("a file in a directory");
     let out = sgleam()
         .current_dir(format!("{}/{dir}", env!("CARGO_MANIFEST_DIR")))
+        .env("SGLEAM_STEPPED_CLOCK", "1")
         .args(args.split(' '))
         .arg(name)
         .output()

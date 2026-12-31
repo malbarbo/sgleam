@@ -8,7 +8,7 @@
 
 #[cfg(not(target_arch = "wasm32"))]
 use std::cell::OnceCell;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -62,6 +62,21 @@ mod target;
 #[path = "host/native.rs"]
 mod target;
 
+/// The time since the host started, which times the ticks of a world.
+enum Clock {
+    Real {
+        start: Instant,
+    },
+    /// The time moves only in `Host::wait_event`, by what it would wait, so a
+    /// world prints the same on a machine that is late.
+    Stepped {
+        now: Cell<Duration>,
+    },
+}
+
+/// The time between two ticks of the display with `Clock::Stepped`.
+const STEPPED_FRAME: Duration = Duration::from_millis(16);
+
 /// The displays of one engine. The frames show the worlds, and on a native
 /// target the printer shows the images of the repl in the terminal.
 pub(crate) struct Host {
@@ -69,7 +84,7 @@ pub(crate) struct Host {
     frames: RefCell<Worlds>,
     /// True while the frames have a display.
     displaying: Arc<AtomicBool>,
-    start: Instant,
+    clock: Clock,
     // Empty until the first print, so the printer asks the terminal nothing
     // until a run prints an image. `None` inside means there is no terminal to
     // print to.
@@ -83,7 +98,15 @@ impl Host {
             options,
             frames: RefCell::new(Worlds::new("sgleam", move || target::stage_mode(options))),
             displaying: Arc::default(),
-            start: Instant::now(),
+            clock: if target::has_stepped_clock(options) {
+                Clock::Stepped {
+                    now: Cell::default(),
+                }
+            } else {
+                Clock::Real {
+                    start: Instant::now(),
+                }
+            },
             #[cfg(not(target_arch = "wasm32"))]
             printer: OnceCell::new(),
         }
@@ -98,7 +121,10 @@ impl Host {
 
     /// The time since the host started.
     pub fn elapsed(&self) -> Duration {
-        self.start.elapsed()
+        match &self.clock {
+            Clock::Real { start } => start.elapsed(),
+            Clock::Stepped { now } => now.get(),
+        }
     }
 
     /// True while the frames have a display, for a thread that would end the
@@ -223,6 +249,9 @@ impl Host {
     /// that are on. A scene shown after a tick goes out at the next one. It
     /// gives nothing when the time runs out.
     pub fn wait_event(&self, ms: u64) -> Vec<String> {
+        if let Clock::Stepped { now } = &self.clock {
+            return self.step(now, Duration::from_millis(ms));
+        }
         let end = Instant::now() + Duration::from_millis(ms);
         loop {
             // Short slices, so an interruption ends a long wait at once.
@@ -248,6 +277,22 @@ impl Host {
             if Instant::now() >= end || target::check_interrupt() {
                 return vec![];
             }
+        }
+    }
+
+    /// Moves the stepped clock `now` to the next tick of the display, if a
+    /// world is open and the tick comes within `wait`, and by `wait` otherwise.
+    /// Answers as `wait_event`.
+    fn step(&self, now: &Cell<Duration>, wait: Duration) -> Vec<String> {
+        let end = now.get() + wait;
+        let frames = now.get().as_millis() / STEPPED_FRAME.as_millis() + 1;
+        let frame = STEPPED_FRAME * frames as u32;
+        if self.frames.borrow().is_open() && frame <= end {
+            now.set(frame);
+            vec!["tick".into()]
+        } else {
+            now.set(end);
+            vec![]
         }
     }
 
