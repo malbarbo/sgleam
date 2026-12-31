@@ -155,6 +155,15 @@ pub fn repl_place(file: String, line: Int) -> Place {
   }
 }
 
+/// The place of the line `line` of the module `file` as the user reads it, which
+/// `in_file` gives for a file of the user.
+pub fn user_place(file: String, line: Int, in_file: fn() -> String) -> String {
+  case repl_place(file, line) {
+    File -> in_file()
+    Input(place) | Written(place) -> place
+  }
+}
+
 /// Calls `f`, with `repl_is_quiet` true until it returns, also for the code of
 /// an earlier program of the session.
 pub fn repl_quiet(f: fn() -> a) -> a {

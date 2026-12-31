@@ -24,7 +24,7 @@ pub fn print(failure: Failure, title: String, indent indent: String) -> Nil {
 }
 
 /// As `print`, for a failure in a place that the user does not know.
-pub fn print_without_place(failure: Failure, indent indent: String) -> Nil {
+fn print_without_place(failure: Failure, indent indent: String) -> Nil {
   wasi.println(indent <> "Error: " <> message(failure))
   print_details(failure, indent)
 }
@@ -41,15 +41,15 @@ fn print_details(failure: Failure, indent: String) -> Nil {
   })
 }
 
-/// Prints `failure` as an error at `place`, or at its place in the input of the
+/// Prints `failure` as an error at `in_file`, its place in a file, or at its place in the input of the
 /// user when the REPL runs it.
 pub fn print_error(
   failure: Failure,
-  place: String,
+  in_file: String,
   indent indent: String,
 ) -> Nil {
   case host.repl_place(failure.file, failure.line) {
-    host.File -> print(failure, "Error at " <> place, indent:)
+    host.File -> print(failure, "Error at " <> in_file, indent:)
     host.Input(place) -> print(failure, "Error at " <> place, indent:)
     // The repl wrote that line, so there is nowhere to point at.
     host.Written(_) -> print_without_place(failure, indent:)

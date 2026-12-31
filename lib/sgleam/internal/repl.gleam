@@ -8,11 +8,9 @@ import gleam/list
 import gleam/option.{type Option}
 import gleam/result
 import gleam/string
-import gleam/wasm/failure.{type Failure}
 import gleam/wasm/global
 import sgleam/internal/host
 import sgleam/internal/inspect
-import sgleam/internal/report
 import sgleam/internal/start
 import sgleam/internal/wasi
 
@@ -29,16 +27,12 @@ pub fn start(main: fn() -> a) -> Nil {
   })
 }
 
-/// As `start.start`, with the place of a failure in the input of the user.
+/// As `start.start`, for the first program of a session to share.
 @internal
 pub fn run(main: fn() -> Nil) -> Nil {
   // An earlier input leaves the names of its print.
   set_names([])
-  start.start_with(main, report)
-}
-
-fn report(failure: Failure) -> Nil {
-  report.print_error(failure, start.place(failure), indent: "")
+  start.start(main)
 }
 
 /// As `inspect.print`, with the place of the `echo` in the input of the user. It
@@ -52,9 +46,9 @@ pub fn print(
   case host.repl_is_quiet() {
     True -> Nil
     False -> {
-      let place = case host.repl_place(file, line) {
-        host.File -> inspect.place(file, line)
-        host.Input(place) | host.Written(place) -> place
+      let place = {
+        use <- host.user_place(file, line)
+        inspect.place(file, line)
       }
       inspect.print_at(place, message, value)
     }

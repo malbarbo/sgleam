@@ -113,9 +113,9 @@ fn run(
     }
     Ok(Error(shown)) -> {
       let indent = tests.indent()
-      let place = case host.repl_place(file, line) {
-        host.File -> tests.location(file, function, line)
-        host.Input(place) | host.Written(place) -> place
+      let place = {
+        use <- host.user_place(file, line)
+        tests.location(file, function, line)
       }
       wasi.println(indent <> "Failure at " <> place)
       list.each(shown, show(_, indent <> "  "))
