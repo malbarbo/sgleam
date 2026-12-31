@@ -1,7 +1,0 @@
----
-source: cli/tests/integration.rs
----
-STDOUT
-check_assert_none.gleam:7
-4
-STDERR
