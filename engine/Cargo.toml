@@ -83,3 +83,7 @@ libc = "0.2"
 [[bench]]
 name = "image"
 harness = false
+
+[[bench]]
+name = "session"
+harness = false
