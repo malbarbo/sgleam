@@ -231,7 +231,7 @@ impl Host {
         self.frames.borrow_mut().print_line(line)
     }
 
-    /// `system.wait_event` waits at most `ms` milliseconds for an input of a
+    /// `host.wait_event` waits at most `ms` milliseconds for an input of a
     /// player, a tick of the display, or the close of the display. For an
     /// input it gives the kind of the event, the number of the player, and
     /// the name of the key or of the pad input, then for a key the modifiers

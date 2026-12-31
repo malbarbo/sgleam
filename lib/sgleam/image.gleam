@@ -266,19 +266,13 @@ pub fn same(a: Image, b: Image) -> Bool {
   #(width, height) == dimension(b)
   && {
     a == b
-    || same_pixels(
-      a,
-      b,
+    || host.same_pixels(
+      encode(a),
+      encode(b),
       int.to_float(width) +. 1.0,
       int.to_float(height) +. 1.0,
     )
   }
-}
-
-/// sinteract draws `a` and `b` on a canvas of `width` by `height` and
-/// compares the pixels.
-fn same_pixels(a: Image, b: Image, width: Float, height: Float) -> Bool {
-  host.same_pixels(encode(a), encode(b), width, height)
 }
 
 pub fn centerf(img: Image) -> Pointf {
@@ -2192,28 +2186,11 @@ fn curve_controls(
 // **************************
 
 pub fn to_svg(img: Image) -> String {
-  svg_with_margin(img, 0.0)
-}
-
-/// The svg of `img` with one more column and one more row, where a thin
-/// outline on the right or bottom edge draws its line. DrRacket shows an
-/// image the same way.
-@internal
-pub fn to_repl_svg(img: Image) -> String {
-  svg_with_margin(img, 1.0)
-}
-
-fn svg_with_margin(img: Image, margin: Float) -> String {
-  image_to_svg(
-    img,
-    int.to_float(width(img)) +. margin,
-    int.to_float(height(img)) +. margin,
+  host.image_to_svg(
+    encode(img),
+    int.to_float(width(img)),
+    int.to_float(height(img)),
   )
-}
-
-/// sinteract draws `img` on a canvas of `width` by `height`.
-fn image_to_svg(img: Image, width: Float, height: Float) -> String {
-  host.image_to_svg(encode(img), width, height)
 }
 
 // **************************

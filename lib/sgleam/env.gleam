@@ -43,17 +43,5 @@ pub fn with_time(env: Env, time: Int) -> Env {
 /// world starts.
 @internal
 pub fn from_host() -> Env {
-  Env(args: host_args(), random: random.new(host_seed()), time: host_time())
-}
-
-fn host_args() -> List(String) {
-  wasi.args()
-}
-
-fn host_seed() -> Int {
-  wasi.seed()
-}
-
-fn host_time() -> Int {
-  wasi.time()
+  Env(args: wasi.args(), random: random.new(wasi.seed()), time: wasi.time())
 }

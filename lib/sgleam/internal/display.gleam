@@ -7,7 +7,8 @@ import sgleam/internal/host
 import sgleam/internal/wasi
 
 /// Prints `img` in the terminal. The canvas has one more column and one more
-/// row, for an outline on the right or bottom edge.
+/// row, where a thin outline on the right or bottom edge draws its line. DrRacket
+/// shows an image the same way.
 pub fn print_image(img: Image) -> Nil {
   host.print_image(image.encode(img), size(img, 1)) |> or_text
 }

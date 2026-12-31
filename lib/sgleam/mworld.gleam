@@ -5,7 +5,8 @@ import gleam/result
 import sgleam/env.{type Env}
 import sgleam/image.{type Image}
 import sgleam/internal/display
-import sgleam/internal/system
+import sgleam/internal/host
+import sgleam/internal/wasi
 import sgleam/key
 import sgleam/pad
 
@@ -182,30 +183,23 @@ pub fn keys_as_pad(world: MultiWorld(a), mapping: KeysAsPad) -> MultiWorld(a) {
   MultiWorld(..world, keys_as_pad: mapping)
 }
 
-/// A world, so the FFI can take the class of a world from it. The
-/// constructor of an opaque type stays out of the exports of the module.
-@internal
-pub fn variant() -> MultiWorld(Nil) {
-  create(Nil, min: 1, max: 1, to_image: fn(_, _) { image.empty })
-}
-
 /// Runs one shared state and draws its current view for every fixed player.
 /// The repl and `smain` call it for a world they return.
 @internal
 pub fn run(world: MultiWorld(a)) {
   let players =
-    system.open_mworld(world.min_players, world.max_players)
+    host.open_mworld(world.min_players, world.max_players)
     |> players_from_start
   let state = world.init(env.from_host(), players)
-  let start = system.elapsed_ms()
+  let start = wasi.elapsed()
   let running = Running(world:, players:, state:, start:, last_frame: start)
   show_players(running)
   run_loop(running, start_tick_clock(start, world.rate), False)
-  system.close_display()
+  host.close_display()
 }
 
 /// A world that runs, with the players of the match and the current state.
-/// `start` and `last_frame` are times of `system.elapsed_ms`.
+/// `start` and `last_frame` are times of `wasi.elapsed`.
 type Running(a) {
   Running(
     world: MultiWorld(a),
@@ -234,7 +228,7 @@ fn run_loop(running: Running(a), clock: TickClock, changed: Bool) -> Nil {
     Some(True) if changed -> show_players(running)
     Some(True) -> Nil
     _ ->
-      case system.wait_event(int.max(clock.deadline - system.elapsed_ms(), 0)) {
+      case host.wait_event(int.max(clock.deadline - wasi.elapsed(), 0)) {
         ["close"] -> Nil
         event -> {
           let #(running, clock, changed) =
@@ -254,7 +248,7 @@ fn turn(
   clock: TickClock,
   changed: Bool,
 ) -> #(Running(a), TickClock, Bool) {
-  let now = system.elapsed_ms()
+  let now = wasi.elapsed()
   let rate = running.world.rate
   let #(running, ticked, clock) = case now >= clock.deadline {
     True -> {

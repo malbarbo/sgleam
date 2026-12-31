@@ -15,21 +15,6 @@ pub fn elapsed_ms() -> Int {
   wasi.elapsed()
 }
 
-pub fn wait_event(ms: Int) -> List(String) {
-  host.wait_event(ms)
-}
-
-/// Starts a world, and returns the number and the nickname of each player, one
-/// after the other.
-pub fn open_mworld(min_players: Int, max_players: Int) -> List(String) {
-  host.open_mworld(min_players, max_players)
-}
-
-/// Ends the display of a world or of an animation.
-pub fn close_display() -> Nil {
-  host.close_display()
-}
-
 /// Returns #(width, height) for a piece of text in `font`.
 pub fn text_metrics(text: String, font: Font) -> #(Float, Float) {
   host.text_metrics(font.encode_text(<<>>, text, font))

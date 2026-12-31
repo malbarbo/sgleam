@@ -2,7 +2,8 @@ import gleam/int
 import sgleam/env.{type Env}
 import sgleam/image.{type Image}
 import sgleam/internal/display
-import sgleam/internal/system
+import sgleam/internal/host
+import sgleam/internal/wasi
 import sgleam/key
 import sgleam/mworld
 import sgleam/pad
@@ -15,23 +16,17 @@ pub fn animation(create_image: fn(Int) -> Image) -> Animation {
   Animation(create_image)
 }
 
-/// An animation, so the FFI can take the class of an animation from it.
-@internal
-pub fn animation_variant() -> Animation {
-  animation(fn(_) { image.empty })
-}
-
 /// Runs `animation`. The repl and `smain` call it for an animation they
 /// return.
 @internal
 pub fn run_animation(animation: Animation) -> Nil {
   animate_loop(animation.create_image, 1000 / 28, 0)
-  system.close_display()
+  host.close_display()
 }
 
 fn animate_loop(create_image: fn(Int) -> Image, delay: Int, frame: Int) -> Nil {
   frame |> create_image |> display.show_image
-  case closed_before(system.elapsed_ms() + delay) {
+  case closed_before(wasi.elapsed() + delay) {
     True -> Nil
     False -> animate_loop(create_image, delay, frame + 1)
   }
@@ -40,7 +35,7 @@ fn animate_loop(create_image: fn(Int) -> Image, delay: Int, frame: Int) -> Nil {
 /// Returns `True` if the display closes before `deadline`, `False` otherwise.
 /// The keys that arrive meanwhile go unused.
 fn closed_before(deadline: Int) -> Bool {
-  case system.wait_event(int.max(deadline - system.elapsed_ms(), 0)) {
+  case host.wait_event(int.max(deadline - wasi.elapsed(), 0)) {
     ["close"] -> True
     [] -> False
     _ -> closed_before(deadline)
@@ -154,13 +149,6 @@ fn without_player(handler: fn(a, e) -> a) -> fn(a, mworld.Player, e) -> a {
 pub fn keys_as_pad(world: World(a), mapping: KeysAsPad) -> World(a) {
   let World(inner) = world
   World(mworld.keys_as_pad(inner, mapping))
-}
-
-/// A world, so the FFI can take the class of a world from it. The
-/// constructor of an opaque type stays out of the exports of the module.
-@internal
-pub fn variant() -> World(Nil) {
-  create(Nil, fn(_) { image.empty })
 }
 
 /// Runs `world`. The repl and `smain` call it for a world they return.
