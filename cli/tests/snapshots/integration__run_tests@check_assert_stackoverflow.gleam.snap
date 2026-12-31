@@ -12,7 +12,7 @@ Running tests...
     Stack overflow
       at forever (check_assert_stackoverflow.gleam:2)
       ...
-2 tests, 0 successes, 0 failures and 2 errors.
+4 tests, 2 successes, 0 failures and 2 errors.
 
 Every part of the code ran in some example.
 STDERR

@@ -72,10 +72,4 @@ fn check_image(snapshot: &str, args: &str, file: &str) {
     assert_snapshot!(snapshot, out);
 }
 
-/// An image is the same on the two targets, so the WebAssembly one has the
-/// snapshot that `run_images` has for the JavaScript one.
-fn check_wasm_image(_: &str, args: &str, file: &str) {
-    check_image("run_images", args, file);
-}
-
 include!(concat!(env!("OUT_DIR"), "/file_tests.rs"));

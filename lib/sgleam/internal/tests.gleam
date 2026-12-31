@@ -1,5 +1,5 @@
 //// Runs the tests of a program on the WebAssembly target. The launcher of
-//// `sgleam wasm-test` calls `run`, and the compilation of the user's package
+//// `sgleam test` calls `run`, and the compilation of the user's package
 //// calls `run_assert` for each `assert`.
 
 import gleam/dynamic
@@ -60,9 +60,7 @@ pub fn run_assert(
   }
 }
 
-/// Runs each test, a file, the name of a function and the function, as
-/// `sgleam test` runs the `_examples` functions on the JavaScript target.
-/// A failure in the function outside an `assert` is an error, and ends the
+/// Runs each test, a file, the name of a function and the function. A failure in the function outside an `assert` is an error, and ends the
 /// test. Returns `True` if every test passed, `False` otherwise. It prints
 /// nothing when there are no tests.
 pub fn run(tests: List(#(String, String, fn() -> Nil))) -> Bool {

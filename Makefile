@@ -76,8 +76,8 @@ test-rs:
 test-wasm: wasm
 	deno test --config wasm/tests/deno.json --allow-read wasm/tests/
 
-# Runs the CLI integration tests against both the native binary and the Deno
-# WASM wrapper, asserting both backends produce identical output. Requires
+# Runs the CLI integration tests against both the native binary, on swasm, and the
+# Deno WASM wrapper, on V8, asserting that they print the same. Requires
 # the wasm32-wasip1 target and Deno. CI should enable this only on one
 # platform (e.g., Linux) to avoid redundant WASM runs across the matrix.
 test-wasm-cli: wasm-test

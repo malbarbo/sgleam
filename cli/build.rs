@@ -13,17 +13,14 @@ fn main() {
     // Each row is the directory, the snapshot, the arguments before the file,
     // the function of `integration.rs` that runs the test, and the files to
     // keep. With `-d none` a world opens no display, and prints the word
-    // `Image` for each frame. A file that needs what the webassembly backend
-    // does not support shows the error that says so. An image is a whole
-    // snapshot of its own: the svg, and nothing around it.
+    // `Image` for each frame. A file that needs what the target does not have
+    // shows the error that says so. An image is a whole snapshot of its own:
+    // the svg, and nothing around it.
     #[rustfmt::skip]
     let rows = [
         ("tests/inputs", "run_file", "run -d none", "check", all),
         ("tests/inputs", "run_tests", "test -d none", "check_test", checks),
         ("tests/images", "run_images", "run -d none", "check_image", all),
-        ("tests/images", "run_images_wasm", "wasm -d none", "check_wasm_image", all),
-        ("tests/inputs", "run_wasm", "wasm -d none", "check", all),
-        ("tests/inputs", "test_wasm", "wasm-test -d none", "check_test", checks),
         ("tests/inputs", "check_file", "check", "check", reserved),
     ];
     for (dir, snapshot, args, check, keep) in rows {
@@ -101,10 +98,6 @@ fn tests(
         // `.invalid.gleam` is a file name, and the test is named after it.
         if ident.contains("__") {
             let _ = writeln!(src, "#[allow(non_snake_case)]");
-        }
-        // The deep recursion needs a stack the other platforms do not give it.
-        if name.contains("stackoverflow") {
-            let _ = writeln!(src, r#"#[cfg(target_os = "linux")]"#);
         }
         // The image snapshots are long and many; CI runs them with --ignored.
         if dir == "tests/images" {

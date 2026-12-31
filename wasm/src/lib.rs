@@ -16,6 +16,8 @@ use engine::{
     shell::{self, Shell},
     webassembly::{WebAssemblyEngine, new_page_repl},
 };
+#[cfg(feature = "wasm-backend")]
+use engine::{gleam::WebAssemblyBuild, webassembly};
 use gleam_core::{
     build::{Module, Target},
     webassembly::Once,
@@ -241,31 +243,23 @@ fn has_examples(module: &Module) -> bool {
     }
 }
 
-/// Compiles `code` as `user.gleam`, as the commands of the CLI compile a
-/// file, and gives the project with its modules.
+/// Compiles the `code_len` bytes at `code_ptr` as `user.gleam`, as the commands of
+/// the CLI compile a file, and shows the warnings.
 #[cfg(feature = "wasm-backend")]
 unsafe fn compile_user(
     code_ptr: *mut u8,
     code_len: usize,
-    config_ptr: *mut u8,
-    config_len: usize,
-) -> Result<(Project, Vec<Module>), SgleamError> {
-    // SAFETY: the caller has the two texts.
-    let (source, config) = unsafe { (text(code_ptr, code_len), text(config_ptr, config_len)) };
-    configure(Config::new(&config));
-
-    let mut project = Project::default();
-    project.write_source(USER_FILE, &source);
-    let modules = project.compile(false).map_err(SgleamError::Gleam)?;
-    Ok((project, modules))
+) -> Result<WebAssemblyBuild, SgleamError> {
+    // SAFETY: the caller has the text.
+    let source = unsafe { text(code_ptr, code_len) };
+    Ok(WebAssemblyBuild::of_source(USER_FILE, &source, false)?)
 }
 
-/// The exit code of a command: 0 if `result` is `Ok`, 1 after showing the
-/// error otherwise.
+/// The exit code of a command, after showing the error of `result`.
 #[cfg(feature = "wasm-backend")]
-fn exit_code(result: Result<(), SgleamError>) -> u32 {
+fn exit_code(result: Result<u8, SgleamError>) -> u32 {
     match result {
-        Ok(()) => 0,
+        Ok(code) => code.into(),
         Err(err) => {
             show_error(&err);
             1
@@ -273,52 +267,29 @@ fn exit_code(result: Result<(), SgleamError>) -> u32 {
     }
 }
 
-/// Runs the `main` or the `smain` of `code`, as `sgleam run` does. Returns 0
-/// if the program ran to the end, 1 otherwise. Only the `wasm/sgleam.ts`
-/// wrapper calls it. The page never does.
+/// Runs the `main` or the `smain` of `code`, as `sgleam run` does, and returns
+/// its exit code. Only the `wasm/sgleam.ts` wrapper calls it. The page never does.
 #[cfg(feature = "wasm-backend")]
 #[unsafe(no_mangle)]
-unsafe extern "C" fn run(
-    code_ptr: *mut u8,
-    code_len: usize,
-    config_ptr: *mut u8,
-    config_len: usize,
-) -> u32 {
+unsafe extern "C" fn run(code_ptr: *mut u8, code_len: usize) -> u32 {
     init::<Session>();
     exit_code(
-        unsafe { compile_user(code_ptr, code_len, config_ptr, config_len) }.and_then(
-            |(project, modules)| {
-                let module = get_module(&modules, USER).expect("the module of the page");
-                let program = engine::program::Program {
-                    modules: &modules,
-                    module,
-                    path: USER_FILE.into(),
-                };
-                engine::run::run_module(&project, program, HostOptions, vec![])
-            },
-        ),
+        unsafe { compile_user(code_ptr, code_len) }
+            .and_then(|build| webassembly::run_main(&build, HostOptions, &[])),
     )
 }
 
-/// Runs the examples of `code`, as `sgleam test --no-coverage` does. Returns
-/// 0 if every example passed, 1 otherwise. Only the `wasm/sgleam.ts` wrapper
-/// calls it. The page runs the examples through `repl_new`.
+/// Runs the examples of `code`, as `sgleam test --no-coverage` does, and returns
+/// its exit code. Only the `wasm/sgleam.ts` wrapper calls it. The page runs the
+/// examples through `repl_new`.
 #[cfg(feature = "wasm-backend")]
 #[unsafe(no_mangle)]
-unsafe extern "C" fn test(
-    code_ptr: *mut u8,
-    code_len: usize,
-    config_ptr: *mut u8,
-    config_len: usize,
-) -> u32 {
+unsafe extern "C" fn test(code_ptr: *mut u8, code_len: usize) -> u32 {
     init::<Session>();
     exit_code(
-        unsafe { compile_user(code_ptr, code_len, config_ptr, config_len) }.and_then(
-            |(project, modules)| {
-                let module = get_module(&modules, USER).expect("the module of the page");
-                run_modules_tests(&project, &[(Utf8Path::new(USER_FILE), module)], HostOptions)
-            },
-        ),
+        unsafe { compile_user(code_ptr, code_len) }.and_then(|build| {
+            webassembly::run_test(&build, &[USER_FILE.into()], HostOptions, false).1
+        }),
     )
 }
 
@@ -330,12 +301,7 @@ unsafe extern "C" fn test(
 /// warnings the REPL treats as noise.
 #[cfg(feature = "wasm-backend")]
 #[unsafe(no_mangle)]
-unsafe extern "C" fn check(
-    code_ptr: *mut u8,
-    code_len: usize,
-    config_ptr: *mut u8,
-    config_len: usize,
-) -> u32 {
+unsafe extern "C" fn check(code_ptr: *mut u8, code_len: usize) -> u32 {
     init::<Session>();
-    exit_code(unsafe { compile_user(code_ptr, code_len, config_ptr, config_len) }.map(|_| ()))
+    exit_code(unsafe { compile_user(code_ptr, code_len) }.map(|_| 0))
 }

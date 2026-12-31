@@ -137,11 +137,11 @@ jobs:
             x86_64-pc-windows-msvc)
               7z x "$ASSET"
               ./sgleam.exe --version
-              ./sgleam.exe wasm -d none cli/tests/inputs/hello_world.gleam ;;
+              ./sgleam.exe run -d none cli/tests/inputs/hello_world.gleam ;;
             *)
               tar -xvzf "$ASSET"
               ./sgleam --version
-              ./sgleam wasm -d none cli/tests/inputs/hello_world.gleam ;;
+              ./sgleam run -d none cli/tests/inputs/hello_world.gleam ;;
           esac
 
       - name: Ensure the binary opens a window

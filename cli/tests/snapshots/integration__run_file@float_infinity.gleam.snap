@@ -3,11 +3,11 @@ source: cli/tests/integration.rs
 ---
 STDOUT
 float_infinity.gleam:6
-//js(Infinity)
+Infinity.0
 float_infinity.gleam:7
-"//js(Infinity)"
+"Infinity.0"
 float_infinity.gleam:8
-"//js(-Infinity)"
+"-Infinity.0"
 float_infinity.gleam:9
-"//js(NaN)"
+"NaN.0"
 STDERR

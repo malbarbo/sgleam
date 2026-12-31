@@ -22,13 +22,13 @@ What is open, one line each, with where its detail lives.
   with `target=webassembly`. To make it the default, it needs
   `:debug`, and then `rquickjs` leaves the browser ("Steps" of
   `plans/009-wasm-browser-repl.md`).
-- **wasm-repl, two changes in swasm for a long session**: an input takes a
+- **repl, two changes in swasm for a long session**: an input takes a
   stack of 1 MiB that nothing uses, as a call between instances makes one, and on
   Windows it is memory that no other program can have. A program
   that publishes nothing stays loaded, as swasm ends no linked instance before
   the first one ("The address space" and "Options" of
   `plans/done/012-shared-functions-in-a-session.md`).
-- **wasm-repl, a line that a stack overflow leaves out**: a call of any import
+- **repl, a line that a stack overflow leaves out**: a call of any import
   counts as a call of another program (`reaches` in
   `engine/src/webassembly/swasm/call_sites.rs`), so a function with an `echo` in
   one line and a closure of another input in the next shows no line. The name of
@@ -48,21 +48,12 @@ What is open, one line each, with where its detail lives.
   first program again, up to 40 ms. Both are the same in every session, so the
   engine could keep them. The examples take about 47 ms more, as they are a
   program of their own and not a later one of the session.
-- **wasm-repl, the memory of a long session**: `State::run` of
+- **repl, the memory of a long session**: `State::run` of
   `engine/src/webassembly/repl.rs` keeps the module of every expression, about
   27 kB for `1 + 2`. One that computes no value could go after its run.
 - **repl, what differs between the targets**: `engine/src/repl.rs` asks for the
   target in seven functions. One type could have the code that the REPL writes
   for each target.
-- **wasm-repl, a hint that can be wrong**: an input with a function that has no
-  WebAssembly version is told to run in `sgleam repl`, also when the function
-  has no JavaScript version (`InputNotSupported` in `engine/src/error.rs`).
-- **Coverage on JavaScript, a file without marks that imports one that has**:
-  `sgleam test top.gleam words.gleam` ends with "Fatal bug! ... is_same_file
-  unimplemented" when `top` imports `sign`, which was not given, and `sign`
-  imports `words` (`engine/tests/coverage/`). The second compile takes `sign`
-  again, and `rewrite_source` deletes only the files of the marked ones.
-  `--no-coverage` and `wasm-test` run it, and it goes away with QuickJS.
 - **wasm, documents**: bring the top of `plans/done/002-wasm-review.md` up to
   date, and the decision about the native build in
   `plans/009-wasm-browser-repl.md`.
@@ -75,15 +66,6 @@ What is open, one line each, with where its detail lives.
   the stack (`quickjs.c:2761`), so the engine's `JS_SetMaxStackSize` does not
   hold there. simplecode recreates the instance and the student loses the
   REPL entries. Step 9 of the wasm work takes QuickJS out of the browser.
-- **Ctrl-C while writing to a full stdout** does not stop `sgleam run`: the
-  write waits for a reader, and the handler only raises a flag. A `smain`
-  that returns a string of 200,000 characters, with nobody reading stdout,
-  shows it. `sgleam wasm` ends the process 200 ms after the Ctrl-C
-  (`engine/src/webassembly/ticker.rs`). One fix moves that thread out of
-  `webassembly/` for `sgleam run` too, but the exit skips `close_frames`,
-  which gives the terminal back after a world. Another writes stdout from a
-  thread, and the program waits in slices, as `read_lines` in
-  `engine/src/quickjs.rs` does for stdin.
 - **`sgleam server` on Windows** fails with `StageError::NoSession`:
   sinteract opens the session only on fd 3 and fd 4, which exist on Unix and
   WASI but not on Windows.
@@ -97,12 +79,10 @@ What is open, one line each, with where its detail lives.
 - **Errors that a program can not handle**: a program of sgleam should never
   fail, except when memory runs out, and every error should be a value that
   the program can handle. A stdin that is not UTF-8 or that fails to read
-  cuts the input of `smain`, with a message on stderr in `sgleam run` and
-  none in `sgleam wasm`, and a failed write to stdout exits with 1 in
-  `sgleam run` and with 0 in `sgleam wasm`. One option is `\u{FFFD}` in the
+  cuts the input of `smain`, with no message, and a failed write to stdout
+  exits with 0. One option is `\u{FFFD}` in the
   place of invalid bytes, and a new signature of `smain` that receives a
-  `Result` for an error of reading (`lib/sgleam/internal/wasi.gleam`,
-  `getline` in `engine/src/quickjs.rs`).
+  `Result` for an error of reading (`lib/sgleam/internal/wasi.gleam`).
 - **swasm, the line of each call in a stack overflow**: the fast interpreter
   has no map from its code to the offsets of the module, so a function with
   calls on two lines shows no line. The map is a change in swasm ("Options
@@ -119,8 +99,8 @@ What is open, one line each, with where its detail lives.
 
 ## Checks
 
-- **wasm, the embedded engine**: the exit code in the `run_wasm` and
-  `test_wasm` snapshots, and a trap and an interrupt in the binary of
+- **wasm, the embedded engine**: the exit code in the `run_file` and
+  `run_tests` snapshots, and a trap and an interrupt in the binary of
   `make release-min` ("What landed" of `plans/done/004-wasmtime.md`).
 - Crate-wide `#![allow]` in `engine/src/lib.rs`, `engine/build.rs`,
   `cli/src/main.rs` and `wasm/src/lib.rs`: move each to the items that need
@@ -129,8 +109,8 @@ What is open, one line each, with where its detail lives.
 - The default features of the dependencies of `engine/Cargo.toml`, such as
   those of `thiserror`, `flate2`, `imbl` and `tar`: turn off the ones sgleam
   does not use.
-- `wasm_interrupt_stops_the_message_of_a_failure` in `cli/tests/cli.rs`
+- `run_interrupt_stops_the_message_of_a_failure` in `cli/tests/cli.rs`
   sleeps 1 s and passes too when the Ctrl-C comes before the program blocks
   on the message of the failure, so it may not test what its name says.
-- `interrupt_wasm` in `cli/tests/cli.rs` reads the first line with no
+- `interrupt_run` in `cli/tests/cli.rs` reads the first line with no
   deadline, so a program that never prints it hangs the test.

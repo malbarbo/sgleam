@@ -291,6 +291,12 @@ the REPL now share the code of the checks, so an input with one no longer takes 
       `sgleam run` that writes to a full stdout, an item of `PENDING.md`.
     - `cli/build.rs` keeps the files `stackoverflow` for Linux only, for the stack of
       QuickJS. Try them on the five targets.
+    Done, on Linux. The new snapshots of `run` and `test` are the ones that `wasm`
+    and `wasm-test` had. A Ctrl-C now ends a `sgleam run` that writes to a full
+    stdout. The files `stackoverflow` run on every target, which only the CI can
+    show. The code that the page reaches has to read no file: with it the libc looks
+    for the directories of the host in each `close`
+    (`WebAssemblyBuild::empty`).
 11. The page: WebAssembly without the key `target`. `target=javascript` is an
     error that says so. The page ignores `bigint`, as `ENGINE.md` of simplecode asks
     of a key that an engine does not know, and simplecode never sent it. It needs a
@@ -351,6 +357,11 @@ comes only after the page of step 11 ran in simplecode.
   own, and the check goes on. On JavaScript it is an error of the check.
 - A failure of `check.eq` shows an image as text, and only `check.same` draws it.
 - `assert check.eq(1, 2)` shows no value under the `assert`, only under the check.
+- A 64-bit unsigned segment of a bit array gives all its bits, where JavaScript cut
+  it to 52 with a warning (`main_int_overflow_bit_array`).
+- A stdin that is not UTF-8 cuts the input of `smain` with no message, and a failed
+  write to stdout exits with 0. JavaScript shows a message for the first, and exits
+  with 1 for the second. `PENDING.md` has it, waiting for a decision of the user.
 - `NaN` and the infinities show as `NaN.0` and `Infinity.0`, and not as
   `//js(NaN)`. Accepted in 009.
 - An `Int` of more than 4,194,240 bits fails. QuickJS fails sooner, between 832,000

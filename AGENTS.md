@@ -227,23 +227,26 @@ their language, as "Project" says.
 
 sgleam is a version of Gleam for students: a REPL, a runner for single
 files, and libraries for images and interactive programs. It compiles Gleam
-with a fork of the Gleam compiler and runs the JavaScript on QuickJS, in a
-native binary and in the browser.
+with a fork of the Gleam compiler for WebAssembly, and runs it on swasm in the
+native binary and on the engine of the browser in the page. The page runs
+JavaScript on QuickJS without `target=webassembly`, until step 11 of
+`plans/014-remove-quickjs.md`.
 
 ### Layout
 
-- `engine/`: compiles Gleam and runs the JavaScript on QuickJS.
+- `engine/`: compiles Gleam and runs it.
   `engine/tests/` is for what needs a REPL in the test's own process.
 - `engine/src/program.rs`: what a file has to run, on any target.
   `engine/src/run.rs` runs it on JavaScript.
-- `engine/src/webassembly_program.rs`: builds the program of `sgleam wasm`.
+- `engine/src/webassembly_program.rs`: builds the program of `sgleam run`
+  and of `sgleam test`.
   `engine/src/webassembly.rs` runs it on swasm. The crates `srepl` and
   `swasm` are of the same author.
 - `engine/src/webassembly/page.rs`: runs the programs on the page, on the
   WebAssembly of the browser.
 - `engine/src/shell.rs`: the `:` commands and the keys of the REPL, over the
   shell of `srepl`, for the terminal and for the page.
-- `engine/src/webassembly/repl.rs`: the engine of `sgleam wasm-repl`, which
+- `engine/src/webassembly/repl.rs`: the engine of `sgleam repl`, which
   runs on swasm, and of the page with `target=webassembly`.
 - `cli/`: the `sgleam` binary. `cli/tests/integration.rs` has one test per
   file under `cli/tests/inputs` and `cli/tests/images`; `cli/build.rs`
@@ -277,7 +280,8 @@ Every build needs a C compiler, which on Windows is clang-cl, and the target
 runtime: `rustup target add wasm32-unknown-unknown`.
 `make test-rs` takes about 50 s once the tests are built. Run `make test`
 and the ignored tests at the end of a plan or a wave.
-The tests of the CLI also run each session of the REPL on `sgleam wasm-repl`.
+`make test-wasm-cli` also runs each session of the tests of the CLI on the
+binary of the browser.
 
 ### Conventions in the code
 

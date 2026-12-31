@@ -19,18 +19,13 @@ use engine::{
     engine::Engine,
     error::{SgleamError, color_stdout, show_error},
     format,
-    gleam::{self, Project, copy_files_and_build, find_imports},
+    gleam::{self, WebAssemblyBuild, find_imports},
     host::{DisplayMode, HostOptions, check_display},
-    quickjs::QuickJsEngine,
     repl::Repl,
-    run::{run_main, run_test, run_test_coverage},
     shell::{self, Arg, Command as ShellCommand, Outcome, Status, welcome_message},
     webassembly,
 };
-use gleam_core::{
-    error::{FileIoAction, FileIoCause, FileKind},
-    javascript::set_bigint_enabled,
-};
+use gleam_core::error::{FileIoAction, FileIoCause, FileKind};
 use repl_reader::Theme;
 use std::{
     cell::{Cell, RefCell},
@@ -38,12 +33,6 @@ use std::{
     rc::Rc,
     time::Duration,
 };
-
-fn number_arg() -> impl bpaf::Parser<bool> {
-    bpaf::short('n')
-        .help("Use Number instead of BigInt for integers")
-        .switch()
-}
 
 fn display_arg() -> impl bpaf::Parser<DisplayMode> {
     bpaf::short('d')
@@ -73,8 +62,6 @@ enum Command {
     /// Start interactive REPL (default).
     #[bpaf(command)]
     Repl {
-        #[bpaf(external(number_arg))]
-        number: bool,
         #[bpaf(external(display_arg))]
         display: DisplayMode,
         /// Suppress welcome message.
@@ -87,8 +74,6 @@ enum Command {
     /// Execute a program.
     #[bpaf(command)]
     Run {
-        #[bpaf(external(number_arg))]
-        number: bool,
         #[bpaf(external(display_arg))]
         display: DisplayMode,
         #[bpaf(external(players_arg))]
@@ -103,62 +88,13 @@ enum Command {
     /// Run a program as the engine of a game server, on fd 3 and fd 4.
     #[bpaf(command, hide)]
     Server {
-        #[bpaf(external(number_arg))]
-        number: bool,
         /// Gleam file to run.
         #[bpaf(positional("FILE"))]
         file: String,
-    },
-    /// Run a program on the webassembly backend.
-    #[bpaf(command, hide)]
-    Wasm {
-        #[bpaf(external(display_arg))]
-        display: DisplayMode,
-        #[bpaf(external(players_arg))]
-        players: Option<NonZeroU32>,
-        /// Gleam file to run.
-        #[bpaf(positional("FILE"))]
-        file: String,
-        /// Arguments for the program.
-        #[bpaf(positional("ARG"), many)]
-        args: Vec<String>,
-    },
-    /// Run a program for a game server on the webassembly backend.
-    #[bpaf(command("wasm-server"), hide)]
-    WasmServer {
-        /// Gleam file to run.
-        #[bpaf(positional("FILE"))]
-        file: String,
-    },
-    /// Start the interactive REPL on the webassembly backend.
-    #[bpaf(command("wasm-repl"), hide)]
-    WasmRepl {
-        #[bpaf(external(display_arg))]
-        display: DisplayMode,
-        /// Suppress welcome message.
-        #[bpaf(short)]
-        quiet: bool,
-        /// File to load before the REPL starts.
-        #[bpaf(positional("FILE"))]
-        file: Option<String>,
-    },
-    /// Run tests on the webassembly backend.
-    #[bpaf(command("wasm-test"), hide)]
-    WasmTest {
-        #[bpaf(external(display_arg))]
-        display: DisplayMode,
-        /// Do not show the code that no example ran.
-        #[bpaf(long("no-coverage"))]
-        no_coverage: bool,
-        /// Gleam files to test.
-        #[bpaf(positional("FILE"), some("expected a file to test"))]
-        files: Vec<String>,
     },
     /// Run tests.
     #[bpaf(command)]
     Test {
-        #[bpaf(external(number_arg))]
-        number: bool,
         #[bpaf(external(display_arg))]
         display: DisplayMode,
         /// Do not show the code that no example ran.
@@ -181,8 +117,6 @@ enum Command {
     /// Check source code (compile only).
     #[bpaf(command)]
     Check {
-        #[bpaf(external(number_arg))]
-        number: bool,
         /// Gleam file to check.
         #[bpaf(positional("FILE"))]
         file: String,
@@ -197,13 +131,11 @@ enum Command {
 }
 
 fn cli() -> bpaf::OptionParser<Option<Command>> {
-    let number = number_arg();
     let display = display_arg();
     let players = players_arg();
     let file = bpaf::positional::<String>("FILE");
     let args = bpaf::positional::<String>("ARG").many();
     let file_as_run = bpaf::construct!(Command::Run {
-        number,
         display,
         players,
         file,
@@ -261,45 +193,27 @@ fn run() -> Result<(), SgleamError> {
         }
     };
     let command = command.unwrap_or(Command::Repl {
-        number: false,
         display: DisplayMode::Auto,
         file: None,
         quiet: false,
     });
-
-    let number = matches!(
-        &command,
-        Command::Repl { number: true, .. }
-            | Command::Run { number: true, .. }
-            | Command::Server { number: true, .. }
-            | Command::Test { number: true, .. }
-            | Command::Check { number: true, .. }
-    );
-
-    set_bigint_enabled(!number);
 
     // Only the tests set it, see `HostOptions::stepped_clock`.
     let stepped_clock = std::env::var_os("SGLEAM_STEPPED_CLOCK").is_some();
     let options = match &command {
         Command::Run {
             display, players, ..
-        }
-        | Command::Wasm {
-            display, players, ..
         } => HostOptions {
             display: *display,
             players: *players,
             stepped_clock,
         },
-        Command::Server { .. } | Command::WasmServer { .. } => HostOptions {
+        Command::Server { .. } => HostOptions {
             display: DisplayMode::Session,
             players: None,
             stepped_clock,
         },
-        Command::Repl { display, .. }
-        | Command::Test { display, .. }
-        | Command::WasmTest { display, .. }
-        | Command::WasmRepl { display, .. } => HostOptions {
+        Command::Repl { display, .. } | Command::Test { display, .. } => HostOptions {
             display: *display,
             players: None,
             stepped_clock,
@@ -321,47 +235,29 @@ fn run() -> Result<(), SgleamError> {
             show_help(crate::command().to_options(), &[&name, "--help"]);
             Ok(())
         }
-        Command::Repl { file, quiet, .. } => {
-            run_interactive(quiet, || repl(&file_to_load(file)?, options))
-        }
-        Command::Run { file, args, .. } => run_file(file, options, args),
-        Command::Server { file, .. } => run_file(file, options, vec![]),
+        Command::Repl { file, quiet, .. } => run_interactive(quiet, || {
+            let build = WebAssemblyBuild::new(&file_to_load(file)?)?;
+            webassembly::new_repl(build, options, webassembly::Io::std())
+        }),
+        Command::Run { file, args, .. } => run_file(file, options, &args),
+        Command::Server { file } => run_file(file, options, &[]),
         Command::Test {
             files, no_coverage, ..
         } => {
             let user_files = user_modules(files)?;
             let files = find_imports(user_files.clone())?;
-            if no_coverage {
-                run_test(&user_files, &files, options)
-            } else {
-                test_coverage(&user_files, &files, options)
-            }
+            let build = WebAssemblyBuild::new(&files)?;
+            let (coverage, result) =
+                webassembly::run_test(&build, &user_files, options, !no_coverage);
+            show_coverage(coverage);
+            exit_on_failure(result?);
+            Ok(())
         }
         Command::Format { check, files } => {
             let paths = files.into_iter().map(Utf8PathBuf::from).collect();
             Ok(format::run(check, paths)?)
         }
-        Command::Check { file, .. } => Ok(gleam::check(&with_imports(file)?)?),
-        Command::Wasm { file, args, .. } => {
-            exit_on_failure(webassembly::run_main(&with_imports(file)?, options, &args)?);
-            Ok(())
-        }
-        Command::WasmServer { file } => {
-            exit_on_failure(webassembly::run_main(&with_imports(file)?, options, &[])?);
-            Ok(())
-        }
-        Command::WasmTest {
-            files, no_coverage, ..
-        } => {
-            let user_files = user_modules(files)?;
-            let files = find_imports(user_files.clone())?;
-            let (coverage, result) =
-                webassembly::run_test(&user_files, &files, options, !no_coverage);
-            show_coverage(coverage);
-            exit_on_failure(result?);
-            Ok(())
-        }
-        Command::WasmRepl { file, quiet, .. } => run_wasm_repl(file, quiet, options),
+        Command::Check { file } => Ok(gleam::check(&with_imports(file)?)?),
     }
 }
 
@@ -372,21 +268,9 @@ fn exit_on_failure(code: u8) {
     }
 }
 
-/// Runs the examples and then shows the code that no example ran. A run
-/// with no files to show, as one that does not compile or that Ctrl-C
-/// stops, shows nothing. A coverage that failed is an error of its own, and
-/// the exit code comes from the examples alone.
-fn test_coverage(
-    user_files: &[Utf8PathBuf],
-    paths: &[Utf8PathBuf],
-    options: HostOptions,
-) -> Result<(), SgleamError> {
-    let (coverage, result) = run_test_coverage(user_files, paths, options);
-    show_coverage(coverage);
-    result
-}
-
-/// Shows the code that no example ran, if the run measured it.
+/// Shows the code that no example ran. A run with no files to show, as one that
+/// does not compile or that Ctrl-C stops, shows nothing. A coverage that failed is
+/// an error of its own, and the exit code comes from the examples alone.
 fn show_coverage(coverage: Coverage) {
     match coverage {
         Ok(files) if !files.is_empty() => {
@@ -435,8 +319,10 @@ fn make_relative_to_current_dir(path: Utf8PathBuf) -> Result<Utf8PathBuf, Sgleam
         .map_err(|_| SgleamError::PathNotInCurrentDir { current_dir, path })
 }
 
-fn run_file(file: String, options: HostOptions, args: Vec<String>) -> Result<(), SgleamError> {
-    run_main(&with_imports(file)?, options, args)
+fn run_file(file: String, options: HostOptions, args: &[String]) -> Result<(), SgleamError> {
+    let build = WebAssemblyBuild::new(&with_imports(file)?)?;
+    exit_on_failure(webassembly::run_main(&build, options, args)?);
+    Ok(())
 }
 
 fn canonicalise(path: Utf8PathBuf) -> Result<Utf8PathBuf, gleam_core::Error> {
@@ -458,25 +344,6 @@ fn get_current_dir() -> Result<Utf8PathBuf, gleam_core::Error> {
     })?;
     Utf8PathBuf::from_path_buf(curr_dir.clone())
         .map_err(|_| gleam_core::Error::NonUtf8Path { path: curr_dir })
-}
-
-fn run_wasm_repl(
-    file: Option<String>,
-    quiet: bool,
-    options: HostOptions,
-) -> Result<(), SgleamError> {
-    run_interactive(quiet, || {
-        webassembly::new_repl(&file_to_load(file)?, options, webassembly::Io::std())
-    })
-}
-
-/// A REPL that runs on JavaScript, with the first of `paths` in its scope.
-fn repl(paths: &[Utf8PathBuf], options: HostOptions) -> Result<Repl<QuickJsEngine>, SgleamError> {
-    let mut project = Project::default();
-    let built = copy_files_and_build(&mut project, paths)?;
-    let module = built.first_module()?;
-    let engine = QuickJsEngine::new(project.fs.clone(), options)?;
-    Ok(Repl::new(project, module, engine))
 }
 
 /// Reads and runs the inputs of the user in the REPL that `repl` makes.

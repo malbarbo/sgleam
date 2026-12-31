@@ -3,6 +3,6 @@ source: cli/tests/integration.rs
 ---
 STDOUT
 Stack overflow
-  at f (main_stackoverflow_wide.gleam:133)
+  at f (main_stackoverflow_wide.gleam:92)
   ...
 STDERR

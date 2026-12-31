@@ -167,7 +167,7 @@ fn get_main(
         },
         (MainFunctionDoesNotSupportTarget { .. }, _) => {
             let main = get_function(module, EntryPoint::Main.name()).expect("a main function");
-            not_supported(program, main, target, "sgleam run")
+            not_supported(program, main, target)
         }
         (err, _) => err.into(),
     })
@@ -186,7 +186,7 @@ fn get_smain(program: Program, target: Target) -> Option<Result<EntryPoint, Sgle
     }
 
     if !smain.implementations.supports(target) {
-        return Some(Err(not_supported(program, smain, target, "sgleam run")));
+        return Some(Err(not_supported(program, smain, target)));
     }
 
     let types = smain
@@ -216,25 +216,21 @@ fn get_smain(program: Program, target: Target) -> Option<Result<EntryPoint, Sgle
 }
 
 /// The error of a `function` of `program` that does not support `target`.
-/// `command` runs the function on the JavaScript target.
 pub(crate) fn not_supported(
     program: Program,
     function: &TypedFunction,
     target: Target,
-    command: &'static str,
 ) -> SgleamError {
     let Program {
         modules,
         module,
         path,
     } = program;
-    let on_javascript = function.implementations.supports(Target::JavaScript);
     SgleamError::TargetNotSupported {
         path: path.into(),
         function: QualifiedName::of(module, function),
         missing: missing_function(modules, module, function, target),
         target,
-        command: on_javascript.then_some(command),
     }
 }
 

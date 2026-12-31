@@ -37,6 +37,7 @@ use camino::Utf8PathBuf;
 
 use crate::coverage::{self, Coverage};
 use crate::error::SgleamError;
+use crate::gleam::WebAssemblyBuild;
 use crate::host::{self, HostOptions};
 use crate::webassembly_program::{Tests, main_program, tests_program};
 use imports::ProgramState;
@@ -101,27 +102,26 @@ impl Display for Failure {
 /// fit in a byte.
 const FAILURE: u8 = 1;
 
-/// Runs the `main` or the `smain` of the first of `paths`, which imports the
-/// rest, and returns the code that the program exits with. `args` are what
-/// `smain` finds in its env.
+/// Runs the `main` or the `smain` of the first file of `build`, and returns the
+/// code that the program exits with. `args` are what `smain` finds in its env.
 pub fn run_main(
-    paths: &[Utf8PathBuf],
+    build: &WebAssemblyBuild,
     options: HostOptions,
     args: &[String],
 ) -> Result<u8, SgleamError> {
-    run_with(&main_program(paths, args)?, options, args, Io::std())
+    run_with(&main_program(build, args)?, options, args, Io::std())
 }
 
-/// Runs the examples of each of `user_files`, which are in `paths` with the files
-/// that they import, and returns 0 if they all pass. The coverage is empty if
-/// `coverage` does not ask for it, or if the program does not compile.
+/// Runs the examples of each of `user_files`, which are in `build`, and returns 0
+/// if they all pass. The coverage is empty if `coverage` does not ask for it, or
+/// if there is no program to run.
 pub fn run_test(
+    build: &WebAssemblyBuild,
     user_files: &[Utf8PathBuf],
-    paths: &[Utf8PathBuf],
     options: HostOptions,
     coverage: bool,
 ) -> (Coverage, Result<u8, SgleamError>) {
-    match tests_program(user_files, paths, coverage) {
+    match tests_program(build, user_files, coverage) {
         Ok(tests) => run_tests(tests, options),
         Err(err) => (Ok(vec![]), Err(err)),
     }

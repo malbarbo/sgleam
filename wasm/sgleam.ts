@@ -4,13 +4,11 @@
 // `--config wasm/tests/deno.json`, which says where the host of srepl is.
 
 import {
-  checkExport,
   encodeString,
-  runExport,
+  openRepl,
+  runCommand,
   takeCstr,
-  testExport,
   type WasmExports,
-  withSource,
 } from "./tests/abi.ts";
 import { instantiate } from "./tests/engine.ts";
 
@@ -144,19 +142,6 @@ async function runFormat(): Promise<number> {
   return 0;
 }
 
-// The config that `repl_new` and `run` take, where `-n` turns the bigints off.
-function config(number: boolean): string {
-  return number ? "" : "bigint=true";
-}
-
-function newRepl(
-  exports: WasmExports,
-  source: string,
-  number: boolean,
-): number {
-  return withSource(exports, source, config(number), exports.repl_new);
-}
-
 function writeWelcome(exports: WasmExports) {
   const ver = takeCstr(exports, exports.version());
   writeOut(1, `Welcome to ${ver}.\nType ctrl-d or ":quit" to exit.\n`);
@@ -187,12 +172,10 @@ async function loadSource(file: string | null): Promise<string> {
 
 async function runRepl(opts: {
   quiet: boolean;
-  number: boolean;
   file: string | null;
 }): Promise<number> {
   const args = ["sgleam", "repl"];
   if (opts.quiet) args.push("-q");
-  if (opts.number) args.push("-n");
   if (opts.file) args.push(opts.file);
 
   const source = await loadSource(opts.file);
@@ -202,7 +185,7 @@ async function runRepl(opts: {
 
   if (!opts.quiet) writeWelcome(exports);
 
-  const repl = newRepl(exports, source, opts.number);
+  const repl = openRepl(exports, source, "target=webassembly");
   if (repl === 0) return 1;
 
   runReplStatements(ctx, repl, stdin);
@@ -210,63 +193,26 @@ async function runRepl(opts: {
   return 0;
 }
 
-async function runFile(opts: {
-  number: boolean;
-  file: string;
-}): Promise<number> {
-  const source = await loadSource(opts.file);
-  const stdin = await readAllStdin();
-  const ctx = await loadWasm(
-    ["sgleam", "run", opts.file],
-    stdin,
-  );
-  return withSource(
-    ctx.exports,
-    source,
-    config(opts.number),
-    runExport(ctx.exports),
-  );
-}
-
-// `test` and `check` have exports of their own, which give the exit code:
+// `run`, `test` and `check` have exports of their own, which give the exit code:
 // `repl_new` shows a failed example and still gives a session. It also runs
 // the `_examples`, which `check` does not, and hides the warnings that the
 // REPL treats as noise, such as an unused import.
-async function runTest(opts: {
-  number: boolean;
-  file: string;
-}): Promise<number> {
-  const source = await loadSource(opts.file);
-  const ctx = await loadWasm(["sgleam", "test", opts.file], "");
-  return withSource(
-    ctx.exports,
-    source,
-    config(opts.number),
-    testExport(ctx.exports),
-  );
-}
-
-async function runCheck(opts: {
-  number: boolean;
-  file: string;
-}): Promise<number> {
-  const source = await loadSource(opts.file);
-  const ctx = await loadWasm(["sgleam", "check", opts.file], "");
-  return withSource(
-    ctx.exports,
-    source,
-    config(opts.number),
-    checkExport(ctx.exports),
-  );
+async function runOnFile(
+  command: "run" | "test" | "check",
+  file: string,
+): Promise<number> {
+  const source = await loadSource(file);
+  const stdin = command === "run" ? await readAllStdin() : "";
+  const ctx = await loadWasm(["sgleam", command, file], stdin);
+  return runCommand(ctx.exports, command, source);
 }
 
 type ParsedArgs =
   | { command: "welcome" }
   | { command: "unknown"; arg: string }
-  | { command: "repl"; quiet: boolean; number: boolean; file: string | null }
+  | { command: "repl"; quiet: boolean; file: string | null }
   | {
     command: "run" | "test" | "check" | "format";
-    number: boolean;
     file: string | null;
   };
 
@@ -307,13 +253,11 @@ function parseArgs(argv: string[]): ParsedArgs {
   }
 
   let quiet = false;
-  let number = false;
   let file: string | null = null;
   for (let i = 0; i < rest.length; i++) {
     const arg = rest[i];
     const display = displayFlag(arg);
     if (arg === "-q" && command === "repl") quiet = true;
-    else if (arg === "-n") number = true;
     // The wrapper never measures the coverage.
     else if (arg === "--no-coverage" && command === "test") continue;
     else if (
@@ -327,9 +271,7 @@ function parseArgs(argv: string[]): ParsedArgs {
     else return unknownArg(arg);
   }
 
-  return command === "repl"
-    ? { command, quiet, number, file }
-    : { command, number, file };
+  return command === "repl" ? { command, quiet, file } : { command, file };
 }
 
 async function runWelcome(): Promise<number> {
@@ -348,27 +290,16 @@ async function main(): Promise<number> {
     case "repl":
       return await runRepl({
         quiet: parsed.quiet,
-        number: parsed.number,
         file: parsed.file,
       });
     case "run":
-      if (!parsed.file) {
-        writeOut(2, "error: `run` requires a FILE argument\n");
-        return 1;
-      }
-      return await runFile({
-        number: parsed.number,
-        file: parsed.file,
-      });
     case "test":
     case "check":
       if (!parsed.file) {
         writeOut(2, `error: \`${parsed.command}\` requires a FILE argument\n`);
         return 1;
       }
-      return parsed.command === "test"
-        ? await runTest({ number: parsed.number, file: parsed.file })
-        : await runCheck({ number: parsed.number, file: parsed.file });
+      return await runOnFile(parsed.command, parsed.file);
     case "unknown":
       writeOut(2, `error: unknown argument: ${parsed.arg}\n`);
       return 1;

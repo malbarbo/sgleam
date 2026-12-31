@@ -5,4 +5,4 @@ STDOUT
 STDERR
 error: Target not supported
 
-`main` of `main_erlang.gleam` has no code for the JavaScript target.
+`main` of `main_erlang.gleam` has no code for the WebAssembly target.

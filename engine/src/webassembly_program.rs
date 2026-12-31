@@ -20,11 +20,12 @@ use crate::{
     swriteln,
 };
 
-/// The WebAssembly program of the first of `paths`, which imports the rest.
-/// The program reads its arguments when it runs, and `args` only tell if it
-/// takes them.
-pub fn main_program(paths: &[Utf8PathBuf], args: &[String]) -> Result<Vec<u8>, SgleamError> {
-    let build = WebAssemblyBuild::new(paths)?;
+/// The program that runs the first file of `build`. It reads its arguments when
+/// it runs, and `args` only tell if it takes them.
+pub(crate) fn main_program(
+    build: &WebAssemblyBuild,
+    args: &[String],
+) -> Result<Vec<u8>, SgleamError> {
     let program = Program::first(build.built())?;
     Ok(match entry_point(program, Target::WebAssembly, args)? {
         EntryPoint::Smain(kind, _) => {
@@ -44,19 +45,9 @@ pub(crate) struct Tests {
 }
 
 /// The program that runs the `_examples` functions of each of `user_files`,
-/// which are in `paths` with the files that they import, as `run_test` runs them
-/// on JavaScript, with the coverage marks if `coverage`.
-pub(crate) fn tests_program(
-    user_files: &[Utf8PathBuf],
-    paths: &[Utf8PathBuf],
-    coverage: bool,
-) -> Result<Tests, SgleamError> {
-    build_tests(&WebAssemblyBuild::new(paths)?, user_files, coverage)
-}
-
-/// As `tests_program`, of `user_files` that are in `build`. When the marks do
+/// which are in `build`, with the coverage marks if `coverage`. When the marks do
 /// not compile, the program has none, and the coverage says why.
-pub(crate) fn build_tests(
+pub(crate) fn tests_program(
     build: &WebAssemblyBuild,
     user_files: &[Utf8PathBuf],
     coverage: bool,
@@ -107,12 +98,7 @@ fn tests_launcher(built: &Built, modules: &[(&Utf8Path, &Module)]) -> Result<Str
                     module,
                     path,
                 };
-                return Err(not_supported(
-                    program,
-                    function,
-                    Target::WebAssembly,
-                    "sgleam test",
-                ));
+                return Err(not_supported(program, function, Target::WebAssembly));
             }
             // A test gives back what its last check gave, which `tests.run` does
             // not take.
@@ -234,10 +220,10 @@ mod tests {
     #[test]
     fn only_a_program_with_coverage_has_marks() {
         let source = "pub fn a_examples() { assert f() == 1 }\nfn f() { 1 }";
-        let build = WebAssemblyBuild::of_source("a.gleam", source).expect("compile");
+        let build = WebAssemblyBuild::of_source("a.gleam", source, true).expect("compile");
         let user_files = ["a.gleam".into()];
         for coverage in [true, false] {
-            let tests = build_tests(&build, &user_files, coverage).expect("the program");
+            let tests = tests_program(&build, &user_files, coverage).expect("the program");
             assert_eq!(has_marks(&tests.program), coverage);
             let files = tests.coverage.expect("the marks compile");
             assert_eq!(!files.is_empty(), coverage);

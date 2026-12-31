@@ -210,7 +210,7 @@ Int
 List(Int)
 ```
 
-`:debug` — Ativa/desativa o modo debug, que mostra o código Gleam e JavaScript gerado antes da execução:
+`:debug` — Ativa/desativa o modo debug, que mostra o código Gleam gerado antes da execução:
 
 ```gleam-repl
 > :debug
@@ -220,7 +220,7 @@ Debug mode on.
 ...
 --- repl1_1.gleam ---
 ...
---- repl1_1.mjs ---
+--- repl1_1_main.gleam ---
 ...
 10
 > :debug

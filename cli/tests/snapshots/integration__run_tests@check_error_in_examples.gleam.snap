@@ -4,7 +4,7 @@ source: cli/tests/integration.rs
 STDOUT
 Running tests...
   check_error_in_examples.gleam/assert_examples
-    Error at line 15
+    Failure at line 15
       Assertion failed.
       operator: ==
       left: 4
@@ -17,7 +17,7 @@ Running tests...
   check_error_in_examples.gleam/panic_examples
     Error at line 19
       not ready
-4 tests, 1 success, 0 failures and 3 errors.
+4 tests, 1 success, 1 failure and 2 errors.
 
 Code that no example ran:
 

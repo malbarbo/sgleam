@@ -5,6 +5,7 @@ use std::cell::RefCell;
 use std::io::Write;
 use std::rc::Rc;
 
+use engine::gleam::WebAssemblyBuild;
 use engine::host::HostOptions;
 use engine::repl::Repl;
 use engine::webassembly::{Io, WebAssemblyEngine, new_repl};
@@ -38,7 +39,8 @@ impl Session {
             stdout: Box::new(output.clone()),
             stderr: Box::new(std::io::sink()),
         };
-        let repl = new_repl(&[], HostOptions::default(), io).expect("a REPL");
+        let build = WebAssemblyBuild::empty().expect("a build");
+        let repl = new_repl(build, HostOptions::default(), io).expect("a REPL");
         Session { repl, output }
     }
 

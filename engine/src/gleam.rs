@@ -608,8 +608,8 @@ pub fn copy_files_and_build(
 /// Compiles `paths`, and shows the warnings, without running anything. A path
 /// that is not a module is an error.
 pub fn check(paths: &[Utf8PathBuf]) -> Result<(), SgleamError> {
-    let built = copy_files_and_build(&mut Project::default(), paths)?;
-    crate::program::user_modules(paths, &built)?;
+    let build = WebAssemblyBuild::new(paths)?;
+    crate::program::user_modules(paths, build.built())?;
     Ok(())
 }
 
@@ -630,7 +630,7 @@ fn copy_files(project: &mut Project, paths: &[Utf8PathBuf]) -> Result<Vec<File>,
 }
 
 /// The user's files compiled for WebAssembly, from which a program is made.
-pub(crate) struct WebAssemblyBuild {
+pub struct WebAssemblyBuild {
     project: Project,
     /// The interface of every module, the stdlib too.
     interfaces: imbl::HashMap<EcoString, ModuleInterface>,
@@ -646,19 +646,24 @@ impl WebAssemblyBuild {
         WebAssemblyBuild::build(project, modules, files, false)
     }
 
-    /// The build of `source` as the file `path`, or of no file when it is
-    /// blank. It hides the warnings that the REPL hides.
-    pub fn of_source(path: &str, source: &str) -> Result<WebAssemblyBuild, Error> {
+    /// The build of no file. The page calls it and not `new`, as the code that reads
+    /// a file makes the libc look for the directories of the host, which the page
+    /// does not have.
+    pub fn empty() -> Result<WebAssemblyBuild, Error> {
+        let (project, modules) = Project::new(Backend::WebAssembly);
+        WebAssemblyBuild::build(project, modules, vec![], false)
+    }
+
+    /// The build of `source` as the file `path`. If `repl`, it hides the warnings
+    /// that the REPL hides.
+    pub fn of_source(path: &str, source: &str, repl: bool) -> Result<WebAssemblyBuild, Error> {
         let (mut project, modules) = Project::new(Backend::WebAssembly);
-        let mut files = vec![];
-        if !source.trim().is_empty() {
-            project.write_source(path, source);
-            files.push(File {
-                path: path.into(),
-                module: path.strip_suffix(".gleam").map(EcoString::from),
-            });
-        }
-        WebAssemblyBuild::build(project, modules, files, true)
+        project.write_source(path, source);
+        let file = File {
+            path: path.into(),
+            module: path.strip_suffix(".gleam").map(EcoString::from),
+        };
+        WebAssemblyBuild::build(project, modules, vec![file], repl)
     }
 
     /// Compiles `project`, which has `files`, over its compiled `modules`.

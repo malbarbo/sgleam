@@ -4,7 +4,7 @@
 // --allow-read wasm/bench/image.ts scene` runs only the cases whose name holds
 // `scene`. It needs the `run` export, which only `make wasm-test` builds.
 
-import { runExport, withSource } from "../tests/abi.ts";
+import { runCommand } from "../tests/abi.ts";
 import { instantiate } from "../tests/engine.ts";
 
 const encoder = new TextEncoder();
@@ -47,7 +47,7 @@ async function run(module: WebAssembly.Module, source: string) {
     isTty: false,
   });
 
-  withSource(exports, source, "bigint=true", runExport(exports));
+  runCommand(exports, "run", source);
 }
 
 const filter = Deno.args;

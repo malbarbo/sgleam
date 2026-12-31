@@ -42,15 +42,13 @@ pub enum SgleamError {
     PrivateSmain { module: EcoString },
 
     /// A function to run that uses `missing`, which `target` does not have,
-    /// or that is `missing` itself. `command` is the one that runs it on the
-    /// JavaScript target, when that target has every function.
+    /// or that is `missing` itself.
     #[error("target not supported")]
     TargetNotSupported {
         path: Utf8PathBuf,
         function: QualifiedName,
         missing: QualifiedName,
         target: Target,
-        command: Option<&'static str>,
     },
 
     /// An input of the REPL that uses `missing`, which has no code for the
@@ -152,13 +150,6 @@ impl From<rquickjs::Error> for SgleamError {
     }
 }
 
-/// What to do about a function that the target does not have. `run` is how to run
-/// the code on the JavaScript target, if it can. The page has no command.
-fn without_target_hint(run: Option<String>) -> Option<String> {
-    run.filter(|_| !cfg!(target_arch = "wasm32"))
-        .map(|run| format!("Run it {run}."))
-}
-
 pub fn show_error(err: &SgleamError) {
     let buffer_writer = stderr_buffer_writer();
     let mut buffer = buffer_writer.buffer();
@@ -207,7 +198,6 @@ pub fn show_error(err: &SgleamError) {
             function,
             missing,
             target,
-            command,
         } => {
             let target = target.as_presentable_str();
             let name = &function.name;
@@ -219,11 +209,10 @@ pub fn show_error(err: &SgleamError) {
                     missing.module, missing.name
                 )
             };
-            let hint = without_target_hint(command.map(|c| format!("with `{c}`")));
             Diagnostic {
                 title: "Target not supported".into(),
                 text,
-                hint,
+                hint: None,
                 level: Level::Error,
                 location: None,
             }
@@ -241,7 +230,7 @@ pub fn show_error(err: &SgleamError) {
                 text: format!(
                     "This input uses `{function}`, which the WebAssembly target does not have."
                 ),
-                hint: without_target_hint(Some("in `sgleam repl`".into())),
+                hint: None,
                 level: Level::Error,
                 location: None,
             }

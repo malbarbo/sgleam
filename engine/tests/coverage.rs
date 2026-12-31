@@ -7,7 +7,7 @@ use src_span::SrcSpan;
 use engine::{
     coverage::{self, RegionKind},
     error::SgleamError,
-    gleam::{Project, copy_files_and_build, find_imports},
+    gleam::{Project, WebAssemblyBuild, copy_files_and_build, find_imports},
     host::HostOptions,
     quickjs::QuickJsEngine,
     run::{run_modules_coverage, run_test_coverage},
@@ -24,7 +24,8 @@ fn run_with_coverage(user_files: &[Utf8PathBuf]) -> (Vec<(RegionKind, String, bo
         ran(&coverage.expect("measure the coverage")),
         result.is_ok(),
     );
-    let (coverage, result) = webassembly::run_test(user_files, &paths, options, true);
+    let build = WebAssemblyBuild::new(&paths).expect("compile");
+    let (coverage, result) = webassembly::run_test(&build, user_files, options, true);
     let webassembly = (
         ran(&coverage.expect("measure the coverage")),
         result.expect("run the examples") == 0,
@@ -157,10 +158,6 @@ fn a_program_that_does_not_compile_has_no_regions() {
     let (coverage, result) = run_test_coverage(&user_files, &user_files, HostOptions::default());
     assert!(matches!(result, Err(SgleamError::Gleam(_))));
     assert!(coverage.expect("measure the coverage").is_empty());
-    let (coverage, result) =
-        webassembly::run_test(&user_files, &user_files, HostOptions::default(), true);
-    assert!(matches!(result, Err(SgleamError::Gleam(_))));
-    assert!(coverage.expect("measure the coverage").is_empty());
 }
 
 #[test]
@@ -192,13 +189,14 @@ fn an_operand_that_panics_ran() {
 }
 
 /// `top.gleam` calls `words.gleam` through `sign.gleam`, which has no marks.
-/// Only on WebAssembly, as QuickJS does not run it (`PENDING.md`).
+/// Only on WebAssembly, as QuickJS crashes on it.
 #[test]
 fn a_file_without_marks_calls_the_one_that_has() {
     let user_files = ["top", "words"].map(|name| format!("tests/coverage/{name}.gleam").into());
     let paths = find_imports(user_files.to_vec()).expect("find the imports");
+    let build = WebAssemblyBuild::new(&paths).expect("compile");
     let (coverage, result) =
-        webassembly::run_test(&user_files, &paths, HostOptions::default(), true);
+        webassembly::run_test(&build, &user_files, HostOptions::default(), true);
     assert_eq!(result.expect("run the examples"), 0);
     assert_eq!(
         ran(&coverage.expect("measure the coverage")),

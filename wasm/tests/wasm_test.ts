@@ -1,6 +1,6 @@
 import { assertEquals, assertMatch } from "jsr:@std/assert";
 import { FakeRoom, type Step } from "./room.ts";
-import { encodeString, takeCstr, type WasmExports, withSource } from "./abi.ts";
+import { encodeString, openRepl, takeCstr, type WasmExports } from "./abi.ts";
 import { instantiate } from "./engine.ts";
 
 const decoder = new TextDecoder();
@@ -95,7 +95,7 @@ async function newRepl(
     ...(options.bigint !== false ? ["bigint=true"] : []),
     ...(options.target ? [`target=${options.target}`] : []),
   ].join("\n");
-  const repl = withSource(ctx.exports, source, config, ctx.exports.repl_new);
+  const repl = openRepl(ctx.exports, source, config);
   return { ...ctx, repl };
 }
 
@@ -483,7 +483,7 @@ pub fn add_examples() {
 }
 `;
   const ctx = await loadWasm();
-  const repl = withSource(ctx.exports, source, "", ctx.exports.repl_new);
+  const repl = openRepl(ctx.exports, source, "");
   assertEquals(repl !== 0, true);
   const stdout = ctx.stdout.join("");
   assertEquals(
@@ -539,7 +539,7 @@ pub fn f_examples() {
   ];
   for (const [config, interruptAfter] of cases) {
     const ctx = await loadWasm({ interruptAfter });
-    const repl = withSource(ctx.exports, source, config, ctx.exports.repl_new);
+    const repl = openRepl(ctx.exports, source, config);
     const stderr = ctx.stderr.join("");
     assertEquals(stderr.includes("Interrupted"), true, `${config}: ${stderr}`);
     // A Stop also ends the code that JavaScript runs to open the session.
@@ -559,7 +559,7 @@ pub fn square_examples() {
 }
 `;
   const ctx = await loadWasm();
-  const repl = withSource(ctx.exports, source, "", ctx.exports.repl_new);
+  const repl = openRepl(ctx.exports, source, "");
   const stdout = ctx.stdout.join("");
   assertEquals(ctx.svgs.length, 2, stdout);
   assertEquals(stdout.includes("Actual  :\n"), true, stdout);
@@ -1033,7 +1033,7 @@ async function coverage(
   config: string,
 ): Promise<{ lines: string | null; stdout: string; ctx: ReplContext }> {
   const ctx = await loadWasm();
-  const repl = withSource(ctx.exports, source, config, ctx.exports.repl_new);
+  const repl = openRepl(ctx.exports, source, config);
   const ptr = ctx.exports.repl_coverage(repl);
   const lines = ptr === 0 ? null : takeCstr(ctx.exports, ptr);
   return { lines, stdout: ctx.stdout.join(""), ctx: { ...ctx, repl } };
@@ -1131,7 +1131,7 @@ Deno.test("check_interrupt stops one operation of a large Int", async () => {
 Deno.test("repl_new refuses an unknown target", async () => {
   const ctx = await loadWasm();
   const { exports } = ctx;
-  const repl = withSource(exports, "", "target=erlang", exports.repl_new);
+  const repl = openRepl(exports, "", "target=erlang");
   assertEquals(repl, 0);
   const stderr = ctx.stderr.join("");
   assertEquals(stderr.includes("no target `erlang`"), true, stderr);

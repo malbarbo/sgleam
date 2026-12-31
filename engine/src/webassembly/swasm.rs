@@ -1,6 +1,6 @@
 //! Runs a program on the interpreter of swasm, which has nothing to
 //! compile before the program starts. srepl builds swasm and has the code that
-//! calls it. The program of `sgleam wasm` is the only one of its runtime, and a
+//! calls it. The program of `sgleam run` is the only one of its runtime, and a
 //! `Session` runs one after another in the same runtime.
 
 mod call_sites;

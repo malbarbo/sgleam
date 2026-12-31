@@ -8,7 +8,6 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Duration;
 
-use camino::Utf8PathBuf;
 use ecow::EcoString;
 use gleam_core::ast::TypedModule;
 use gleam_core::build::{Module, Target};
@@ -28,7 +27,7 @@ use crate::repl::{HOOKS, Repl};
 use crate::target_support::missing_function;
 use crate::{
     program::examples,
-    webassembly_program::{Tests, build_tests},
+    webassembly_program::{Tests, tests_program},
 };
 
 /// The functions that only the first program has, each with its module. They call
@@ -42,14 +41,14 @@ const SHARED: [(&str, &str); 5] = [
     ("sgleam/internal/check", "run"),
 ];
 
-/// A REPL that runs on WebAssembly, with the first of `paths`, which imports
-/// the rest, in its scope.
+/// A REPL that runs on WebAssembly, with the first file of `build`, if any, in
+/// its scope.
 pub fn new_repl(
-    paths: &[Utf8PathBuf],
+    build: WebAssemblyBuild,
     options: HostOptions,
     io: Io,
 ) -> Result<Repl<WebAssemblyEngine>, SgleamError> {
-    open(WebAssemblyBuild::new(paths)?, options, io, |engine| engine)
+    open(build, options, io, |engine| engine)
 }
 
 /// The REPL of the page, with `source` in its scope as the file `path`, after
@@ -64,7 +63,11 @@ pub fn new_page_repl<E: Engine>(
     coverage: bool,
     wrap: impl FnOnce(WebAssemblyEngine) -> E,
 ) -> Result<(Repl<E>, Coverage), SgleamError> {
-    let build = WebAssemblyBuild::of_source(path, source)?;
+    let build = if source.trim().is_empty() {
+        WebAssemblyBuild::empty()?
+    } else {
+        WebAssemblyBuild::of_source(path, source, true)?
+    };
     let tests = tests_of(&build, coverage);
     // A Stop stays until the next input, so the first program of the session
     // runs before the examples.
@@ -90,7 +93,7 @@ fn tests_of(build: &WebAssemblyBuild, coverage: bool) -> Result<Option<Tests>, S
         return Ok(None);
     }
     let user_files = [path.to_path_buf()];
-    build_tests(build, &user_files, coverage).map(Some)
+    tests_program(build, &user_files, coverage).map(Some)
 }
 
 /// A REPL with the first file of `build` in its scope.
@@ -299,7 +302,7 @@ fn function(module: &str, name: &str) -> WasmFunction {
     }
 }
 
-/// How a program of the REPL behaves: as the one of `sgleam wasm`, with the
+/// How a program of the REPL behaves: as the one of `sgleam run`, with the
 /// places and the names of the session in what it prints. It runs no test, so an
 /// `assert` calls nothing.
 fn repl_config() -> WebAssemblyConfig {
@@ -319,7 +322,7 @@ mod tests {
     /// A program has none of the code that prints, which has about 300 kB.
     #[test]
     fn the_program_of_an_input_is_small() {
-        let build = WebAssemblyBuild::new(&[]).expect("a build");
+        let build = WebAssemblyBuild::empty().expect("a build");
         let (mut project, modules) = build.into_parts();
         let mut generator = Generator::new(modules);
         let inputs = [

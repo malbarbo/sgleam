@@ -14,4 +14,4 @@ Expected type:
 
 Found type:
 
-    Result(b, c)
+    Result(a, b)

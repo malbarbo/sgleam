@@ -11,24 +11,9 @@ export interface WasmExports {
   ): number;
   // Only the binary with the feature `wasm-backend` has `run`, `test` and
   // `check`.
-  run?(
-    code_ptr: number,
-    code_len: number,
-    config_ptr: number,
-    config_len: number,
-  ): number;
-  test?(
-    code_ptr: number,
-    code_len: number,
-    config_ptr: number,
-    config_len: number,
-  ): number;
-  check?(
-    code_ptr: number,
-    code_len: number,
-    config_ptr: number,
-    config_len: number,
-  ): number;
+  run?(code_ptr: number, code_len: number): number;
+  test?(code_ptr: number, code_len: number): number;
+  check?(code_ptr: number, code_len: number): number;
   repl_run(repl: number, ptr: number, len: number): number;
   repl_ready(repl: number, ptr: number, len: number, cursor: number): number;
   repl_complete(
@@ -46,13 +31,6 @@ export interface WasmExports {
   version(): number;
   font_face(i: number): number;
 }
-
-type Entry = (
-  code: number,
-  codeLen: number,
-  cfg: number,
-  cfgLen: number,
-) => number;
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -83,43 +61,35 @@ export function takeCstr(exports: WasmExports, ptr: number): string {
   return text;
 }
 
-// Calls `entry`, as `repl_new` or `run`, with `source` and `config`, and
-// frees both strings after it.
-export function withSource(
+// Calls `repl_new` with `source` and `config`, and frees both strings after it.
+export function openRepl(
   exports: WasmExports,
   source: string,
   config: string,
-  entry: Entry,
 ): number {
   const [codePtr, codeLen] = encodeString(exports, source);
   const [cfgPtr, cfgLen] = encodeString(exports, config);
-  const result = entry(codePtr, codeLen, cfgPtr, cfgLen);
+  const result = exports.repl_new(codePtr, codeLen, cfgPtr, cfgLen);
   exports.string_deallocate(codePtr, codeLen);
   exports.string_deallocate(cfgPtr, cfgLen);
   return result;
 }
 
-// An export that only `make wasm-test` builds.
-function backendExport(entry: Entry | undefined, name: string): Entry {
+// Gives `source` to the export `command`, which only `make wasm-test` builds, and
+// returns its exit code.
+export function runCommand(
+  exports: WasmExports,
+  command: "run" | "test" | "check",
+  source: string,
+): number {
+  const entry = exports[command];
   if (!entry) {
     throw new Error(
-      `the binary has no \`${name}\` export: build it with \`make wasm-test\``,
+      `the binary has no \`${command}\` export: build it with \`make wasm-test\``,
     );
   }
-  return entry;
-}
-
-// The `run` export.
-export function runExport(exports: WasmExports): Entry {
-  return backendExport(exports.run, "run");
-}
-
-// The `test` export.
-export function testExport(exports: WasmExports): Entry {
-  return backendExport(exports.test, "test");
-}
-
-// The `check` export.
-export function checkExport(exports: WasmExports): Entry {
-  return backendExport(exports.check, "check");
+  const [ptr, len] = encodeString(exports, source);
+  const code = entry(ptr, len);
+  exports.string_deallocate(ptr, len);
+  return code;
 }
