@@ -32,6 +32,13 @@ What is open, one line each, with where its detail lives.
   that publishes nothing stays loaded, as swasm ends no linked instance before
   the first one ("The address space" and "Options" of
   `plans/done/012-shared-functions-in-a-session.md`).
+- **A flaky test, `run_wasm_world_on_tick`**: it failed once in the CI of
+  `4aeb89943`, on `macos-15-intel`, with no `Image` between `1` and the second
+  `tick`. A world that is late runs a tick with no view between two of them (`turn`
+  of `lib/sgleam/mworld.gleam`), and the snapshot has one after each. The other
+  snapshots of a world with `on_tick` can fail too. It did not fail here, with 60
+  runs at once, 40 on one CPU, or with pauses. The fix is a clock that the test
+  moves, as the one of `wasm/tests`.
 - **wasm-repl, a line that a stack overflow leaves out**: a call of any import
   counts as a call of another program (`reaches` in
   `engine/src/webassembly/swasm/call_sites.rs`), so a function with an `echo` in
