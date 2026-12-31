@@ -4804,6 +4804,30 @@ fn smain_stdin_lines() {
     assert_eq!(out, "[\"a \\\"b\\\"\", \"\\\\c\", \"\", \"d\\r\"]\n");
 }
 
+// A program receives every line of a stdin that is not UTF-8, here a line of
+// Latin-1, bytes of a character that is not whole, and a last line.
+#[test]
+fn smain_stdin_that_is_not_utf8() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let source = indoc! {"
+        pub fn smain(lines: List(String)) {
+          lines
+        }
+    "};
+    std::fs::write(dir.path().join("lines.gleam"), source).expect("write the module");
+    let output = sgleam()
+        .current_dir(dir.path())
+        .args(["run", "lines.gleam"])
+        .write_stdin(b"\xc3\xa9\na\xe7\xe3o\r\n\xe2\x82\nb\n\xff".to_vec())
+        .output()
+        .expect("run sgleam");
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "[\"é\", \"a\u{FFFD}\u{FFFD}o\", \"\u{FFFD}\u{FFFD}\", \"b\", \"\u{FFFD}\"]\n"
+    );
+    assert_eq!(output.status.code(), Some(0));
+}
+
 // An `smain` that only JavaScript runs is an entry point, so the error is the
 // target, and not a module without a main function.
 #[test]

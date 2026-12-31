@@ -359,9 +359,10 @@ comes only after the page of step 11 ran in simplecode.
 - `assert check.eq(1, 2)` shows no value under the `assert`, only under the check.
 - A 64-bit unsigned segment of a bit array gives all its bits, where JavaScript cut
   it to 52 with a warning (`main_int_overflow_bit_array`).
-- A stdin that is not UTF-8 cuts the input of `smain` with no message, and a failed
-  write to stdout exits with 0. JavaScript shows a message for the first, and exits
-  with 1 for the second. `PENDING.md` has it, waiting for a decision of the user.
+- `smain` receives `\u{FFFD}` in the place of each byte of stdin that is not UTF-8,
+  where JavaScript stopped with a message. Decided by the user.
+- A failed write to stdout exits with 0, and JavaScript exits with 1. `PENDING.md`
+  has it, waiting for a decision of the user.
 - `NaN` and the infinities show as `NaN.0` and `Infinity.0`, and not as
   `//js(NaN)`. Accepted in 009.
 - An `Int` of more than 4,194,240 bits fails. QuickJS fails sooner, between 832,000

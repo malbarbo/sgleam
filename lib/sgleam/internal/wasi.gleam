@@ -83,7 +83,8 @@ fn clock(id: Int) -> Int {
 }
 
 /// The lines of stdin, read to its end, without the `\n` or `\r\n` that
-/// ends each one. The lines stop before the first one that is not UTF-8.
+/// ends each one. A byte that is not part of a UTF-8 character becomes
+/// `\u{FFFD}`, so that the program receives every line.
 pub fn stdin_lines() -> List(String) {
   let bytes = {
     use <- memory.scope
@@ -179,18 +180,14 @@ fn split_lines(
   lines: List(String),
 ) -> List(String) {
   case rest {
-    <<byte, rest:bytes>> if byte == line_feed ->
-      case line(bytes, start, before_carriage_return(bytes, start, at)) {
-        Ok(line) -> split_lines(bytes, rest, at + 1, at + 1, [line, ..lines])
-        Error(Nil) -> list.reverse(lines)
-      }
+    <<byte, rest:bytes>> if byte == line_feed -> {
+      let line = line(bytes, start, before_carriage_return(bytes, start, at))
+      split_lines(bytes, rest, at + 1, at + 1, [line, ..lines])
+    }
     <<_, rest:bytes>> -> split_lines(bytes, rest, start, at + 1, lines)
     // The text either ends in a line feed, or has a last line without one.
-    _ ->
-      case at == start, line(bytes, start, at) {
-        False, Ok(line) -> list.reverse([line, ..lines])
-        _, _ -> list.reverse(lines)
-      }
+    _ if at == start -> list.reverse(lines)
+    _ -> list.reverse([line(bytes, start, at), ..lines])
   }
 }
 
@@ -204,9 +201,35 @@ fn before_carriage_return(bytes: BitArray, start: Int, end: Int) -> Int {
 }
 
 /// The line of `bytes` from `start` to `end`.
-fn line(bytes: BitArray, start: Int, end: Int) -> Result(String, Nil) {
-  use line <- result.try(bit_array.slice(bytes, start, end - start))
-  bit_array.to_string(line)
+fn line(bytes: BitArray, start: Int, end: Int) -> String {
+  let assert Ok(line) = bit_array.slice(bytes, start, end - start)
+  case bit_array.to_string(line) {
+    Ok(text) -> text
+    Error(Nil) -> replace_invalid(line, [])
+  }
+}
+
+/// The text of `bytes`, with `\u{FFFD}` in the place of each byte that is not
+/// part of a UTF-8 character. `characters` are the ones before, in reverse.
+fn replace_invalid(bytes: BitArray, characters: List(String)) -> String {
+  // A pattern with `utf8_codepoint` does not compile for JavaScript.
+  let #(character, size) =
+    first_character(bytes, 1) |> result.unwrap(#("\u{FFFD}", 1))
+  case bytes {
+    <<_:bytes-size(size), rest:bytes>> ->
+      replace_invalid(rest, [character, ..characters])
+    _ -> string.concat(list.reverse(characters))
+  }
+}
+
+/// The character that `bytes` starts with and its size, which is from `size`
+/// to 4 bytes.
+fn first_character(bytes: BitArray, size: Int) -> Result(#(String, Int), Nil) {
+  use <- bool.guard(size > 4, Error(Nil))
+  case bit_array.slice(bytes, 0, size) |> result.try(bit_array.to_string) {
+    Ok(character) -> Ok(#(character, size))
+    Error(Nil) -> first_character(bytes, size + 1)
+  }
 }
 
 fn i32(n: Int) -> I32 {
