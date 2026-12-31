@@ -58,8 +58,8 @@ pub fn new_page_repl<E: Engine>(
     coverage: bool,
     wrap: impl FnOnce(WebAssemblyEngine) -> E,
 ) -> Result<(Repl<E>, Coverage), SgleamError> {
-    let mut build = WebAssemblyBuild::of_source(path, source)?;
-    let tests = tests_of(&mut build, coverage);
+    let build = WebAssemblyBuild::of_source(path, source)?;
+    let tests = tests_of(&build, coverage);
     // A Stop stays until the next input, so the first program of the session
     // runs before the examples.
     let repl = open(build, options, Io::std(), wrap)?;
@@ -76,7 +76,7 @@ pub fn new_page_repl<E: Engine>(
 
 /// The program of the examples of the file of `build`, or `None` when it has
 /// none.
-fn tests_of(build: &mut WebAssemblyBuild, coverage: bool) -> Result<Option<Tests>, SgleamError> {
+fn tests_of(build: &WebAssemblyBuild, coverage: bool) -> Result<Option<Tests>, SgleamError> {
     let Some((path, module)) = build.built().with_paths().into_iter().next() else {
         return Ok(None);
     };

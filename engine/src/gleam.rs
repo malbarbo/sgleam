@@ -587,18 +587,6 @@ impl Built {
         &self.modules
     }
 
-    /// Puts each of `modules` in the place of the one with its name, and returns
-    /// the ones that were there.
-    fn replace(&mut self, modules: Vec<Module>) -> Vec<Module> {
-        modules
-            .into_iter()
-            .map(|module| {
-                let old = self.modules.iter_mut().find(|old| old.name == module.name);
-                std::mem::replace(old.expect("a module of the build"), module)
-            })
-            .collect()
-    }
-
     /// Each path that became a module, with the module.
     pub fn with_paths(&self) -> Vec<(&Utf8Path, &Module)> {
         self.files()
@@ -713,6 +701,16 @@ impl WebAssemblyBuild {
 
     /// The program that runs the `main` of `module`.
     pub fn program(&self, module: &Module) -> Result<Vec<u8>, Error> {
+        self.program_with(module, self.built.modules.iter())
+    }
+
+    /// As `program`, where the program can reach `modules`. The last one of two
+    /// with the same name is the one that it has.
+    fn program_with<'a>(
+        &self,
+        module: &'a Module,
+        modules: impl Iterator<Item = &'a Module> + Clone,
+    ) -> Result<Vec<u8>, Error> {
         let out = Project::out();
         let fs = &self.project.fs;
         // The executor runs `wasm-opt`, which the configuration does not ask
@@ -721,7 +719,7 @@ impl WebAssemblyBuild {
         WebAssembly::new(out, webassembly_config(), fs, Stdio::Null).programs(
             fs,
             std::slice::from_ref(module),
-            self.built.modules.iter(),
+            modules,
         )?;
         fs.read_bytes(&out.join(format!("{}.wasm", module.name)))
     }
@@ -729,57 +727,61 @@ impl WebAssemblyBuild {
     /// The program that runs the `main` of a launcher with `source`, which
     /// can import every module of the build.
     pub fn launcher_program(&self, source: &str) -> Result<Vec<u8>, Error> {
-        let root = Utf8Path::new("/launcher");
-        self.project
-            .fs
-            .write(&root.join("src").join(format!("{LAUNCHER}.gleam")), source)?;
-        // It has the name of the user's package, as the compiler gives to
-        // `tests.run_assert` only the `assert`s of the package of the program.
-        // No code of the user can import it, so the build does not keep it.
-        let launcher = self.project.compile_package(
-            &self.project.user_config(),
-            root,
-            &root.join("build"),
-            Rc::new(NullWarningEmitterIO),
-            &mut self.interfaces.clone(),
-            &mut imbl::HashMap::new(),
-        )?;
-        self.program(get_module(&launcher, LAUNCHER).expect("the module of the launcher"))
+        let launcher = self.compile_launcher(source, &mut self.interfaces.clone())?;
+        self.program(&launcher)
     }
 
     /// As `launcher_program`, but the module of each name in `marked` has the
-    /// source that comes with it, with the coverage marks. The build ends as it
-    /// was, so another program has the code that the user wrote.
+    /// source that comes with it, with the coverage marks.
+    ///
+    /// The rest of the program stays as it is: the compiler puts only the values
+    /// of the constants of a module inside another, and the marks do not change
+    /// them.
     pub fn marked_program(
-        &mut self,
+        &self,
         launcher: &str,
         marked: &[(EcoString, String)],
     ) -> Result<Vec<u8>, Error> {
         let mut interfaces = self.interfaces.clone();
-        let modules = self.compile_marked(marked, &mut interfaces)?;
-        std::mem::swap(&mut self.interfaces, &mut interfaces);
-        let modules = self.built.replace(modules);
-        let program = self.launcher_program(launcher);
-        self.built.replace(modules);
-        self.interfaces = interfaces;
-        program
-    }
-
-    /// Compiles the sources of `marked` over `interfaces`, which ends with the
-    /// new ones. The rest of the program stays, as the compiler puts no code of a
-    /// module inside another. The compile drops its warnings, as the first one
-    /// already showed them.
-    fn compile_marked(
-        &self,
-        marked: &[(EcoString, String)],
-        interfaces: &mut imbl::HashMap<EcoString, ModuleInterface>,
-    ) -> Result<Vec<Module>, Error> {
-        let root = Utf8Path::new("/marked");
-        for (name, source) in marked {
-            let path = root.join("src").join(format!("{name}.gleam"));
-            self.project.fs.write(&path, source)?;
+        for (name, _) in marked {
             interfaces.remove(name);
         }
+        let modules = self.compile_over("/marked".into(), marked, &mut interfaces)?;
+        let launcher = self.compile_launcher(launcher, &mut interfaces)?;
+        self.program_with(&launcher, self.built.modules.iter().chain(&modules))
+    }
+
+    /// The module of a launcher with `source`, which can import `interfaces`.
+    fn compile_launcher(
+        &self,
+        source: &str,
+        interfaces: &mut imbl::HashMap<EcoString, ModuleInterface>,
+    ) -> Result<Module, Error> {
+        let sources = [(LAUNCHER.into(), source.into())];
+        let modules = self.compile_over("/launcher".into(), &sources, interfaces)?;
+        Ok(modules
+            .into_iter()
+            .next()
+            .expect("the module of the launcher"))
+    }
+
+    /// Compiles `sources`, each with the name of its module, in the directory
+    /// `root` over `interfaces`, which ends with the new ones. It drops the
+    /// warnings, as the user wrote none of the sources.
+    fn compile_over(
+        &self,
+        root: &Utf8Path,
+        sources: &[(EcoString, String)],
+        interfaces: &mut imbl::HashMap<EcoString, ModuleInterface>,
+    ) -> Result<Vec<Module>, Error> {
+        for (name, source) in sources {
+            let path = root.join("src").join(format!("{name}.gleam"));
+            self.project.fs.write(&path, source)?;
+        }
+        // They have the name of the user's package, as the compiler gives to
+        // `tests.run_assert` only the `assert`s of the package of the program.
+        // No code of the user can import a launcher, so the build does not keep
+        // it.
         self.project.compile_package(
             &self.project.user_config(),
             root,

@@ -51,51 +51,43 @@ pub(crate) fn tests_program(
     paths: &[Utf8PathBuf],
     coverage: bool,
 ) -> Result<Tests, SgleamError> {
-    build_tests(&mut WebAssemblyBuild::new(paths)?, user_files, coverage)
+    build_tests(&WebAssemblyBuild::new(paths)?, user_files, coverage)
 }
 
 /// As `tests_program`, of `user_files` that are in `build`. When the marks do
 /// not compile, the program has none, and the coverage says why.
 pub(crate) fn build_tests(
-    build: &mut WebAssemblyBuild,
+    build: &WebAssemblyBuild,
     user_files: &[Utf8PathBuf],
     coverage: bool,
 ) -> Result<Tests, SgleamError> {
     let modules = user_modules(user_files, build.built())?;
     let launcher = tests_launcher(build.built(), &modules)?;
-    let marked = if coverage {
-        coverage::mark_modules(&modules, Target::WebAssembly)?
-    } else {
-        vec![]
-    };
-    let (sources, files): (Vec<_>, Vec<_>) = marked
+    if !coverage {
+        return Ok(Tests {
+            program: build.launcher_program(&launcher)?,
+            coverage: Ok(vec![]),
+        });
+    }
+    let (sources, files): (Vec<_>, Vec<_>) = coverage::mark_modules(&modules, Target::WebAssembly)?
         .into_iter()
         .map(|(name, source, file)| ((name, source), file))
         .unzip();
-    let marked = if sources.is_empty() {
-        None
-    } else {
-        Some(build.marked_program(&launcher, &sources))
-    };
-    Ok(match marked {
-        Some(Ok(program)) => Tests {
+    match build.marked_program(&launcher, &sources) {
+        Ok(program) => Ok(Tests {
             program,
             coverage: Ok(files),
-        },
-        Some(Err(err)) => {
+        }),
+        Err(err) => {
             // The error names the rewritten source, which the user never
             // wrote, so only the log has it.
             tracing::debug!("coverage compile: {err:?}");
-            Tests {
+            Ok(Tests {
                 program: build.launcher_program(&launcher)?,
                 coverage: Err(SgleamError::CoverageCompile),
-            }
+            })
         }
-        None => Tests {
-            program: build.launcher_program(&launcher)?,
-            coverage: Ok(vec![]),
-        },
-    })
+    }
 }
 
 /// The source of the launcher that runs the `examples` of `modules`, which are of
@@ -240,33 +232,15 @@ mod tests {
     }
 
     #[test]
-    fn a_program_with_marks_leaves_the_build_as_it_was() {
+    fn only_a_program_with_coverage_has_marks() {
         let source = "pub fn a_examples() { assert f() == 1 }\nfn f() { 1 }";
-        let mut build = WebAssemblyBuild::of_source("a.gleam", source).expect("compile");
+        let build = WebAssemblyBuild::of_source("a.gleam", source).expect("compile");
         let user_files = ["a.gleam".into()];
-        let tests = build_tests(&mut build, &user_files, true).expect("the program");
-        assert!(has_marks(&tests.program));
-        let tests = build_tests(&mut build, &user_files, false).expect("the program");
-        assert!(!has_marks(&tests.program));
-        assert!(tests.coverage.expect("no coverage").is_empty());
-    }
-
-    #[test]
-    fn marks_that_do_not_compile_leave_the_build_as_it_was() {
-        let source = "pub fn main() { 1 }";
-        let mut build = WebAssemblyBuild::of_source("a.gleam", source).expect("compile");
-        let launcher = "import a\npub fn main() { a.main() }";
-        let marked = [("a".into(), "pub fn main() { hit(0.0) }".into())];
-        assert!(build.marked_program(launcher, &marked).is_err());
-        build.launcher_program(launcher).expect("the program");
-        assert_eq!(
-            build
-                .built()
-                .modules()
-                .iter()
-                .filter(|m| m.name == "a")
-                .count(),
-            1
-        );
+        for coverage in [true, false] {
+            let tests = build_tests(&build, &user_files, coverage).expect("the program");
+            assert_eq!(has_marks(&tests.program), coverage);
+            let files = tests.coverage.expect("the marks compile");
+            assert_eq!(!files.is_empty(), coverage);
+        }
     }
 }
