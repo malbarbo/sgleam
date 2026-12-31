@@ -138,6 +138,9 @@ the memory:
    squares went from 27.6 s to less than 1 ms. With 4,000,000, the longest time
    between two questions was 7 ms, in 15 loops of operations.
 
+The wave ended with `ci.yaml` green at `18b2d9bfa` and `release.yaml` at
+`4aeb89943`, on the five targets.
+
 The wave ends with `ci.yaml` and `release.yaml` green on the five targets, both
 started by hand, as the branch is `wasm-gleam` and `ci.yaml` runs alone only on
 `main`. Only `release.yaml` links the static libraries of musl. The user has to ask
@@ -245,9 +248,14 @@ until this run nothing says that sgleam does.
    inputs `check_*` printed the same with and without them, and the marks before a
    stack overflow and a `panic` stayed. `fib(27)` took 0.19 s of CPU with them and
    0.12 s without, and 0.20 s and 0.13 s on QuickJS.
+
+   Done in `c6f44920a`. Two of the inputs `check_*` show less code than on
+   QuickJS, `check_assert` and `check_assert_in_function`, as an `assert` that
+   fails does not stop the example.
 9. **`sgleam server`**: run `cli/tests/server.rs` also on WebAssembly. It passed in a
    copy, with an `Int` of any size, by calling `webassembly::run_main` with
-   `DisplayMode::Session`, so no change is expected.
+   `DisplayMode::Session`, so no change is expected. Done in `3dc000e9e`, with a
+   hidden command `wasm-server`, which goes away in step 10 with the others.
 
 The wave ends when each test of `sgleam test`, `run`, `server` and the REPL passes
 on WebAssembly, or is in "What changes for the user".
