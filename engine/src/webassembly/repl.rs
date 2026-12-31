@@ -31,10 +31,16 @@ use crate::{
     webassembly_program::{Tests, build_tests},
 };
 
-/// The functions of `HOOKS` that only the first program has. They call all that
-/// prints a value, an `echo` or a failure, which is nearly all of a program
-/// that has it.
-const SHARED: [&str; 4] = ["print", "print_text", "run", "show"];
+/// The functions that only the first program has, each with its module. They call
+/// all that prints a value, an `echo`, a failure or a check, which is nearly all
+/// of a program that has it.
+const SHARED: [(&str, &str); 5] = [
+    (HOOKS, "print"),
+    (HOOKS, "print_text"),
+    (HOOKS, "run"),
+    (HOOKS, "show"),
+    ("sgleam/internal/check", "run"),
+];
 
 /// A REPL that runs on WebAssembly, with the first of `paths`, which imports
 /// the rest, in its scope.
@@ -199,7 +205,7 @@ impl Generator {
     fn new(modules: Vec<Module>) -> Generator {
         let mut generator = Generator {
             config: repl_config(),
-            shared: SHARED.map(hook).into(),
+            shared: SHARED.map(|(module, name)| function(module, name)).into(),
             runtime: runtime_modules(),
             modules: vec![],
             lines: HashMap::new(),
@@ -285,11 +291,11 @@ impl Generator {
     }
 }
 
-/// The function `function` of `HOOKS`.
-fn hook(function: &str) -> WasmFunction {
+/// The function `name` of `module`.
+fn function(module: &str, name: &str) -> WasmFunction {
     WasmFunction {
-        module: HOOKS.into(),
-        function: function.into(),
+        module: module.into(),
+        function: name.into(),
     }
 }
 
@@ -299,9 +305,9 @@ fn hook(function: &str) -> WasmFunction {
 fn repl_config() -> WebAssemblyConfig {
     WebAssemblyConfig {
         assert: None,
-        echo: Some(hook("print")),
-        inspect: Some(hook("show")),
-        start: Some(hook("start")),
+        echo: Some(function(HOOKS, "print")),
+        inspect: Some(function(HOOKS, "show")),
+        start: Some(function(HOOKS, "start")),
         ..webassembly_config()
     }
 }
@@ -323,6 +329,7 @@ mod tests {
             // The text of an `Int` needs none of the data of the runtime.
             ("pub type Point { Point(x: Int, y: Int) }", "Point(1, 2)"),
             ("import gleam/int", "int.to_string(10)"),
+            ("import sgleam/check", "check.eq(1, 1)"),
         ];
         for (number, (definitions, value)) in inputs.iter().enumerate() {
             let name = format!("input{number}");

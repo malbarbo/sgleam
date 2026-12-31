@@ -82,7 +82,8 @@ pub fn false(
 }
 
 /// A value that a failed check shows, after its label.
-type Shown {
+@internal
+pub type Shown {
   Text(label: String, text: String)
   Drawing(label: String, image: Image)
 }
@@ -99,8 +100,10 @@ fn compared(
 }
 
 /// Runs `compare`, counts what it gives and prints what failed. A failure inside
-/// `compare` is an error of the check, and the program goes on after it.
-fn run(
+/// `compare` is an error of the check, and the program goes on after it. It has
+/// no type variables, so the programs of a session of the REPL share it.
+@internal
+pub fn run(
   file: String,
   function: String,
   line: Int,
