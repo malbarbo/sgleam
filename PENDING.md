@@ -51,6 +51,16 @@ What is open, one line each, with where its detail lives.
   that `find_imports` read, and only a comment keeps it out of the page, which
   calls `empty`. `find_imports` could return the sources, and the build take
   them, so that it reads no file.
+- **stdlib, `list.fold_right` overflows the stack**: it does with 400,000 items
+  in the terminal, as each item takes a call. A `fold` over the reversed list
+  takes no stack. The page was not measured.
+- **wasm, text added at the start**: `"a" <> text` copies `text`, so a loop that
+  does it is quadratic in the terminal, 2 s for 100,000 steps. Only the end of a
+  string has room to grow.
+- **wasm, `==` and the hash of a deep value**: only the last field of the type of
+  the value is a tail call. As the key of a dict, a tree that grows to the left
+  overflows the stack with 400,000 levels, and a type nested through a list with
+  200,000. `==` of both does with 1,000,000.
 - **wasm, documents**: bring the top of `plans/done/002-wasm-review.md` up to
   date.
 
