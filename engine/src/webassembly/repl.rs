@@ -4,7 +4,7 @@
 //! inputs from the programs that computed them.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -129,8 +129,8 @@ struct Generator {
     modules: Vec<Module>,
     /// The lines of each of `modules`, by its name.
     lines: HashMap<EcoString, LineNumbers>,
-    /// The functions whose value a program computed.
-    computed: Vec<Once>,
+    /// The names that the programs that ended well export.
+    exported: HashSet<EcoString>,
 }
 
 impl WebAssemblyEngine {
@@ -141,11 +141,14 @@ impl WebAssemblyEngine {
         options: HostOptions,
         io: Io,
     ) -> Result<WebAssemblyEngine, SgleamError> {
-        let generator = Generator::new(modules);
+        let mut generator = Generator::new(modules);
         let mut session = Session::new(options, io)?;
         // The `main` of the hooks does nothing. This program has what the ones
         // of the inputs share, so these are all linked in the same way.
-        session.load(generator.program(HOOKS, None, Place::First)?)?;
+        let first = generator.program(HOOKS, None, Place::First)?;
+        let exports = first.exports.clone();
+        session.load(first)?;
+        generator.exported.extend(exports);
         Ok(WebAssemblyEngine(Rc::new(RefCell::new(State {
             session,
             generator,
@@ -163,7 +166,7 @@ impl Engine for WebAssemblyEngine {
     }
 
     fn has_value(&self, value: &Once) -> bool {
-        self.0.borrow().generator.computed.contains(value)
+        self.0.borrow().generator.exported.contains(&value.name())
     }
 }
 
@@ -175,13 +178,14 @@ impl State {
         session.add_files(files);
         generator.check_target(module)?;
         let place = Place::Later {
-            computed: &generator.computed,
+            exported: &generator.exported,
         };
         let program = generator.program(module, computes.as_ref(), place)?;
         // Nothing imports the module of a `main`.
         generator.remove_module(module);
+        let exports = program.exports.clone();
         let elapsed = session.run(program)?;
-        generator.computed.extend(computes);
+        generator.exported.extend(exports);
         Ok(elapsed)
     }
 }
@@ -196,7 +200,7 @@ impl Generator {
             runtime: runtime_modules(),
             modules: vec![],
             lines: HashMap::new(),
-            computed: vec![],
+            exported: HashSet::new(),
         };
         generator.add_modules(modules);
         generator
@@ -254,7 +258,7 @@ impl Generator {
             shared: &self.shared,
             computes,
         };
-        let wasm = webassembly::module(
+        let generated = webassembly::module(
             &module.ast,
             &modules,
             &self.lines,
@@ -272,8 +276,9 @@ impl Generator {
             })
         })?;
         Ok(Program {
-            wasm,
-            exports: link.exports().into_iter().map(Into::into).collect(),
+            wasm: generated.wasm,
+            exports: generated.exports,
+            leaves_values: generated.leaves_values,
         })
     }
 }
@@ -323,7 +328,9 @@ mod tests {
                 ),
             );
             generator.add_modules(compile(&mut project));
-            let place = Place::Later { computed: &[] };
+            let place = Place::Later {
+                exported: &HashSet::new(),
+            };
             let program = generator.program(&name, None, place).expect("a program");
             let size = program.wasm.len();
             assert!(size <= 14_000, "{value}: {size} bytes");

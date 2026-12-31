@@ -3,6 +3,7 @@
 
 use std::time::Duration;
 
+use ecow::EcoString;
 use srepl::runtime::{Frame, Import, Runtime as _, TrapKind, Why};
 use srepl::session::{Cell, Ended, Published, Session as Cells};
 use wasmparser::{BinaryReaderError, Parser, Payload};
@@ -22,7 +23,10 @@ pub struct Program {
     pub wasm: Vec<u8>,
     /// The names of the exports that a later program imports from the module
     /// `repl`, when this one returns.
-    pub exports: Vec<String>,
+    pub exports: Vec<EcoString>,
+    /// Whether a later program can call the code of this one without an export
+    /// of it, or after it fails, by a function that it kept.
+    pub leaves_values: bool,
 }
 
 /// What the functions that a program calls know of the ones of its runtime.
@@ -198,7 +202,11 @@ impl Session {
 
     /// Runs `program`, and returns how it ended and the time that it took.
     fn end(&mut self, program: Program) -> Result<(Ending, Duration), SgleamError> {
-        let Program { wasm, exports } = program;
+        let Program {
+            wasm,
+            exports,
+            leaves_values,
+        } = program;
         let name = {
             let mut state = self.0.runtime_mut().state_mut();
             // The last program can have failed inside a quiet call.
@@ -209,8 +217,8 @@ impl Session {
         let publishes = exports
             .into_iter()
             .map(|name| Published {
-                name: name.clone(),
-                export: name,
+                name: name.to_string(),
+                export: name.into(),
             })
             .collect();
         let mut elapsed = Duration::ZERO;
@@ -230,8 +238,8 @@ impl Session {
         state.program.close_display();
         let published = has_exports && result.is_ok();
         let ending = state.ending(result);
-        if !published {
-            // A later program reaches this one only through what it exports.
+        if !published && !leaves_values {
+            // A later program has no way to reach this one.
             state.programs.remove(&name);
         }
         Ok((ending?, elapsed))
@@ -279,7 +287,8 @@ mod tests {
     fn program(wat: &str, exports: &[&str]) -> Program {
         Program {
             wasm: wat::parse_str(wat).expect("a valid module"),
-            exports: exports.iter().map(|name| name.to_string()).collect(),
+            exports: exports.iter().map(|&name| name.into()).collect(),
+            leaves_values: false,
         }
     }
 

@@ -47,6 +47,7 @@ fn program(module: &str, body: &str) -> Program {
     Program {
         wasm: wat::parse_str(wat).expect("a valid module"),
         exports: vec![],
+        leaves_values: false,
     }
 }
 

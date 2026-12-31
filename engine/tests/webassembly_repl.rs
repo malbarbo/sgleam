@@ -358,14 +358,14 @@ fn an_echo_in_an_open_let_prints_once() {
 fn an_echo_prints_after_an_open_let_fails_in_a_use() {
     let mut session = Session::new();
     session.run("import gleam/int");
-    // Each use computes the list again, and half of the times it fails.
+    // The first use at a type computes the list again, and half of the times it
+    // fails.
     let value = "case int.random(2) { 0 -> [] _ -> panic as \"bad luck\" }";
-    let mut until = |src: &str, ok: bool| {
-        let found = (0..64).any(|_| session.repl.run(src).is_ok() == ok);
-        assert!(found, "{src}");
-    };
-    until(&format!("let xs = {value}"), true);
-    until("[1, ..xs]", false);
+    let found = (0..128).any(|_| {
+        session.repl.run(&format!("let xs = {value}")).is_ok()
+            && session.repl.run("[1, ..xs]").is_err()
+    });
+    assert!(found, "no use failed");
     session.printed();
     assert_eq!(session.run("echo 1"), "<repl>:1\n1\n1\n");
 }
@@ -398,4 +398,82 @@ fn an_int_that_is_too_large_fails() {
         "Error at gleam/int.gleam (bitwise_shift_left:781)\n  Int overflow.\n"
     );
     assert_eq!(session.run("f(64)"), "18446744073709551616\n");
+}
+
+/// A function with a name is the same in every input, and each evaluation of an
+/// `fn` makes another one.
+#[test]
+fn a_function_is_equal_to_itself_in_a_later_input() {
+    let mut session = Session::new();
+    session.run("import gleam/dict\nimport gleam/int\nimport gleam/set");
+    session.run("fn add(a, b) { a + b }\nfn id(x) { x }\nfn p() { fn(x: Int) { x } }");
+    session.run("type W { W(Int) }\nconst constant = add");
+    session.run("let f = add");
+    session.run("let g = int.add");
+    session.run("let w = W");
+    session.run("let i: fn(Int) -> Int = id");
+    session.run("let d = dict.from_list([#(add, 1)])");
+    session.run("let s = set.from_list([add])");
+    session.run("let q = p()");
+    session.run("let k = fn(x) { x }");
+    for input in [
+        "f == add",
+        "f == constant",
+        "g == int.add",
+        "w == W",
+        "i == id",
+        "dict.get(d, add) == Ok(1)",
+        "set.contains(s, add)",
+        "q == q",
+        "k == k",
+        "{ let a: fn(Int) -> Int = k a == k }",
+    ] {
+        assert_eq!(session.run(input), "True\n", "{input}");
+    }
+    session.run("let at_int: fn(Int) -> Int = k");
+    assert_eq!(session.run("at_int == k"), "True\n");
+    assert_eq!(session.run("q == p()"), "False\n");
+    // Another function with the name of the first one.
+    session.run("fn add(a, b) { a + b }");
+    assert_eq!(session.run("f == add"), "False\n");
+    assert_eq!(session.run("f(1, 2) + add(1, 2)"), "6\n");
+}
+
+/// An input that fails gives no function to the next ones.
+#[test]
+fn a_function_that_an_input_that_fails_uses() {
+    let mut session = Session::new();
+    session.run("fn add(a, b) { a + b }");
+    session.fail("let f = { let g = add echo g == add panic as \"no\" add }");
+    session.run("let f = add");
+    assert_eq!(session.run("f == add"), "True\n");
+}
+
+#[test]
+fn the_state_goes_from_an_input_to_the_next() {
+    let mut session = Session::new();
+    session.run("import gleam/dynamic\nimport gleam/wasm/global");
+    session.run("global.set(\"test\", dynamic.int(1))");
+    assert_eq!(
+        session.run("global.get(\"test\") == Ok(dynamic.int(1))"),
+        "True\n"
+    );
+}
+
+/// The function of a value at one type can be of an input that exports nothing,
+/// as an earlier one had the place for it and did not compute it.
+#[test]
+fn a_function_of_an_input_that_exports_nothing_has_its_place() {
+    let mut session = Session::new();
+    session.run("fn deep(n) -> Int {\n  1 + deep(n)\n}");
+    session.run("let k = fn(x) { #(deep(1), x) }");
+    session.run(
+        "fn kept() -> List(fn(Int) -> #(Int, Int)) { [k] }\nfn keep(b) { case b { True -> kept() False -> [] } }",
+    );
+    assert_eq!(session.run("keep(False)"), "[]\n");
+    assert_eq!(session.run("keep(True) == keep(True)"), "True\n");
+    assert_eq!(
+        session.fail("case keep(True) { [f] -> f(1) _ -> #(0, 0) }"),
+        "Stack overflow\n  at deep (<repl>:2)\n  ...\n"
+    );
 }

@@ -519,6 +519,26 @@ fn repl_let() {
 }
 
 #[test]
+fn repl_function_equality() {
+    assert_eq!(
+        repl_exec(indoc! {"
+            fn add(a, b) { a + b }
+            fn make() { fn(x: Int) { x } }
+            let f = add
+            f == add
+            let g = make()
+            g == make()"
+        }),
+        indoc! {"
+            //fn(a, b) { ... }
+            True
+            //fn(a) { ... }
+            False"
+        }
+    );
+}
+
+#[test]
 fn repl_let_annotation() {
     assert_eq!(
         repl_exec(indoc! {"
