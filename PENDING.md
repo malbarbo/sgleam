@@ -44,6 +44,11 @@ What is open, one line each, with where its detail lives.
   first program again, up to 40 ms. Both are the same in every session, so the
   engine could keep them. The examples take about 47 ms more, as they are a
   program of their own and not a later one of the session.
+- **repl, a `let` whose print does not end**: a Ctrl-C while the value prints
+  leaves the name unbound, or with its earlier value, as `run_assignment` of
+  `engine/src/repl.rs` computes and prints in one program and the session keeps
+  the value only if that program ends. A second program for the print would
+  solve it, and each `let` would pay for it.
 - **repl, the memory of a long session**: `State::run` of
   `engine/src/webassembly/repl.rs` keeps the module of every expression, about
   27 kB for `1 + 2`. One that computes no value could go after its run.
