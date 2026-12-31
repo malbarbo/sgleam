@@ -1,3 +1,4 @@
+import gleam/dynamic.{type Dynamic}
 import gleam/float
 import gleam/int
 import gleam/list
@@ -13,13 +14,14 @@ pub opaque type Generator {
 }
 
 /// A call that a mock generator expects, with the result it returns. The
-/// items can be of any type, so a call keeps their text, and keeps the
-/// result as positions in the items.
+/// items can be of any type, so a call keeps them as a `Dynamic`, which `==`
+/// compares as it compares them, and keeps the result as positions in the
+/// items.
 pub opaque type Call {
   IntCall(from: Int, to: Int, result: Int)
   FloatCall(result: Float)
-  PickCall(items: String, position: Int)
-  ShuffleCall(items: String, positions: List(Int))
+  PickCall(items: Dynamic, position: Int)
+  ShuffleCall(items: Dynamic, positions: List(Int))
 }
 
 /// Creates a generator from `seed`. The same seed gives the same sequence.
@@ -70,7 +72,7 @@ pub fn pick_returns(items: List(a), result: Result(a, Nil)) -> Call {
     Ok(item) -> index_of(items, item)
   }
   case position {
-    Ok(position) -> PickCall(string.inspect(items), position)
+    Ok(position) -> PickCall(to_dynamic(items), position)
     Error(Nil) ->
       panic as {
         "random.pick_returns: "
@@ -84,7 +86,7 @@ pub fn pick_returns(items: List(a), result: Result(a, Nil)) -> Call {
 /// The call `shuffle(gen, items)`, which returns `result`.
 pub fn shuffle_returns(items: List(a), result: List(a)) -> Call {
   case positions(items, result) {
-    Ok(positions) -> ShuffleCall(string.inspect(items), positions)
+    Ok(positions) -> ShuffleCall(to_dynamic(items), positions)
     Error(Nil) ->
       panic as {
         "random.shuffle_returns: "
@@ -135,11 +137,11 @@ pub fn pick(gen: Generator, items: List(a)) -> #(Result(a, Nil), Generator) {
       #(at(items, index), gen)
     }
     Mock([PickCall(expected, position), ..rest] as calls), _ ->
-      case expected == string.inspect(items) {
+      case expected == to_dynamic(items) {
         True -> #(at(items, position), Mock(rest))
-        False -> mismatch(calls, pick_text(string.inspect(items)))
+        False -> mismatch(calls, pick_text(to_dynamic(items)))
       }
-    Mock(calls), _ -> mismatch(calls, pick_text(string.inspect(items)))
+    Mock(calls), _ -> mismatch(calls, pick_text(to_dynamic(items)))
   }
 }
 
@@ -159,11 +161,11 @@ pub fn shuffle(gen: Generator, items: List(a)) -> #(List(a), Generator) {
       #(items, gen)
     }
     Mock([ShuffleCall(expected, positions), ..rest] as calls) ->
-      case expected == string.inspect(items) {
+      case expected == to_dynamic(items) {
         True -> #(list.filter_map(positions, at(items, _)), Mock(rest))
-        False -> mismatch(calls, shuffle_text(string.inspect(items)))
+        False -> mismatch(calls, shuffle_text(to_dynamic(items)))
       }
-    Mock(calls) -> mismatch(calls, shuffle_text(string.inspect(items)))
+    Mock(calls) -> mismatch(calls, shuffle_text(to_dynamic(items)))
   }
 }
 
@@ -188,13 +190,18 @@ fn int_text(from: Int, to: Int) -> String {
   "random.int(" <> int.to_string(from) <> ", " <> int.to_string(to) <> ")"
 }
 
-fn pick_text(items: String) -> String {
-  "random.pick(" <> items <> ")"
+fn pick_text(items: Dynamic) -> String {
+  "random.pick(" <> string.inspect(items) <> ")"
 }
 
-fn shuffle_text(items: String) -> String {
-  "random.shuffle(" <> items <> ")"
+fn shuffle_text(items: Dynamic) -> String {
+  "random.shuffle(" <> string.inspect(items) <> ")"
 }
+
+/// `items` as a `Dynamic`. Its text would not do to compare them, as two
+/// functions have the same one.
+@external(webassembly, "builtins", "dynamic_cast")
+fn to_dynamic(items: List(a)) -> Dynamic
 
 fn at(items: List(a), index: Int) -> Result(a, Nil) {
   items |> list.drop(index) |> list.first

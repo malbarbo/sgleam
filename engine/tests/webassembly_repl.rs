@@ -161,6 +161,52 @@ fn a_value_with_many_levels_prints() {
     );
 }
 
+/// Two functions print the same text, so a mock that compared the text of the
+/// items would take one for the other.
+#[test]
+fn a_random_mock_compares_functions() {
+    let mut session = Session::new();
+    session.run("import gleam/list");
+    session.run("import sgleam/random");
+    session.run("type Op { Op(name: String, run: fn(Int, Int) -> Int) }");
+    session.run("fn add(a: Int, b: Int) { a + b }\nfn sub(a: Int, b: Int) { a - b }");
+    session.run(
+        "fn picks(expected, items) {
+           let assert [first, ..] = expected
+           let gen = random.mock([random.pick_returns(expected, Ok(first))])
+           random.pick(gen, items).0 == Ok(first)
+         }
+         fn shuffles(expected, items) {
+           let gen = random.mock([random.shuffle_returns(expected, expected)])
+           random.shuffle(gen, items).0 == expected
+         }",
+    );
+    for draw in ["picks", "shuffles"] {
+        for same in [
+            "[add, sub], [add, sub]",
+            "[Op(\"f\", add)], [Op(\"f\", add)]",
+            "[#(1, 2.5)], [#(1, 2.5)]",
+        ] {
+            assert_eq!(session.run(&format!("{draw}({same})")), "True\n", "{same}");
+        }
+        for other in ["[add], [sub]", "[Op(\"f\", add)], [Op(\"f\", sub)]"] {
+            let printed = session.fail(&format!("{draw}({other})"));
+            assert!(
+                printed.contains("random.mock: expected random."),
+                "{printed}"
+            );
+        }
+    }
+
+    // The mock and the draw are of two programs.
+    session.run("let functions = [add, sub]");
+    session.run("let gen = random.mock([random.pick_returns(functions, list.last(functions))])");
+    assert_eq!(
+        session.run("random.pick(gen, functions).0 == list.last(functions)"),
+        "True\n"
+    );
+}
+
 #[test]
 fn a_stack_overflow_has_its_place_in_the_input() {
     let mut session = Session::new();
