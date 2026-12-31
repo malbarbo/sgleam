@@ -7,10 +7,6 @@ use gleam_core::webassembly::{LinesError, LinesFunction};
 use super::repl_files::{Place, ReplFiles};
 use crate::gleam::Project;
 
-/// How many frames of a stack overflow an engine keeps. A cycle of n calls
-/// shows in 2n of them.
-pub(super) const MAX_FRAMES: usize = 100;
-
 /// The message of a `gleam.lines` section that the compiler wrote wrong.
 pub(super) fn invalid_lines(err: &LinesError) -> String {
     format!("invalid gleam.lines section: {err}")

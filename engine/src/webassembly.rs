@@ -262,8 +262,8 @@ mod tests {
         }
     }
 
-    /// The program writes before the call that has the wrong type, so an
-    /// engine that only looks at the call fails here.
+    /// The program writes before the call that has the wrong type, so a
+    /// check made only at the call fails here.
     #[test]
     fn an_import_with_another_type_does_not_run() {
         for import in [

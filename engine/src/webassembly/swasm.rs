@@ -8,9 +8,7 @@ mod call_sites;
 use srepl::runtime::Trap;
 use srepl::runtime::swasm::{Exit, HostFunction, Options, StartError, Swasm};
 
-use super::imports::{
-    self, ProgramState, SGLEAM, Status, WASI, native_functions, sgleam_functions,
-};
+use super::imports::{self, ProgramState, SGLEAM, Status, WASI, sgleam_functions};
 use super::session::{InvalidLines, State, cannot_run, run_alone};
 use super::ticker::{Ticker, end_if_stuck};
 use crate::error::SgleamError;
@@ -89,7 +87,17 @@ fn functions() -> Vec<HostFunction<State>> {
         };
     }
     let mut functions = sgleam_functions!(functions);
-    functions.extend(native_functions!(functions));
+    // The page has these in another way: it gives the WASI, and the calls of a
+    // stack overflow come from the browser.
+    functions.extend(functions! {
+        WASI "args_sizes_get" args_sizes_get(count: i32, size: i32);
+        WASI "args_get" args_get(pointers: i32, buffer: i32);
+        WASI "random_get" random_get(buffer: i32, size: i32);
+        WASI "clock_time_get" clock_time_get(clock: i32, precision: i64, time: i32);
+        WASI "fd_read" fd_read(fd: i32, iovecs: i32, count: i32, size: i32);
+        WASI "fd_write" fd_write(fd: i32, iovecs: i32, count: i32, size: i32);
+        SGLEAM "stack_overflow" stack_overflow(buffer: i32, capacity: i32, size: i32);
+    });
     functions.push(HostFunction::new(
         WASI,
         "proc_exit",

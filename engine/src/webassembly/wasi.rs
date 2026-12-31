@@ -1,5 +1,5 @@
 //! The functions of WASI that a program can import, over the bytes of its
-//! memory. `proc_exit` is in each engine, as it ends the program. On the page,
+//! memory. `proc_exit` is in `swasm.rs`, as it ends the program. On the page,
 //! the page has them all.
 
 use std::hash::{BuildHasher, Hasher, RandomState};

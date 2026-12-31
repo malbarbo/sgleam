@@ -1,7 +1,7 @@
 //! What a program can import. The functions here work over the bytes of its
 //! memory: the ones of `images.rs` and of `wasi.rs`, and `sgleam.stack_overflow`,
-//! which follows the rules of WASI. `wasm_try` is in each engine, as it calls the
-//! program.
+//! which follows the rules of WASI. srepl and the page have `wasm_try`, as it
+//! calls the program.
 
 use std::borrow::Cow;
 use std::io::Write;
@@ -26,10 +26,9 @@ use crate::scene::Loaded;
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) const SGLEAM: &str = "sgleam";
 
-/// Calls the macro `$each` with the functions of the module `sgleam` that every
-/// engine declares in the same way: the name, the function of this file, the
-/// name of the export that the engine on the page makes of it, and the
-/// parameters.
+/// Calls the macro `$each` with the functions of the module `sgleam` that
+/// `swasm.rs` and `page.rs` declare: the name, the function of this file, the
+/// name of the export that the page makes of it, and the parameters.
 macro_rules! sgleam_functions {
     ($each:ident) => {
         $each! {
@@ -54,26 +53,6 @@ macro_rules! sgleam_functions {
 }
 pub(super) use sgleam_functions;
 
-/// As `sgleam_functions`, with the ones that the engine on the page has in
-/// another way: the page gives the WASI, and the calls of a stack overflow come
-/// from the browser.
-#[cfg(not(target_arch = "wasm32"))]
-macro_rules! native_functions {
-    ($each:ident) => {
-        $each! {
-            WASI "args_sizes_get" args_sizes_get(count: i32, size: i32);
-            WASI "args_get" args_get(pointers: i32, buffer: i32);
-            WASI "random_get" random_get(buffer: i32, size: i32);
-            WASI "clock_time_get" clock_time_get(clock: i32, precision: i64, time: i32);
-            WASI "fd_read" fd_read(fd: i32, iovecs: i32, count: i32, size: i32);
-            WASI "fd_write" fd_write(fd: i32, iovecs: i32, count: i32, size: i32);
-            SGLEAM "stack_overflow" stack_overflow(buffer: i32, capacity: i32, size: i32);
-        }
-    };
-}
-#[cfg(not(target_arch = "wasm32"))]
-pub(super) use native_functions;
-
 /// What a function gives back, as the number that the program receives.
 pub(super) trait Status {
     fn status(self, state: &mut ProgramState) -> i32;
@@ -82,7 +61,10 @@ pub(super) trait Status {
 /// The number of the error, or 0, as the functions of WASI return.
 impl Status for Result<(), Errno> {
     fn status(self, _state: &mut ProgramState) -> i32 {
-        errno(self)
+        match self {
+            Ok(()) => 0,
+            Err(errno) => errno as i32,
+        }
     }
 }
 
@@ -171,14 +153,6 @@ impl ProgramState {
     pub(super) fn print(&mut self, line: &str) {
         let _ = writeln!(self.io.stdout, "{line}");
         let _ = self.io.stdout.flush();
-    }
-}
-
-/// The number that a function of WASI returns for `result`.
-pub(super) fn errno(result: Result<(), Errno>) -> i32 {
-    match result {
-        Ok(()) => 0,
-        Err(errno) => errno as i32,
     }
 }
 

@@ -9,10 +9,7 @@ use gleam_core::{
         TargetCodegenConfiguration, module_erlang_name,
     },
     codegen::WebAssembly,
-    config::{
-        PackageConfig, WasmFailure, WasmFloat, WasmFunction, WasmInt, WasmIntOverflow,
-        WebAssemblyConfig,
-    },
+    config::{PackageConfig, WasmFailure, WasmFloat, WasmFunction, WasmInt, WebAssemblyConfig},
     diagnostic::Diagnostic,
     error::{DefinedModuleOrigin, FileIoAction, FileIoCause, FileKind},
     io::{FileSystemReader, FileSystemWriter, Stdio, memory::InMemoryFileSystem},
@@ -372,7 +369,6 @@ pub(crate) fn webassembly_config() -> WebAssemblyConfig {
         int: WasmInt::Big,
         float: WasmFloat::F64,
         failure: WasmFailure::Exception,
-        int_overflow: WasmIntOverflow::Fail,
         call_lines: true,
         // Each `assert` of the user's code is a check of its own, which a
         // test counts and goes on from.

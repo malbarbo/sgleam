@@ -11,8 +11,12 @@ use wasmparser::{BinaryReader, FunctionBody, Name, NameSectionReader, Parser, Pa
 use super::engine::CallSites;
 use super::repl_files::ReplFiles;
 use super::session::cannot_run;
-use super::stack_overflow::{Call, MAX_FRAMES, StackOverflow};
+use super::stack_overflow::{Call, StackOverflow};
 use crate::error::SgleamError;
+
+/// How many calls of a stack overflow it keeps. A cycle of n calls shows in 2n
+/// of them.
+const MAX_CALLS: usize = 100;
 
 type CallSitesResult = Result<Option<CallSites>, LinesError>;
 
@@ -60,7 +64,7 @@ impl Programs {
         for (callee, caller) in frames.iter().zip(frames.iter().skip(1)) {
             // On the page, calls of the engine can come before the ones of the
             // program.
-            if calls.len() == MAX_FRAMES {
+            if calls.len() == MAX_CALLS {
                 break;
             }
             calls.extend(self.call(caller, callee, files)?);

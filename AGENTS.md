@@ -272,8 +272,9 @@ cargo test -p sgleam --test integration   # snapshots of what the binary prints
 cargo test -- --ignored                   # image snapshots, slow
 ```
 
-Every build needs a C compiler, which on Windows is clang-cl, and the target `wasm32-unknown-unknown`, for which the fork of
-the compiler builds its runtime: `rustup target add wasm32-unknown-unknown`.
+Every build needs a C compiler, which on Windows is clang-cl, and the target
+`wasm32-unknown-unknown`, for which the fork of the compiler builds its
+runtime: `rustup target add wasm32-unknown-unknown`.
 `make test-rs` takes about 50 s once the tests are built. Run `make test`
 and the ignored tests at the end of a plan or a wave.
 The tests of the CLI also run each session of the REPL on `sgleam wasm-repl`.
