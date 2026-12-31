@@ -132,10 +132,11 @@ the memory:
    of "Risks" before and after: small numbers must not get slower, and the loop has
    to stop within the 1 s of simplecode with 208,000 bits. There is no prototype.
 
-   Done in `b2942228e` of the fork. An operation counts the digits in each of its
-   passes, and not once, so one operation near the limit stops in the middle too.
-   With 208,000 bits the loop of squares went from 27.6 s to less than 1 ms. No loop
-   of an operation took more than 35 ms, with 208,000 or 4,000,000 bits.
+   Done in `b2942228e` and `c26d1a770` of the fork. An operation counts the digits
+   of its operands, of its result and of each of its passes, and not once, so one
+   operation near the limit stops in the middle too. With 208,000 bits the loop of
+   squares went from 27.6 s to less than 1 ms. With 4,000,000, the longest time
+   between two questions was 7 ms, in 15 loops of operations.
 
 The wave ends with `ci.yaml` and `release.yaml` green on the five targets, both
 started by hand, as the branch is `wasm-gleam` and `ci.yaml` runs alone only on
