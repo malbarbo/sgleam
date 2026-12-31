@@ -2,9 +2,11 @@
 source: cli/tests/integration.rs
 ---
 STDOUT
+Running tests...
+  check_approx.gleam/approx_examples
+    Failure at line 5
+      Actual   : 1.2
+      Expected : 1.1
+      Tolerance: 0.01
+3 tests, 2 successes, 1 failure and 0 errors.
 STDERR
-error: Target not supported
-
-`approx_examples` of `check_approx.gleam` uses `sgleam/check.approx`, which the WebAssembly target does not have.
-
-Hint: Use `assert`, or run it with `sgleam test`.

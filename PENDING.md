@@ -14,17 +14,13 @@ What is open, one line each, with where its detail lives.
   `env.wasm_trace`, also on JavaScript, so the page of simplecode has to be
   published at `0b227d1` or later before this `sgleam.wasm` goes there. It was
   tested in Chromium and Firefox on a page of its own, and not in simplecode.
-- **wasm, images in a check failure**: on JavaScript a failure of
-  `sgleam/check` draws an image under its label. `sgleam/check` has no
-  WebAssembly version, which needs the compiler (C4 and R14 of
-  `plans/003-wasm-sgleam.md`).
 - **wasm, a faster encoder of images**: the encoding of a large image takes
   longer than its rendering. Calls to the host with `Float` parameters, or a
   store of a float in the compiler ("Measurements before the work" of
   `plans/done/010-images-on-wasm.md`).
 - **wasm, step 9 and the default of the page**: the page runs WebAssembly only
-  with `target=webassembly`. To make it the default, it needs `sgleam/check`, the
-  coverage and `:debug`, and then `rquickjs` leaves the browser ("Steps" of
+  with `target=webassembly`. To make it the default, it needs the coverage and
+  `:debug`, and then `rquickjs` leaves the browser ("Steps" of
   `plans/009-wasm-browser-repl.md`).
 - **wasm-repl, two changes in swasm for a long session**: an input takes a
   stack of 1 MiB that nothing uses, as a call between instances makes one, and on

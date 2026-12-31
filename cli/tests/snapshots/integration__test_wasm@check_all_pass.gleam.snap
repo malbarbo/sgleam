@@ -2,9 +2,7 @@
 source: cli/tests/integration.rs
 ---
 STDOUT
+Running tests...
+  check_all_pass.gleam/double_examples
+2 tests, 2 successes, 0 failures and 0 errors.
 STDERR
-error: Target not supported
-
-`double_examples` of `check_all_pass.gleam` uses `sgleam/check.eq`, which the WebAssembly target does not have.
-
-Hint: Use `assert`, or run it with `sgleam test`.

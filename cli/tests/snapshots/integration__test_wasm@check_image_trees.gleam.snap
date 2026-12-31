@@ -2,9 +2,7 @@
 source: cli/tests/integration.rs
 ---
 STDOUT
+Running tests...
+  check_image_trees.gleam/same_tree_examples
+9 tests, 9 successes, 0 failures and 0 errors.
 STDERR
-error: Target not supported
-
-`same_tree_examples` of `check_image_trees.gleam` uses `sgleam/check.eq`, which the WebAssembly target does not have.
-
-Hint: Use `assert`, or run it with `sgleam test`.

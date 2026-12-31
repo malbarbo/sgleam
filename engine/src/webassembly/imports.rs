@@ -9,8 +9,8 @@ use std::io::Write;
 use super::Io;
 pub(super) use super::images::{
     answer, answer_size, close_display, image_to_svg, load_image, open_mworld, path_box,
-    print_image, repl_place, repl_quiet, same_pixels, show_image, show_player_image, sleep,
-    text_metrics, wait_event,
+    print_image, prints_images, repl_place, repl_quiet, same_pixels, show_image, show_player_image,
+    sleep, text_metrics, wait_event,
 };
 use super::repl_files::ReplFiles;
 use super::stack_overflow::StackOverflow;
@@ -41,6 +41,7 @@ macro_rules! sgleam_functions {
             SGLEAM "load_image" load_image as sgleam_load_image(data_uri: i32, size: i32, result: i32);
             SGLEAM "same_pixels" same_pixels as sgleam_same_pixels(a: i32, a_size: i32, b: i32, b_size: i32, width: f64, height: f64, result: i32);
             SGLEAM "print_image" print_image as sgleam_print_image(image: i32, size: i32, width: f64, height: f64, result: i32);
+            SGLEAM "prints_images" prints_images as sgleam_prints_images();
             SGLEAM "show_image" show_image as sgleam_show_image(image: i32, size: i32, width: f64, height: f64, result: i32);
             SGLEAM "show_player_image" show_player_image as sgleam_show_player_image(player: i32, image: i32, size: i32, width: f64, height: f64, result: i32);
             SGLEAM "open_mworld" open_mworld as sgleam_open_mworld(min_players: i32, max_players: i32);

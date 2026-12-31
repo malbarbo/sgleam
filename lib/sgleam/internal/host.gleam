@@ -84,6 +84,12 @@ pub fn print_image(image: BitArray, size: #(Float, Float)) -> Bool {
   host_print_image(address, bytes, size.0, size.1, shown)
 }
 
+/// Returns `True` if `print_image` has a terminal to print to, `False`
+/// otherwise.
+pub fn prints_images() -> Bool {
+  wasm.i32_to_int(host_prints_images()) == 1
+}
+
 /// Shows the encoded `image` as a frame of an animation, on a canvas of
 /// `size`. Returns `True` if there is a display, `False` otherwise.
 pub fn show_image(image: BitArray, size: #(Float, Float)) -> Bool {
@@ -286,6 +292,11 @@ fn host_path_box(_commands: I32, _size: I32, _box: I32) -> I32 {
 
 @external(webassembly, "sgleam", "text_metrics")
 fn host_text_metrics(_text: I32, _size: I32, _metrics: I32) -> I32 {
+  panic as "only on the WebAssembly target"
+}
+
+@external(webassembly, "sgleam", "prints_images")
+fn host_prints_images() -> I32 {
   panic as "only on the WebAssembly target"
 }
 

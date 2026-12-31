@@ -2,6 +2,13 @@
 source: cli/tests/integration.rs
 ---
 STDOUT
+Running tests...
+  check_eq.gleam/arithmetic_examples
+  check_eq.gleam/string_examples
+    Failure at line 9
+      Actual  : "wrong string"
+      Expected: "not this"
+4 tests, 3 successes, 1 failure and 0 errors.
 STDERR
 warning: Unused private function
   ┌─ check_eq.gleam:3:1
@@ -10,9 +17,3 @@ warning: Unused private function
   │ ^^^^^^^^^^^^^^^^^^^^ This private function is never used
 
 Hint: You can safely remove it.
-
-error: Target not supported
-
-`arithmetic_examples` of `check_eq.gleam` uses `sgleam/check.eq`, which the WebAssembly target does not have.
-
-Hint: Use `assert`, or run it with `sgleam test`.

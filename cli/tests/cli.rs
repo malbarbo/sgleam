@@ -4849,7 +4849,7 @@ fn wasm_names_the_missing_function_of_another_module() {
         (
             "wait.gleam",
             indoc! {r#"
-                import sgleam/check
+                import sgleam/image
 
                 pub fn even(n: Int) -> Bool {
                   n == 0 || odd(n - 1)
@@ -4860,7 +4860,7 @@ fn wasm_names_the_missing_function_of_another_module() {
                     0 -> False
                     _ -> {
                       let next = even(n - 1)
-                      check.eq(n, n)
+                      let _ = image.variants()
                       next
                     }
                   }
@@ -4869,7 +4869,7 @@ fn wasm_names_the_missing_function_of_another_module() {
         ),
     ]);
     assert!(
-        err.contains("`main` of `app.gleam` uses `sgleam/check.eq`, which the"),
+        err.contains("`main` of `app.gleam` uses `sgleam/image.variants`, which the"),
         "{err}"
     );
 }
@@ -4879,17 +4879,17 @@ fn wasm_names_the_missing_function_of_a_constant() {
     let err = wasm_error(&[(
         "app.gleam",
         indoc! {r#"
-            import sgleam/check
+            import sgleam/image
 
-            const equal = check.eq
+            const all = image.variants
 
             pub fn smain() {
-              equal(1, 1)
+              all()
             }
         "#},
     )]);
     assert!(
-        err.contains("`smain` of `app.gleam` uses `sgleam/check.eq`, which the"),
+        err.contains("`smain` of `app.gleam` uses `sgleam/image.variants`, which the"),
         "{err}"
     );
 }
@@ -4995,16 +4995,16 @@ fn wasm_repl_places_an_error_of_an_earlier_input() {
 fn wasm_repl_names_the_function_that_the_target_does_not_have() {
     let (out, err) = run_sgleam_cmd_native_only(
         &["wasm-repl", "-q"],
-        Some("import sgleam/check\nfn f() { check.eq(1, 1) }\nf()\n1"),
+        Some("import sgleam/image\nfn f() { image.variants() }\nf()\n1"),
     );
     assert_eq!(
         err,
         indoc! {"
             error: Target not supported
 
-            This input uses `sgleam/check.eq`, which the WebAssembly target does not have.
+            This input uses `sgleam/image.variants`, which the WebAssembly target does not have.
 
-            Hint: Use `assert`, or run it in `sgleam repl`.
+            Hint: Run it in `sgleam repl`.
         "}
     );
     assert_eq!(out, "1\n");
@@ -5022,28 +5022,29 @@ fn wasm_of_a_file_that_is_not_a_module() {
     }
 }
 
+/// Only `check.same` draws the images of a failure. `check.eq` takes any type, and
+/// shows their text.
 #[test]
-fn wasm_test_suggests_assert_for_check() {
-    let output = run_in_dir(
-        &[(
-            "eq.gleam",
-            indoc! {r#"
-                import sgleam/check
-
-                pub fn a_examples() {
-                  check.eq(1 + 1, 2)
-                }
-            "#},
-        )],
-        &["wasm-test", "eq.gleam"],
-        None,
-    );
-    let err = String::from_utf8_lossy(&output.stderr);
-    assert!(err.contains("uses `sgleam/check.eq`, which"), "{err}");
-    assert!(
-        err.contains("Hint: Use `assert`, or run it with `sgleam test`."),
-        "{err}"
-    );
+fn wasm_test_draws_the_images_of_a_failed_same() {
+    let test = |command, check| {
+        let source = format!(
+            "import sgleam/check\nimport sgleam/fill\nimport sgleam/image\n\n\
+             pub fn a_examples() {{\n  \
+             check.{check}(image.square(4, fill.red), image.square(4, fill.blue))\n}}\n"
+        );
+        let args = [command, "-d", "blocks", "app.gleam"];
+        let output = run_in_dir(&[("app.gleam", &source)], &args, None);
+        assert_eq!(output.status.code(), Some(1), "{command} {check}");
+        String::from_utf8_lossy(&output.stdout).into_owned()
+    };
+    let same = test("wasm-test", "same");
+    assert!(same.contains("Actual  :\n"), "{same}");
+    assert!(same.contains("\u{1b}["), "{same}");
+    let quickjs = test("test", "same");
+    assert!(quickjs.starts_with(&same), "{quickjs}\n{same}");
+    let eq = test("wasm-test", "eq");
+    assert!(eq.contains("Actual  : Path("), "{eq}");
+    assert!(!eq.contains("\u{1b}["), "{eq}");
 }
 
 // The engine can have a message of its own for a memory that is full, and it

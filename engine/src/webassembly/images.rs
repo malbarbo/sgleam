@@ -238,6 +238,11 @@ pub(super) fn print_image(
     Ok(memory.write(result, &[shown.into()])?)
 }
 
+/// Returns 1 if there is a terminal for `print_image`, 0 otherwise.
+pub(super) fn prints_images(_memory: &mut (impl Memory + ?Sized), state: &mut ProgramState) -> i32 {
+    state.host.prints_images().into()
+}
+
 /// Shows the image at `address` as a frame of an animation, and writes at
 /// `result` a 1 if there is a display, a 0 otherwise.
 pub(super) fn show_image(

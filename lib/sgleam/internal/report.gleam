@@ -41,14 +41,24 @@ fn print_details(failure: Failure, indent: String) -> Nil {
   })
 }
 
-/// The file, the function and the line of `failure`.
-pub fn place(failure: Failure) -> String {
-  path.to_user(failure.file)
-  <> " ("
-  <> failure.function
-  <> ":"
-  <> int.to_string(failure.line)
-  <> ")"
+/// Prints `failure` as an error at `place`, or at its place in the input of the
+/// user when the REPL runs it.
+pub fn print_error(
+  failure: Failure,
+  place: String,
+  indent indent: String,
+) -> Nil {
+  case host.repl_place(failure.file, failure.line) {
+    host.File -> print(failure, "Error at " <> place, indent:)
+    host.Input(place) -> print(failure, "Error at " <> place, indent:)
+    // The repl wrote that line, so there is nowhere to point at.
+    host.Written(_) -> print_without_place(failure, indent:)
+  }
+}
+
+/// The line `line` of `function` of `file`.
+pub fn place(file: String, function: String, line: Int) -> String {
+  path.to_user(file) <> " (" <> function <> ":" <> int.to_string(line) <> ")"
 }
 
 /// The values that explain `failure`, by name.

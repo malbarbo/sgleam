@@ -315,10 +315,12 @@ impl Host {
 
     /// Returns `true` if [`Host::print_scene`] has a terminal to print to,
     /// `false` otherwise. A failed check asks it before it prints the label
-    /// of an image.
-    #[cfg(not(target_arch = "wasm32"))]
+    /// of an image. The page always draws it.
     pub fn prints_images(&self) -> bool {
-        self.printer().is_some()
+        #[cfg(not(target_arch = "wasm32"))]
+        return self.printer().is_some();
+        #[cfg(target_arch = "wasm32")]
+        true
     }
 
     #[cfg(not(target_arch = "wasm32"))]

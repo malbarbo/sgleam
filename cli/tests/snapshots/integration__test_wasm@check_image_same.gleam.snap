@@ -2,9 +2,9 @@
 source: cli/tests/integration.rs
 ---
 STDOUT
+Running tests...
+  check_image_same.gleam/not_same_examples
+  check_image_same.gleam/same_examples
+  check_image_same.gleam/transparent_fill_examples
+12 tests, 12 successes, 0 failures and 0 errors.
 STDERR
-error: Target not supported
-
-`not_same_examples` of `check_image_same.gleam` uses `sgleam/check.false`, which the WebAssembly target does not have.
-
-Hint: Use `assert`, or run it with `sgleam test`.

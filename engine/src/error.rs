@@ -152,22 +152,11 @@ impl From<rquickjs::Error> for SgleamError {
     }
 }
 
-/// What to do about `missing`, which the target does not have. `run` is how to
-/// run the code on the JavaScript target, if it can. The page has no command.
-fn without_target_hint(missing: &QualifiedName, run: Option<String>) -> Option<String> {
-    let run = run.filter(|_| !cfg!(target_arch = "wasm32"));
-    match (has_assert(missing), run) {
-        (true, Some(run)) => Some(format!("Use `assert`, or run it {run}.")),
-        (true, None) => Some("Use `assert`.".into()),
-        (false, Some(run)) => Some(format!("Run it {run}.")),
-        (false, None) => None,
-    }
-}
-
-/// Returns `true` if an `assert` can take the place of the check `missing`,
-/// `false` otherwise. It does not compare the pixels of images.
-fn has_assert(missing: &QualifiedName) -> bool {
-    missing.module == "sgleam/check" && missing.name != "same"
+/// What to do about a function that the target does not have. `run` is how to run
+/// the code on the JavaScript target, if it can. The page has no command.
+fn without_target_hint(run: Option<String>) -> Option<String> {
+    run.filter(|_| !cfg!(target_arch = "wasm32"))
+        .map(|run| format!("Run it {run}."))
 }
 
 pub fn show_error(err: &SgleamError) {
@@ -230,7 +219,7 @@ pub fn show_error(err: &SgleamError) {
                     missing.module, missing.name
                 )
             };
-            let hint = without_target_hint(missing, command.map(|c| format!("with `{c}`")));
+            let hint = without_target_hint(command.map(|c| format!("with `{c}`")));
             Diagnostic {
                 title: "Target not supported".into(),
                 text,
@@ -252,7 +241,7 @@ pub fn show_error(err: &SgleamError) {
                 text: format!(
                     "This input uses `{function}`, which the WebAssembly target does not have."
                 ),
-                hint: without_target_hint(missing, Some("in `sgleam repl`".into())),
+                hint: without_target_hint(Some("in `sgleam repl`".into())),
                 level: Level::Error,
                 location: None,
             }

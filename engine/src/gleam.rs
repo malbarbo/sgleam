@@ -9,7 +9,9 @@ use gleam_core::{
         TargetCodegenConfiguration, module_erlang_name,
     },
     codegen::WebAssembly,
-    config::{PackageConfig, WasmFailure, WasmFloat, WasmFunction, WasmInt, WebAssemblyConfig},
+    config::{
+        PackageConfig, WasmCheck, WasmFailure, WasmFloat, WasmFunction, WasmInt, WebAssemblyConfig,
+    },
     diagnostic::Diagnostic,
     error::{DefinedModuleOrigin, FileIoAction, FileIoCause, FileKind},
     io::{FileSystemReader, FileSystemWriter, Stdio, memory::InMemoryFileSystem},
@@ -373,6 +375,10 @@ pub(crate) fn webassembly_config() -> WebAssemblyConfig {
         // Each `assert` of the user's code is a check of its own, which a
         // test counts and goes on from.
         assert: function("sgleam/internal/tests", "run_assert"),
+        check: Some(WasmCheck {
+            module: "sgleam/check".into(),
+            run: "sgleam/internal/check".into(),
+        }),
         echo: function("sgleam/internal/inspect", "print"),
         inspect: function("sgleam/internal/inspect", "show"),
         start: function("sgleam/internal/start", "start"),

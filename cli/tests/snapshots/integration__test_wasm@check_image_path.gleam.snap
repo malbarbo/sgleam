@@ -2,9 +2,7 @@
 source: cli/tests/integration.rs
 ---
 STDOUT
+Running tests...
+  check_image_path.gleam/path_without_move_examples
+3 tests, 3 successes, 0 failures and 0 errors.
 STDERR
-error: Target not supported
-
-`path_without_move_examples` of `check_image_path.gleam` uses `sgleam/check.eq`, which the WebAssembly target does not have.
-
-Hint: Use `assert`, or run it with `sgleam test`.

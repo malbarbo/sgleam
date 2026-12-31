@@ -1153,19 +1153,46 @@ pub fn add_examples() {
 
 Deno.test("the page is not told to run a command of the terminal", async () => {
   const ctx = await newRepl(
-    `import sgleam/check
-pub fn a_examples() { check.eq(1, 1) }
+    `import sgleam/image
+pub fn a_examples() { image.variants() }
 `,
     wasm,
   );
   const examples = ctx.stderr.join("");
-  assertMatch(examples, /`sgleam\/check\.eq`, which the WebAssembly target/);
-  const input = run(ctx, "import sgleam/check\ncheck.eq(1, 1)").stderr;
-  assertMatch(input, /`sgleam\/check\.eq`, which the WebAssembly target/);
+  assertMatch(
+    examples,
+    /`sgleam\/image\.variants`, which the WebAssembly target/,
+  );
+  const input = run(ctx, "import sgleam/image\nimage.variants()").stderr;
+  assertMatch(input, /`sgleam\/image\.variants`, which the WebAssembly target/);
   for (const text of [examples, input]) {
-    assertEquals(text.includes("Use `assert`."), true, text);
     assertEquals(/sgleam (repl|test)/.test(text), false, text);
   }
+  destroy(ctx);
+});
+
+Deno.test("a failed check on WebAssembly draws the images of same", async () => {
+  const ctx = await newRepl(
+    `import sgleam/check
+import sgleam/fill
+import sgleam/image
+pub fn square_examples() {
+  check.eq(1, 1)
+  check.same(image.square(10, fill.red), image.square(11, fill.red))
+}
+`,
+    wasm,
+  );
+  const stdout = ctx.stdout.join("");
+  assertMatch(stdout, /Failure at line 6\n +Actual +:\n +Expected:\n/);
+  assertMatch(stdout, /2 tests, 1 success, 1 failure and 0 errors\./);
+  assertEquals(ctx.svgs.length, 2, stdout);
+  run(ctx, "import sgleam/check");
+  const input = run(ctx, "check.eq(1, 2)");
+  assertEquals(
+    input.stdout,
+    "Failure at <repl>:1\n  Actual  : 1\n  Expected: 2\nFalse\n",
+  );
   destroy(ctx);
 });
 

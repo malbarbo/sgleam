@@ -2,6 +2,19 @@
 source: cli/tests/integration.rs
 ---
 STDOUT
+Running tests...
+  check_todo_panic_stackoverflow.gleam/f_examples
+    Error at f:5
+      `todo` expression evaluated. This code has not yet been implemented.
+    Error at f:6
+      not implemented
+    Error at f:7
+      `panic` expression evaluated.
+    Error at f:8
+      invalid input
+    Error at line 19
+      Maximum call stack size exceeded
+6 tests, 1 success, 0 failures and 5 errors.
 STDERR
 warning: Todo found
   ┌─ check_todo_panic_stackoverflow.gleam:5:10
@@ -25,10 +38,3 @@ This code will crash if it is run. Be sure to finish it before
 running your program.
 
 Hint: I think its type is `Int`.
-
-
-error: Target not supported
-
-`f_examples` of `check_todo_panic_stackoverflow.gleam` uses `sgleam/check.eq`, which the WebAssembly target does not have.
-
-Hint: Use `assert`, or run it with `sgleam test`.

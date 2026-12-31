@@ -38,12 +38,7 @@ pub fn run(main: fn() -> Nil) -> Nil {
 }
 
 fn report(failure: Failure) -> Nil {
-  case host.repl_place(failure.file, failure.line) {
-    host.File -> start.report(failure)
-    host.Input(place) -> report.print(failure, "Error at " <> place, indent: "")
-    // The repl wrote that line, so there is nowhere to point at.
-    host.Written(_) -> report.print_without_place(failure, indent: "")
-  }
+  report.print_error(failure, start.place(failure), indent: "")
 }
 
 /// As `inspect.print`, with the place of the `echo` in the input of the user. It

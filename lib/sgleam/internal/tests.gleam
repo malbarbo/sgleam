@@ -41,7 +41,7 @@ pub fn run_assert(
   case current() {
     Ok(running) if running == here ->
       case failure.isolate(assertion) {
-        Ok(Nil) -> count(successes)
+        Ok(Nil) -> count_success()
         Error(failure) ->
           // The `assert` of a function that the expression calls is also an
           // `Assert`, but the test did not compare anything.
@@ -50,10 +50,10 @@ pub fn run_assert(
             && #(path.to_user(failure.file), failure.function) == here
           {
             True -> {
-              print("Failure", failure, running)
-              count(failures)
+              print("Failure", failure)
+              count_failure()
             }
-            False -> report_error(failure, running)
+            False -> report_error(failure)
           }
       }
     _ -> assertion()
@@ -81,7 +81,7 @@ pub fn run(tests: List(#(String, String, fn() -> Nil))) -> Bool {
         )
         case failure.isolate(test_) {
           Ok(Nil) -> Nil
-          Error(failure) -> report_error(failure, #(file, function))
+          Error(failure) -> report_error(failure)
         }
       })
       global.set(running, dynamic.nil())
@@ -112,6 +112,21 @@ fn current() -> Result(#(String, String), Nil) {
   }
 }
 
+@internal
+pub fn count_success() -> Nil {
+  count(successes)
+}
+
+@internal
+pub fn count_failure() -> Nil {
+  count(failures)
+}
+
+@internal
+pub fn count_error() -> Nil {
+  count(errors)
+}
+
 fn count(key: String) -> Nil {
   global.set(key, dynamic.int(counted(key) + 1))
 }
@@ -124,13 +139,13 @@ fn counted(key: String) -> Int {
   |> result.unwrap(0)
 }
 
-/// Prints and counts an error in the test of `running`.
-fn report_error(failure: Failure, running: #(String, String)) -> Nil {
+/// Prints and counts an error in the test that is running.
+fn report_error(failure: Failure) -> Nil {
   case failure.kind {
     failure.StackOverflow -> print_stack_overflow()
-    _ -> print("Error", failure, running)
+    _ -> print("Error", failure)
   }
-  count(errors)
+  count_error()
 }
 
 /// Prints the calls of a stack overflow, which has no location of its own.
@@ -140,24 +155,36 @@ fn print_stack_overflow() -> Nil {
   |> list.each(fn(line) { wasi.println("    " <> line) })
 }
 
-/// Prints `failure` under the name of `running`, as `kind at` its location.
-fn print(kind: String, failure: Failure, running: #(String, String)) -> Nil {
-  let title = kind <> " at " <> location(failure, running)
-  report.print(failure, title, indent: "    ")
+/// Prints `failure` under the name of the test that is running, as `kind at` its
+/// location.
+fn print(kind: String, failure: Failure) -> Nil {
+  let place = location(failure.file, failure.function, failure.line)
+  report.print(failure, kind <> " at " <> place, indent: indent())
 }
 
-/// Where `failure` is, with only what the name of `running` does not already
-/// say.
-fn location(failure: Failure, running: #(String, String)) -> String {
-  let #(test_file, test_function) = running
-  let line = int.to_string(failure.line)
-  case
-    path.to_user(failure.file) == test_file,
-    failure.function == test_function
-  {
-    True, True -> "line " <> line
-    True, False -> failure.function <> ":" <> line
-    False, _ -> report.place(failure)
+/// What comes before a line under the name of the test that is running.
+@internal
+pub fn indent() -> String {
+  case current() {
+    Ok(_) -> "    "
+    Error(Nil) -> ""
+  }
+}
+
+/// The line `line` of `function` of `file`, with only what the name of the test
+/// that is running does not already say. A constant has no function, and only
+/// the file is known.
+@internal
+pub fn location(file: String, function: String, line: Int) -> String {
+  let user_file = path.to_user(file)
+  case current() {
+    _ if function == "" -> user_file
+    Ok(#(test_file, test_function)) if test_file == user_file ->
+      case test_function == function {
+        True -> "line " <> int.to_string(line)
+        False -> function <> ":" <> int.to_string(line)
+      }
+    _ -> report.place(file, function, line)
   }
 }
 

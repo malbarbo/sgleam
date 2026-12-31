@@ -193,13 +193,44 @@ fn an_image_and_a_world_show_as_their_kind() {
 #[test]
 fn an_input_that_the_target_does_not_have_leaves_the_session() {
     let mut session = Session::new();
-    session.run("import sgleam/check");
-    session.run("fn f() { check.eq(1, 1) }\nlet x = 1");
+    session.run("import sgleam/image");
+    session.run("fn f() { image.variants() }\nlet x = 1");
     assert_eq!(session.fail("f()"), "");
     assert_eq!(session.fail("let y = f()"), "");
     session.run("type T(a) { T(a, T(#(a, a))) E }\nfn g() { T(1, E) }");
     assert_eq!(session.fail("g()"), "");
     assert_eq!(session.run("x"), "1\n");
+}
+
+/// A check in an input, in a function, in a value, and one that fails with a
+/// panic or a stack overflow. Each shows the input and the line of the user.
+#[test]
+fn a_check_shows_its_place_in_the_input() {
+    let mut session = Session::new();
+    session.run("import sgleam/check\nfn boom() -> Int { panic as \"boom\" }");
+    assert_eq!(session.run("check.eq(1, 1)"), "True\n");
+    assert_eq!(
+        session.run("check.eq(1, 2)"),
+        "Failure at <repl>:1\n  Actual  : 1\n  Expected: 2\nFalse\n"
+    );
+    session.run("fn f(x) {\n  check.true(x)\n}\nlet g = check.false");
+    assert_eq!(
+        session.run("f(False)"),
+        "Failure at <repl>:2\n  Actual  : False\n  Expected: True\nFalse\n"
+    );
+    assert_eq!(
+        session.run("g(True)"),
+        "Failure at <repl>:4\n  Actual  : True\n  Expected: False\nFalse\n"
+    );
+    assert_eq!(
+        session.run("check.eq(boom(), 1)"),
+        "Error at <repl>:2\n  boom\nFalse\n"
+    );
+    session.run("fn down(n) -> Int { 1 + down(n + 1) }");
+    assert_eq!(
+        session.run("check.eq(down(1), 1)"),
+        "Error at <repl>:1\n  Maximum call stack size exceeded\nFalse\n"
+    );
 }
 
 #[test]

@@ -28,5 +28,11 @@ pub fn start_with(main: fn() -> a, report: fn(Failure) -> Nil) -> Nil {
 
 /// Prints `failure` with its place in the file of the user.
 pub fn report(failure: Failure) -> Nil {
-  report.print(failure, "Error at " <> report.place(failure), indent: "")
+  report.print(failure, "Error at " <> place(failure), indent: "")
+}
+
+/// The place of `failure`.
+@internal
+pub fn place(failure: Failure) -> String {
+  report.place(failure.file, failure.function, failure.line)
 }
