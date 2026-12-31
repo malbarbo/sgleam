@@ -46,17 +46,14 @@ pub fn from_host() -> Env {
   Env(args: host_args(), random: random.new(host_seed()), time: host_time())
 }
 
-@external(javascript, "../sgleam/sgleam_ffi.mjs", "host_args")
 fn host_args() -> List(String) {
   wasi.args()
 }
 
-@external(javascript, "../sgleam/sgleam_ffi.mjs", "host_seed")
 fn host_seed() -> Int {
   wasi.seed()
 }
 
-@external(javascript, "../sgleam/sgleam_ffi.mjs", "unix_time_ms")
 fn host_time() -> Int {
   wasi.time()
 }

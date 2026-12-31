@@ -7,7 +7,6 @@
 //! face that draws it, and so does the box of a path.
 
 pub mod encoded;
-pub mod javascript;
 
 use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -70,8 +69,7 @@ pub enum Node<I> {
     },
     Bitmap {
         area: ImageBox,
-        /// `None` is the image of `system.no_image`.
-        image: Option<Loaded>,
+        image: Loaded,
     },
 }
 
@@ -292,13 +290,13 @@ pub fn leaves<R: ImageReader>(reader: &mut R, image: R::Image) -> Result<Vec<Run
                 None
             }
             Node::Text { style, area, text } => text_leaf(&style, &area, text, at).map(Leaf::Text),
-            Node::Bitmap { area, image } => image.map(|loaded| Leaf::Bitmap {
+            Node::Bitmap { area, image } => Some(Leaf::Bitmap {
                 bitmap: Bitmap {
-                    image: loaded.image,
+                    image: image.image,
                     transform: area.affine(at),
                     sampling: Sampling::Smooth,
                 },
-                png: loaded.png,
+                png: image.png,
             }),
         };
         let Some(leaf) = leaf else {

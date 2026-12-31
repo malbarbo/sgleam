@@ -6,15 +6,12 @@
 
 use std::{cell::RefCell, rc::Rc, time::Duration};
 
-use gleam_core::{
-    build::{Module, Target},
-    webassembly::Once,
-};
+use gleam_core::{build::Module, webassembly::Once};
 
 use engine::{
     engine::{Engine, ReplFile, ReplRun},
     error::SgleamError,
-    gleam::Project,
+    gleam::WebAssemblyBuild,
     repl::Repl,
 };
 
@@ -27,10 +24,6 @@ struct Recorder {
 }
 
 impl Engine for Recorder {
-    fn target(&self) -> Target {
-        Target::JavaScript
-    }
-
     fn add_modules(&self, _modules: Vec<Module>) {}
 
     fn run(&self, _module: &str, run: ReplRun) -> Result<Duration, SgleamError> {
@@ -62,7 +55,9 @@ fn the_runtime_is_told_of_the_modules_it_can_reach() {
     let recorder = Recorder {
         handed: Rc::default(),
     };
-    let mut repl = Repl::new(Project::default(), None, recorder);
+    let build = WebAssemblyBuild::empty().expect("compile the library");
+    let (project, _) = build.into_parts();
+    let mut repl = Repl::new(project, None, recorder);
     run(&mut repl, "fn f() { 1 }");
     run(&mut repl, "import gleam/int");
     run(&mut repl, "import gleam/float");
@@ -76,7 +71,9 @@ fn the_runtime_is_told_of_the_modules_it_can_reach() {
             "src/repl1.gleam",
             "src/repl4.gleam",
             "src/repl4_1.gleam",
-            "src/repl5_1.gleam"
+            "src/repl4_1_main.gleam",
+            "src/repl5_1.gleam",
+            "src/repl5_1_main.gleam"
         ]
     );
 }

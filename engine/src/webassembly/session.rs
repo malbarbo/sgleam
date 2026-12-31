@@ -431,8 +431,7 @@ mod tests {
         check_value(&mut session, "after");
     }
 
-    /// swasm takes stack for a tail call to another program, as the JavaScript
-    /// target does for one to another function.
+    /// swasm takes stack for a tail call to another program.
     #[test]
     fn tail_calls_between_two_programs_overflow_the_stack() {
         let (mut session, out) = session();

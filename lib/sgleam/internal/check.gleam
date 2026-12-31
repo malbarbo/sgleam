@@ -1,7 +1,7 @@
-//// Runs the checks of `sgleam/check` on the WebAssembly target. The compilation
-//// of the user's package makes each call of a function of `sgleam/check` call
-//// the function here with the same name, with the file, the function and the
-//// line of the call, and each argument in a function.
+//// Runs the checks of `sgleam/check`. The compilation of the user's package
+//// makes each call of a function of `sgleam/check` call the function here with
+//// the same name, with the file, the function and the line of the call, and
+//// each argument in a function.
 
 import gleam/float
 import gleam/list

@@ -1,6 +1,6 @@
-//// What `echo` and `string.inspect` print on the WebAssembly target. The
-//// compilation of the user's package calls `print` for each `echo`, and
-//// `show` for each `string.inspect`.
+//// What `echo` and `string.inspect` print. The compilation of the user's
+//// package calls `print` for each `echo`, and `show` for each
+//// `string.inspect`.
 
 import gleam/dynamic.{type Dynamic}
 import gleam/int
@@ -13,8 +13,7 @@ import sgleam/internal/path
 import sgleam/internal/wasi
 import sgleam/style
 
-/// Prints the place of an `echo`, its message, and `value` on stdout, as
-/// the JavaScript target prints them.
+/// Prints the place of an `echo`, its message, and `value` on stdout.
 pub fn print(
   file: String,
   line: Int,
@@ -39,8 +38,8 @@ pub fn print_at(place: String, message: Option(String), value: Dynamic) -> Nil {
   wasi.println(show(value))
 }
 
-/// The text of `value`, as the JavaScript target shows it. A color or a
-/// style shows as an expression the user could write, at any depth.
+/// The text of `value`. A color or a style shows as an expression the user
+/// could write, at any depth.
 pub fn show(value: Dynamic) -> String {
   show_with(value, [])
 }

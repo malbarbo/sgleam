@@ -195,8 +195,8 @@ fn an_image_and_a_world_show_as_their_kind() {
 #[test]
 fn an_input_that_the_target_does_not_have_leaves_the_session() {
     let mut session = Session::new();
-    session.run("import sgleam/image");
-    session.run("fn f() { image.variants() }\nlet x = 1");
+    session.run("@external(javascript, \"./a.mjs\", \"g\")\nfn g() -> Int");
+    session.run("fn f() { g() }\nlet x = 1");
     assert_eq!(session.fail("f()"), "");
     assert_eq!(session.fail("let y = f()"), "");
     session.run("type T(a) { T(a, T(#(a, a))) E }\nfn g() { T(1, E) }");

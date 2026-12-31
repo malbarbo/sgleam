@@ -231,9 +231,8 @@ fn positions_loop(
   }
 }
 
-/// The body is the mulberry32 of `random_step`, for the WebAssembly target.
-/// Int has any size there, so each operation keeps the low 32 of its result.
-@external(javascript, "../sgleam/sgleam_ffi.mjs", "random_step")
+/// Two steps of mulberry32. An `Int` has any size, so each operation keeps the
+/// low 32 bits of its result.
 fn step(state: Int) -> #(Float, Int) {
   let #(high, state) = mulberry32(u32(state))
   let #(low, state) = mulberry32(state)

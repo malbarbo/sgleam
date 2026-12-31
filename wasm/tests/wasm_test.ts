@@ -1087,17 +1087,15 @@ pub fn add_examples() {
 
 Deno.test("the page is not told to run a command of the terminal", async () => {
   const ctx = await newRepl(
-    `import sgleam/image
-pub fn a_examples() { image.variants() }
+    `@external(javascript, "./a.mjs", "f")
+pub fn f() -> Int
+pub fn a_examples() { f() }
 `,
   );
   const examples = ctx.stderr.join("");
-  assertMatch(
-    examples,
-    /`sgleam\/image\.variants`, which the WebAssembly target/,
-  );
-  const input = run(ctx, "import sgleam/image\nimage.variants()").stderr;
-  assertMatch(input, /`sgleam\/image\.variants`, which the WebAssembly target/);
+  assertMatch(examples, /`user\.f`, which the WebAssembly target/);
+  const input = run(ctx, "f()").stderr;
+  assertMatch(input, /`f`, which the WebAssembly target/);
   for (const text of [examples, input]) {
     assertEquals(/sgleam (repl|test)/.test(text), false, text);
   }

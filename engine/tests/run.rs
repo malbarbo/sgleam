@@ -5,7 +5,9 @@
 
 use camino::Utf8PathBuf;
 
-use engine::{error::SgleamError, gleam::Project, host::HostOptions, run::run_main};
+use engine::{
+    error::SgleamError, gleam::WebAssemblyBuild, host::HostOptions, webassembly::run_main,
+};
 
 #[test]
 fn an_absolute_path_names_no_module() {
@@ -15,8 +17,9 @@ fn an_absolute_path_names_no_module() {
     ));
     assert!(path.exists(), "{path} is the file this test runs on");
 
+    let build = WebAssemblyBuild::new(&[path]).expect("compile the library");
     assert!(matches!(
-        run_main(&[path], HostOptions::default(), vec![]),
+        run_main(&build, HostOptions::default(), &[]),
         Err(SgleamError::NotAModule { .. })
     ));
 }
@@ -24,5 +27,5 @@ fn an_absolute_path_names_no_module() {
 #[test]
 #[should_panic(expected = "is not under the source root")]
 fn an_absolute_name_is_written_nowhere() {
-    Project::default().write_source("/elsewhere/a.gleam", "");
+    let _ = WebAssemblyBuild::of_source("/elsewhere/a.gleam", "", false);
 }

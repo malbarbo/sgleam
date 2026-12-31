@@ -2,7 +2,7 @@ use std::io::{ErrorKind, IsTerminal as _, Write as _};
 
 use camino::Utf8PathBuf;
 use ecow::EcoString;
-use gleam_core::build::{Origin, Target};
+use gleam_core::build::Origin;
 use gleam_core::diagnostic::{Diagnostic, Level};
 use termcolor::{BufferWriter, ColorChoice};
 use thiserror::Error;
@@ -41,14 +41,13 @@ pub enum SgleamError {
     #[error("smain function is private")]
     PrivateSmain { module: EcoString },
 
-    /// A function to run that uses `missing`, which `target` does not have,
+    /// A function to run that uses `missing`, which the target does not have,
     /// or that is `missing` itself.
     #[error("target not supported")]
     TargetNotSupported {
         path: Utf8PathBuf,
         function: QualifiedName,
         missing: QualifiedName,
-        target: Target,
     },
 
     /// An input of the REPL that uses `missing`, which has no code for the
@@ -94,26 +93,9 @@ pub enum SgleamError {
     #[error("gleam error")]
     Gleam(gleam_core::Error),
 
-    /// A failure of the QuickJS API itself, such as creating the context or
-    /// reading a global. An exception from the code it ran is not one of
-    /// these. It arrives as `LauncherScript` or `UserProgramFailed`.
-    #[error("quickjs error")]
-    QuickJs(rquickjs::Error),
-
-    /// An exception from the script that launches the program, raised before
-    /// the program is there to report it. Text, and not the exception itself,
-    /// as the JS context behind the message is gone by the time anything
-    /// prints it.
-    #[error("launcher script error")]
-    LauncherScript(String),
-
-    /// A JS runtime error, which the JS side already printed.
+    /// A failure of the program, which is already printed.
     #[error("runtime error")]
     UserProgramFailed,
-
-    /// A check that failed, which said so as it ran.
-    #[error("tests failed")]
-    TestsFailed,
 
     /// An import of a program for the WebAssembly target that sgleam does not
     /// provide. An `@external` of the user names it.
@@ -121,8 +103,7 @@ pub enum SgleamError {
     UnknownImport { module: String, name: String },
 
     /// A run stopped by Ctrl-C. The handler installed with the engine only
-    /// raises a flag, which QuickJS turns into an exception at the next
-    /// statement of whatever was running.
+    /// raises a flag, which ends whatever was running.
     #[error("interrupted")]
     Interrupted,
 
@@ -146,12 +127,6 @@ pub enum SgleamError {
 impl From<gleam_core::Error> for SgleamError {
     fn from(value: gleam_core::Error) -> Self {
         SgleamError::Gleam(value)
-    }
-}
-
-impl From<rquickjs::Error> for SgleamError {
-    fn from(value: rquickjs::Error) -> Self {
-        SgleamError::QuickJs(value)
     }
 }
 
@@ -202,15 +177,13 @@ pub fn show_error(err: &SgleamError) {
             path,
             function,
             missing,
-            target,
         } => {
-            let target = target.as_presentable_str();
             let name = &function.name;
             let text = if missing == function {
-                format!("`{name}` of `{path}` has no code for the {target} target.")
+                format!("`{name}` of `{path}` has no code for the WebAssembly target.")
             } else {
                 format!(
-                    "`{name}` of `{path}` uses `{}.{}`, which the {target} target does not have.",
+                    "`{name}` of `{path}` uses `{}.{}`, which the WebAssembly target does not have.",
                     missing.module, missing.name
                 )
             };
@@ -336,17 +309,11 @@ pub fn show_error(err: &SgleamError) {
         SgleamError::Interrupted => {
             writeln!(buffer, "Interrupted.").expect("write to buffer");
         }
-        SgleamError::QuickJs(err) => {
-            writeln!(buffer, "{err}").expect("write to buffer");
-        }
-        SgleamError::LauncherScript(message) => {
-            writeln!(buffer, "{message}").expect("write to buffer");
-        }
         SgleamError::Other(err) => {
             writeln!(buffer, "{err}").expect("write to buffer");
         }
-        // The JS runtime already printed it.
-        SgleamError::UserProgramFailed | SgleamError::TestsFailed => (),
+        // The program already printed it.
+        SgleamError::UserProgramFailed => (),
     };
 
     flush_buffer(&buffer_writer, &buffer);

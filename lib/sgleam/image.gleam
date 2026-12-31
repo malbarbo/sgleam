@@ -172,21 +172,6 @@ type Box {
   Box(center: Pointf, x_axis: Pointf, y_axis: Pointf)
 }
 
-/// One image of each variant. The constructors of an opaque type stay out of
-/// the exports of the module, so the FFI takes the classes from these.
-@internal
-pub fn variants() -> List(Image) {
-  let box = box_of_size(0.0, 0.0)
-  [
-    empty,
-    Line(style.none, Pointf(0.0, 0.0), Pointf(0.0, 0.0)),
-    combination(empty, origin, empty, origin),
-    Crop(box, empty, origin),
-    Text(style.none, box, "", font.default()),
-    Bitmap(box, system.no_image()),
-  ]
-}
-
 fn box_of_size(width: Float, height: Float) -> Box {
   Box(
     Pointf(width /. 2.0, height /. 2.0),
@@ -292,7 +277,6 @@ pub fn same(a: Image, b: Image) -> Bool {
 
 /// sinteract draws `a` and `b` on a canvas of `width` by `height` and
 /// compares the pixels.
-@external(javascript, "../sgleam/sgleam_ffi.mjs", "same_pixels")
 fn same_pixels(a: Image, b: Image, width: Float, height: Float) -> Bool {
   host.same_pixels(encode(a), encode(b), width, height)
 }
@@ -527,7 +511,6 @@ fn crop_settled(box: Box, image: Image, at: Pointf) -> #(Image, Pointf) {
 }
 
 /// The box of the path of `commands`, as sinteract draws it.
-@external(javascript, "../sgleam/sgleam_ffi.mjs", "path_box")
 fn commands_box(commands: List(PathCmd)) -> #(Float, Float, Float, Float) {
   host.path_box(encode_commands(<<>>, commands))
 }
@@ -2229,7 +2212,6 @@ fn svg_with_margin(img: Image, margin: Float) -> String {
 }
 
 /// sinteract draws `img` on a canvas of `width` by `height`.
-@external(javascript, "../sgleam/sgleam_ffi.mjs", "image_to_svg")
 fn image_to_svg(img: Image, width: Float, height: Float) -> String {
   host.image_to_svg(encode(img), width, height)
 }

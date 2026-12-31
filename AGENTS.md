@@ -234,8 +234,7 @@ native binary and on the engine of the browser in the page.
 
 - `engine/`: compiles Gleam and runs it.
   `engine/tests/` is for what needs a REPL in the test's own process.
-- `engine/src/program.rs`: what a file has to run, on any target.
-  `engine/src/run.rs` runs it on JavaScript.
+- `engine/src/program.rs`: what a file has to run.
 - `engine/src/webassembly_program.rs`: builds the program of `sgleam run`
   and of `sgleam test`.
   `engine/src/webassembly.rs` runs it on swasm. The crates `srepl` and
@@ -252,7 +251,7 @@ native binary and on the engine of the browser in the page.
   `cli/tests/snapshots/`, written by `insta`.
 - `wasm/`: exports the engine for the browser, over `srepl::page`;
   `wasm/tests/` runs it under Deno.
-- `lib/sgleam/`: the Gleam libraries and their JavaScript FFI.
+- `lib/sgleam/`: the Gleam libraries.
   `lib/sgleam/internal/` has the modules that only sgleam calls.
 - `docs/`: the user guide, in `docs/en/` and `docs/pt-br/`. `make docs`
   builds it into `dist/docs`.
@@ -323,14 +322,9 @@ rewrite of them.
     pass pointers and lengths.
   - `engine/src/webassembly/page.rs`: the exports that `srepl::cell_functions!`
     writes, which a program of the page calls.
-  - `engine/src/quickjs.rs`: direct calls to the C API of QuickJS.
   - `engine/src/host/wasm.rs`: the functions the host imports into the wasm
     (`check_interrupt`, `draw_svg`).
-  - `engine/src/scene.rs`: the `unsafe impl JsLifetime` that `rquickjs`
-    requires for a type stored in JavaScript.
   - `cli/src/main.rs`: `libc::signal` to restore `SIGPIPE`.
-- `lib/sgleam/sgleam_ffi.mjs` stays JavaScript, because Gleam's JavaScript
-  FFI requires it.
 
 ### Reference
 

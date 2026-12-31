@@ -5,7 +5,11 @@
 
 use camino::Utf8PathBuf;
 
-use engine::{gleam::find_imports, host::HostOptions, run::run_main};
+use engine::{
+    gleam::{WebAssemblyBuild, find_imports},
+    host::HostOptions,
+    webassembly::run_main,
+};
 
 fn main() {
     let filter: Vec<String> = std::env::args()
@@ -27,18 +31,12 @@ fn main() {
         .collect();
     cases.sort();
 
-    // The engine expects the stack of the thread that the binary runs it on.
-    let thread = std::thread::Builder::new()
-        .stack_size(engine::STACK_SIZE)
-        .spawn(move || {
-            for case in cases {
-                println!("# {case}");
-                let paths = find_imports(vec![case.clone()]).expect("the imports of the case");
-                if let Err(err) = run_main(&paths, HostOptions::default(), vec![]) {
-                    println!("{case} failed: {err}");
-                }
-            }
-        })
-        .expect("a thread for the engine");
-    thread.join().expect("the cases to finish");
+    for case in cases {
+        println!("# {case}");
+        let paths = find_imports(vec![case.clone()]).expect("the imports of the case");
+        let build = WebAssemblyBuild::new(&paths).expect("compile the case");
+        if let Err(err) = run_main(&build, HostOptions::default(), &[]) {
+            println!("{case} failed: {err}");
+        }
+    }
 }

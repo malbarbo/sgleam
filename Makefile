@@ -89,7 +89,7 @@ check:
 	cargo clippy --target $(WASM_TARGET) -p wasm --features wasm-backend -- -D warnings
 	cargo fmt -- --check
 	cargo run -- format --check lib/sgleam/*.gleam lib/sgleam/internal/*.gleam
-	deno fmt --check wasm/tests/ wasm/sgleam.ts wasm/bench/ lib/sgleam/sgleam_ffi.mjs
+	deno fmt --check wasm/tests/ wasm/sgleam.ts wasm/bench/
 
 docs:
 	bash docs/build-docs.sh

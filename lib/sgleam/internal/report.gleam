@@ -1,5 +1,4 @@
-//// What a failure prints on the WebAssembly target, as on the JavaScript
-//// target.
+//// What a failure prints.
 
 import gleam/int
 import gleam/list

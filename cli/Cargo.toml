@@ -17,7 +17,7 @@ bpaf = { version = "0.9", features = ["derive", "bright-color"] }
 dirs = "5"
 # The line editor of the REPL, from a fork.
 rustyline = { git = "https://github.com/malbarbo/rustyline.git", default-features = false, features = ["derive", "custom-bindings", "with-file-history"] }
-# `set_bigint_enabled` and the `FileIo` errors of the compiler.
+# The `FileIo` errors of the compiler.
 gleam-core = { git = "https://github.com/malbarbo/gleam.git", branch = "sgleam-wasm", default-features = false, features = [
     "disable-erlang", "disable-hide-internal",
 ] }

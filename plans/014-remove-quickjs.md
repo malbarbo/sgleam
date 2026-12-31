@@ -318,12 +318,13 @@ the REPL now share the code of the checks, so an input with one no longer takes 
       is JavaScript; and the benches `engine/benches/image.rs` and
       `wasm/bench/image.ts`;
     - the version, which names QuickJS (`version_short`), and `STACK_SIZE`;
-    - what only QuickJS called: `unix_time_ms`, `elapsed_ms`, `print_line` and
-      `prints_images` of `host.rs`, `SmainResult`, the errors `QuickJs` and
+    - what only QuickJS called: `unix_time_ms`, `elapsed_ms` and `print_line` of
+      `host.rs`, `SmainResult`, the errors `QuickJs` and
       `LauncherScript`, and `variants` of `image.gleam` with `system.no_image`;
     - `set_bigint_enabled` in `cli` and `wasm`, `deno fmt` of `sgleam_ffi.mjs` in the
       `Makefile`, and the exceptions of `AGENTS.md` for `quickjs.rs`, `scene.rs` and
       `sgleam_ffi.mjs`.
+    Done.
 13. In the fork, remove the special case of `sgleam/check` from the JavaScript
     backend (`8853c9936`, `1896da6ea`). With sgleam off JavaScript, nothing found in
     the fork, in gleam-stdlib or here uses `set_bigint_enabled` and the hooks of

@@ -126,25 +126,26 @@ impl<E: Engine> shell::Repl for Repl<E> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{gleam::Project, host::HostOptions, quickjs::QuickJsEngine};
+    use crate::gleam::WebAssemblyBuild;
+    use crate::host::HostOptions;
+    use crate::webassembly::{Io, WebAssemblyEngine, new_repl};
 
-    fn new_shell() -> Shell<QuickJsEngine> {
-        let project = Project::default();
-        let engine = QuickJsEngine::new(project.fs.clone(), HostOptions::default())
-            .expect("start the engine");
-        let mut shell = super::new_shell(Repl::new(project, None, engine));
+    fn new_shell() -> Shell<WebAssemblyEngine> {
+        let build = WebAssemblyBuild::empty().expect("compile the library");
+        let repl = new_repl(build, HostOptions::default(), Io::std()).expect("start the engine");
+        let mut shell = super::new_shell(repl);
         shell.add(debug());
         shell
     }
 
     /// What Enter does at the `|` of `marked`.
-    fn enter(shell: &mut Shell<QuickJsEngine>, marked: &str) -> Enter {
+    fn enter(shell: &mut Shell<WebAssemblyEngine>, marked: &str) -> Enter {
         let (above, below) = marked.split_once('|').expect("the cursor is a `|`");
         shell.enter(&format!("{above}{below}"), above.len())
     }
 
     /// What Tab offers at the end of `input`.
-    fn tab(shell: &mut Shell<QuickJsEngine>, input: &str) -> Completion {
+    fn tab(shell: &mut Shell<WebAssemblyEngine>, input: &str) -> Completion {
         shell.complete(input, input.len())
     }
 

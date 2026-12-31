@@ -150,7 +150,7 @@ fn run_tests(tests: Tests, options: HostOptions) -> (Coverage, Result<u8, Sgleam
 }
 
 /// Runs `program` with `args` on `io`. A failure of the program goes to the
-/// stdout of `io`, as on the JavaScript target, and the code is 1. An error is
+/// stdout of `io`, and the code is 1. An error is
 /// only for a program that could not run, that Ctrl-C stopped, or whose output
 /// could not be written.
 pub fn run_with(
@@ -348,7 +348,6 @@ mod tests {
         }
     }
 
-    /// More than the 88_000 calls of the JavaScript target.
     #[test]
     fn four_hundred_thousand_nested_calls_fit_in_the_stack() {
         let (result, _) = run(r#"(module

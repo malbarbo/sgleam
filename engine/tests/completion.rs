@@ -3,37 +3,32 @@
 //! goes to the test log, which libtest only shows for a test that failed.
 
 use engine::{
-    gleam::{Project, get_module},
+    gleam::WebAssemblyBuild,
     host::HostOptions,
-    quickjs::QuickJsEngine,
     repl::Repl,
+    webassembly::{self, Io, WebAssemblyEngine},
 };
 use indoc::indoc;
 
-fn new_repl() -> Repl<QuickJsEngine> {
-    let project = Project::default();
-    let engine =
-        QuickJsEngine::new(project.fs.clone(), HostOptions::default()).expect("start the engine");
-    Repl::new(project, None, engine)
+fn new_repl() -> Repl<WebAssemblyEngine> {
+    open(WebAssemblyBuild::empty().expect("compile the library"))
 }
 
-fn new_repl_with_source(source: &str) -> Repl<QuickJsEngine> {
-    let mut project = Project::default();
-    project.write_source("user.gleam", source);
-    let modules = project.compile(true).expect("compile user module");
-    let module = get_module(&modules, "user");
-    let engine =
-        QuickJsEngine::new(project.fs.clone(), HostOptions::default()).expect("start the engine");
-    Repl::new(project, module, engine)
+fn new_repl_with_source(source: &str) -> Repl<WebAssemblyEngine> {
+    open(WebAssemblyBuild::of_source("user.gleam", source, true).expect("compile user module"))
+}
+
+fn open(build: WebAssemblyBuild) -> Repl<WebAssemblyEngine> {
+    webassembly::new_repl(build, HostOptions::default(), Io::std()).expect("start the engine")
 }
 
 /// An input of a setup has to work, or what it was setting up is not what the
 /// test goes on to read.
-fn run(repl: &mut Repl<QuickJsEngine>, input: &str) {
+fn run(repl: &mut Repl<WebAssemblyEngine>, input: &str) {
     assert!(repl.run(input).is_ok(), "{input:?} did not run");
 }
 
-fn completions_matching(repl: &Repl<QuickJsEngine>, prefix: &str) -> Vec<String> {
+fn completions_matching(repl: &Repl<WebAssemblyEngine>, prefix: &str) -> Vec<String> {
     repl.completions()
         .into_iter()
         .filter(|c| c.starts_with(prefix))

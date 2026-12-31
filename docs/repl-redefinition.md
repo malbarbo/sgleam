@@ -107,27 +107,23 @@ for everything built on it.
 A `let` cannot go there, and for a reason particular to Gleam: it is a computed
 value, and Gleam has no computed binding at module level. What a language
 without them has instead is a function that runs once — so the input's own text
-goes into the module of its item, wrapped in a function that remembers what it
-produced:
+goes into the module of its item, as the body of a function:
 
     pub fn repl_vals() {
-      repl_memo(0, fn() {
-        let repl_value = <the value the user wrote>
-        <the pattern the user wrote> = repl_value
-        #(repl_value, x)
-      })
+      let repl_value = <the value the user wrote>
+      <the pattern the user wrote> = repl_value
+      #(repl_value, x)
     }
 
-The run of that input is what fills the slot, so reading the value back is
+The run of that input is what computes the value, so reading the value back is
 never the expression running again — a `let` that prints, or reads a line,
 does it once, as it would in a file. A companion module then holds one
 accessor per name the pattern bound, over the tuple:
 
     pub fn x() { repl_vals().1 }
 
-On WebAssembly each input is a program of its own, and there is no
-`repl_memo`: the function of the item has only its body, and the compiler
-receives the function as one whose value is computed once in the session. The
+Each input is a program of its own, and the compiler receives the function of
+the item as one whose value is computed once in the session. The
 program of the item computes the value and exports it, and a later program that
 reaches the function reads that export and does not compile the body. A
 function, a type or a constant of an earlier input is compiled again into each

@@ -1,7 +1,7 @@
-//// What a program on the WebAssembly target reads from WASI when it starts,
-//// the arguments, a seed, the time and stdin, and what the run of the
-//// program writes to it. `stack_overflow` asks the host of sgleam in the same
-//// way. The run calls these functions, and a program does not.
+//// What a program reads from WASI when it starts, the arguments, a seed, the
+//// time and stdin, and what the run of the program writes to it.
+//// `stack_overflow` asks the host of sgleam in the same way. The run calls
+//// these functions, and a program does not.
 ////
 //// A call that WASI fails gives what an empty source gives: no arguments, a
 //// seed of 0, the time 0 and no lines.
@@ -211,24 +211,15 @@ fn line(bytes: BitArray, start: Int, end: Int) -> String {
 
 /// The text of `bytes`, with `\u{FFFD}` in the place of each byte that is not
 /// part of a UTF-8 character. `characters` are the ones before, in reverse.
-fn replace_invalid(bytes: BitArray, characters: List(String)) -> String {
-  // A pattern with `utf8_codepoint` does not compile for JavaScript.
-  let #(character, size) =
-    first_character(bytes, 1) |> result.unwrap(#("\u{FFFD}", 1))
+fn replace_invalid(bytes: BitArray, characters: List(UtfCodepoint)) -> String {
   case bytes {
-    <<_:bytes-size(size), rest:bytes>> ->
+    <<character:utf8_codepoint, rest:bytes>> ->
       replace_invalid(rest, [character, ..characters])
-    _ -> string.concat(list.reverse(characters))
-  }
-}
-
-/// The character that `bytes` starts with and its size, which is from `size`
-/// to 4 bytes.
-fn first_character(bytes: BitArray, size: Int) -> Result(#(String, Int), Nil) {
-  use <- bool.guard(size > 4, Error(Nil))
-  case bit_array.slice(bytes, 0, size) |> result.try(bit_array.to_string) {
-    Ok(character) -> Ok(#(character, size))
-    Error(Nil) -> first_character(bytes, size + 1)
+    <<_, rest:bytes>> -> {
+      let assert Ok(replacement) = string.utf_codepoint(0xFFFD)
+      replace_invalid(rest, [replacement, ..characters])
+    }
+    _ -> string.from_utf_codepoints(list.reverse(characters))
   }
 }
 
@@ -245,41 +236,25 @@ fn succeeded(errno: I32) -> Result(Nil, Nil) {
 }
 
 @external(webassembly, "wasi_snapshot_preview1", "args_sizes_get")
-fn args_sizes_get(_count: I32, _size: I32) -> I32 {
-  panic as "only on the WebAssembly target"
-}
+fn args_sizes_get(_count: I32, _size: I32) -> I32
 
 @external(webassembly, "wasi_snapshot_preview1", "args_get")
-fn args_get(_pointers: I32, _buffer: I32) -> I32 {
-  panic as "only on the WebAssembly target"
-}
+fn args_get(_pointers: I32, _buffer: I32) -> I32
 
 @external(webassembly, "wasi_snapshot_preview1", "random_get")
-fn random_get(_buffer: I32, _size: I32) -> I32 {
-  panic as "only on the WebAssembly target"
-}
+fn random_get(_buffer: I32, _size: I32) -> I32
 
 @external(webassembly, "wasi_snapshot_preview1", "clock_time_get")
-fn clock_time_get(_clock: I32, _precision: I64, _time: I32) -> I32 {
-  panic as "only on the WebAssembly target"
-}
+fn clock_time_get(_clock: I32, _precision: I64, _time: I32) -> I32
 
 @external(webassembly, "wasi_snapshot_preview1", "fd_read")
-fn fd_read(_fd: I32, _iovecs: I32, _count: I32, _size_read: I32) -> I32 {
-  panic as "only on the WebAssembly target"
-}
+fn fd_read(_fd: I32, _iovecs: I32, _count: I32, _size_read: I32) -> I32
 
 @external(webassembly, "wasi_snapshot_preview1", "fd_write")
-fn fd_write(_fd: I32, _iovecs: I32, _count: I32, _size_written: I32) -> I32 {
-  panic as "only on the WebAssembly target"
-}
+fn fd_write(_fd: I32, _iovecs: I32, _count: I32, _size_written: I32) -> I32
 
 @external(webassembly, "sgleam", "stack_overflow")
-fn host_stack_overflow(_buffer: I32, _capacity: I32, _size: I32) -> I32 {
-  panic as "only on the WebAssembly target"
-}
+fn host_stack_overflow(_buffer: I32, _capacity: I32, _size: I32) -> I32
 
 @external(webassembly, "wasi_snapshot_preview1", "proc_exit")
-fn proc_exit(_code: I32) -> Nil {
-  panic as "only on the WebAssembly target"
-}
+fn proc_exit(_code: I32) -> Nil

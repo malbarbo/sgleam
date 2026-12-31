@@ -4942,7 +4942,8 @@ fn run_names_the_missing_function_of_another_module() {
         (
             "wait.gleam",
             indoc! {r#"
-                import sgleam/image
+                @external(javascript, "./js.mjs", "wait")
+                fn wait() -> Int
 
                 pub fn even(n: Int) -> Bool {
                   n == 0 || odd(n - 1)
@@ -4953,7 +4954,7 @@ fn run_names_the_missing_function_of_another_module() {
                     0 -> False
                     _ -> {
                       let next = even(n - 1)
-                      let _ = image.variants()
+                      let _ = wait()
                       next
                     }
                   }
@@ -4962,7 +4963,7 @@ fn run_names_the_missing_function_of_another_module() {
         ),
     ]);
     assert!(
-        err.contains("`main` of `app.gleam` uses `sgleam/image.variants`, which the"),
+        err.contains("`main` of `app.gleam` uses `wait.wait`, which the"),
         "{err}"
     );
 }
@@ -4972,36 +4973,20 @@ fn run_names_the_missing_function_of_a_constant() {
     let err = run_error(&[(
         "app.gleam",
         indoc! {r#"
-            import sgleam/image
+            @external(javascript, "./js.mjs", "f")
+            fn f() -> Int
 
-            const all = image.variants
+            const g = f
 
             pub fn smain() {
-              all()
+              g()
             }
         "#},
     )]);
     assert!(
-        err.contains("`smain` of `app.gleam` uses `sgleam/image.variants`, which the"),
+        err.contains("`smain` of `app.gleam` uses `app.f`, which the"),
         "{err}"
     );
-}
-
-// The function that the user calls is what they know, and not the function
-// inside it that calls JavaScript.
-#[test]
-fn run_names_the_missing_function_of_the_library() {
-    let err = run_error(&[(
-        "app.gleam",
-        indoc! {r#"
-            import sgleam/image
-
-            pub fn smain() {
-              image.variants()
-            }
-        "#},
-    )]);
-    assert!(err.contains("uses `sgleam/image.variants`, which"), "{err}");
 }
 
 // The program that runs the examples calls every one of them, so with an
@@ -5086,14 +5071,14 @@ fn repl_places_an_error_of_an_earlier_input() {
 fn repl_names_the_function_that_the_target_does_not_have() {
     let (out, err) = run_sgleam_cmd_native_only(
         &["repl", "-q"],
-        Some("import sgleam/image\nfn f() { image.variants() }\nf()\n1"),
+        Some("@external(javascript, \"./a.mjs\", \"g\") fn g() -> Int\nfn f() { g() }\nf()\n1"),
     );
     assert_eq!(
         err,
         indoc! {"
             error: Target not supported
 
-            This input uses `sgleam/image.variants`, which the WebAssembly target does not have.
+            This input uses `g`, which the WebAssembly target does not have.
         "}
     );
     assert_eq!(out, "1\n");

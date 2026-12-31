@@ -6,7 +6,7 @@ use gleam_core::{
     ast::{Definition, TypedFunction, UntypedDefinition},
     build::{
         Mode, Module, NullTelemetry, PackageCompiler, StaleTracker, Target,
-        TargetCodegenConfiguration, module_erlang_name,
+        TargetCodegenConfiguration,
     },
     codegen::WebAssembly,
     config::{
@@ -16,7 +16,6 @@ use gleam_core::{
     error::{DefinedModuleOrigin, FileIoAction, FileIoCause, FileKind},
     io::{FileSystemReader, FileSystemWriter, Stdio, memory::InMemoryFileSystem},
     parse::{Parsed, parse_module},
-    paths::ARTEFACT_DIRECTORY_NAME,
     requirement::Requirement,
     type_::{
         ModuleInterface, Type,
@@ -44,7 +43,6 @@ use crate::{
 #[derive(Clone)]
 pub struct Project {
     pub fs: InMemoryFileSystem,
-    backend: Backend,
     /// The interfaces of the modules that are compiled and have no source in
     /// `source`: the ones of the stdlib, at least.
     compiled: imbl::HashMap<EcoString, ModuleInterface>,
@@ -53,52 +51,14 @@ pub struct Project {
     ids: UniqueIdGenerator,
 }
 
-/// What a project compiles to.
-#[derive(Clone, Copy)]
-enum Backend {
-    JavaScript,
-    WebAssembly,
-}
-
-impl Backend {
-    fn target(self) -> Target {
-        match self {
-            Backend::JavaScript => Target::JavaScript,
-            Backend::WebAssembly => Target::WebAssembly,
-        }
-    }
-
-    fn codegen(self) -> TargetCodegenConfiguration {
-        match self {
-            Backend::JavaScript => TargetCodegenConfiguration::JavaScript {
-                emit_typescript_definitions: false,
-                emit_source_maps: true,
-                prelude_location: Project::prelude().into(),
-            },
-            // With `programs`, the compiler would give a program for each
-            // module, also those of the library of sgleam, and only one runs.
-            // `WebAssemblyBuild` asks for that one.
-            Backend::WebAssembly => TargetCodegenConfiguration::WebAssembly {
-                config: WebAssemblyConfig::default(),
-                programs: false,
-            },
-        }
-    }
-}
-
-/// The JavaScript target.
-impl Default for Project {
-    fn default() -> Project {
-        Project::new(Backend::JavaScript).0
-    }
-}
+/// The target of every program.
+pub(crate) const TARGET: Target = Target::WebAssembly;
 
 impl Project {
     /// A project with the library of sgleam, and the modules of the stdlib.
-    fn new(backend: Backend) -> (Project, Vec<Module>) {
+    fn new() -> (Project, Vec<Module>) {
         let mut project = Project {
             fs: InMemoryFileSystem::new(),
-            backend,
             compiled: imbl::HashMap::new(),
             ids: UniqueIdGenerator::new(),
         };
@@ -116,10 +76,6 @@ impl Project {
             project.write_source(&path, content);
         }
 
-        project
-            .fs
-            .write(Project::prelude(), gleam_core::javascript::PRELUDE)
-            .expect("Write a file in memory");
         let mut interfaces = imbl::HashMap::new();
         let stdlib = project.compile_stdlib(&mut interfaces);
         project.compiled = interfaces;
@@ -142,20 +98,8 @@ impl Project {
         "/stdlib".into()
     }
 
-    /// The JavaScript of the user's modules imports the stdlib from
-    /// `../gleam_stdlib`, next to their output root.
     fn stdlib_out() -> &'static Utf8Path {
         "/gleam_stdlib".into()
-    }
-
-    /// The module that the JavaScript file at `path` holds, or `None` if the
-    /// file is not the output of a module.
-    pub fn out_module(path: &Utf8Path) -> Option<&str> {
-        [Project::out(), Project::stdlib_out()]
-            .iter()
-            .find_map(|out| path.strip_prefix(out).ok())?
-            .as_str()
-            .strip_suffix(".mjs")
     }
 
     /// The interfaces of the stdlib modules, and of the others that have no
@@ -164,7 +108,7 @@ impl Project {
         self.compiled.clone()
     }
 
-    /// The path the compiled JavaScript uses for a source file: relative to the
+    /// The path the compiled code uses for a source file: relative to the
     /// project root, so `repl1.gleam` is `src/repl1.gleam`.
     pub fn source_path(name: &str) -> Utf8PathBuf {
         Project::source_file(name)
@@ -186,18 +130,6 @@ impl Project {
         format!("{}/{name}", Project::source()).into()
     }
 
-    /// The path of the file `name` under the output root, separated with `/`
-    /// as `source_file` is.
-    pub fn out_file(name: &str) -> Utf8PathBuf {
-        format!("{}/{name}", Project::out()).into()
-    }
-
-    /// Beside the output roots, as in a build of `gleam`: a module of the
-    /// user may be named `prelude`, and its output would take this path.
-    fn prelude() -> &'static Utf8Path {
-        "/prelude.mjs".into()
-    }
-
     /// `name` is the path that gives the module its name, so it has to stay
     /// under the source root. An absolute name replaces the root outright, and
     /// a name with `..` lands outside, where nothing compiles it.
@@ -215,24 +147,6 @@ impl Project {
             .expect("Set modification time of a file in memory")
     }
 
-    /// Writes the source of `module` after a build has compiled it. The build
-    /// keeps a hard link to the source next to the JavaScript, and on a second
-    /// build it asks whether the link is the same file, which the file system
-    /// in memory does not implement, so the link goes. The cache files go too,
-    /// so the module compiles again, whatever the resolution of the clock.
-    pub fn rewrite_source(&mut self, module: &EcoString, content: &str) -> Result<(), Error> {
-        self.write_source(&format!("{module}.gleam"), content);
-        self.fs
-            .delete_file(&Project::out_file(&format!("{module}.gleam")))?;
-        let cache = module_erlang_name(module);
-        for extension in ["cache", "cache_meta"] {
-            self.fs.delete_file(&Project::out_file(&format!(
-                "{ARTEFACT_DIRECTORY_NAME}/{cache}.{extension}"
-            )))?;
-        }
-        Ok(())
-    }
-
     /// Returns the name of the module the file becomes: its path, minus the
     /// `.gleam`.
     pub fn copy_file_to_source(&mut self, input: &Utf8Path) -> Result<EcoString, Error> {
@@ -245,23 +159,6 @@ impl Project {
         Ok(path.strip_suffix(".gleam").unwrap_or(&path).into())
     }
 
-    pub fn compile(&mut self, repl: bool) -> Result<Vec<Module>, Error> {
-        self.compile_with_modules(
-            Rc::new(ConsoleWarningEmitter::with_repl(repl)),
-            &mut self.compiled_modules(),
-            &mut imbl::HashMap::new(),
-        )
-    }
-
-    /// Compiles as `compile` does, and drops the warnings.
-    pub fn compile_quietly(&mut self) -> Result<Vec<Module>, Error> {
-        self.compile_with_modules(
-            Rc::new(VectorWarningEmitterIO::new()),
-            &mut self.compiled_modules(),
-            &mut imbl::HashMap::new(),
-        )
-    }
-
     /// The stdlib is its own package, as only `gleam_stdlib` can call the
     /// builtins of the webassembly backend. Its warnings are not the user's.
     fn compile_stdlib(
@@ -271,7 +168,7 @@ impl Project {
         self.compile_package(
             &PackageConfig {
                 name: "gleam_stdlib".into(),
-                target: self.backend.target(),
+                target: TARGET,
                 ..Default::default()
             },
             Project::stdlib_root(),
@@ -302,7 +199,7 @@ impl Project {
     fn user_config(&self) -> PackageConfig {
         // echo shows a dict only when gleam_stdlib is a dependency.
         PackageConfig {
-            target: self.backend.target(),
+            target: TARGET,
             dependencies: [(
                 "gleam_stdlib".into(),
                 Requirement::Path {
@@ -323,7 +220,13 @@ impl Project {
         existing_modules: &mut imbl::HashMap<EcoString, ModuleInterface>,
         defined_modules: &mut imbl::HashMap<EcoString, DefinedModuleOrigin>,
     ) -> Result<Vec<Module>, Error> {
-        let codegen = self.backend.codegen();
+        // With `programs`, the compiler would give a program for each module,
+        // also those of the library of sgleam, and only one runs.
+        // `WebAssemblyBuild` asks for that one.
+        let codegen = TargetCodegenConfiguration::WebAssembly {
+            config: WebAssemblyConfig::default(),
+            programs: false,
+        };
         let mut compiler = PackageCompiler::new(
             config,
             Mode::Dev,
@@ -335,14 +238,10 @@ impl Project {
             self.fs.clone(),
         );
 
-        // On WebAssembly nothing reads what the compiler writes: it takes no
-        // module from its cache, and `WebAssemblyBuild` makes the program.
-        let writes = match self.backend {
-            Backend::JavaScript => true,
-            Backend::WebAssembly => false,
-        };
-        compiler.write_metadata = writes;
-        compiler.perform_codegen = writes;
+        // Nothing reads what the compiler writes: it takes no module from its
+        // cache, and `WebAssemblyBuild` makes the program.
+        compiler.write_metadata = false;
+        compiler.perform_codegen = false;
 
         compiler
             .compile(
@@ -595,16 +494,6 @@ impl Built {
     }
 }
 
-pub fn copy_files_and_build(
-    project: &mut Project,
-    paths: &[Utf8PathBuf],
-) -> Result<Built, gleam_core::Error> {
-    let files = copy_files(project, paths)?;
-    let mut modules = project.compile(false)?;
-    modules.retain(|module| !is_builtin_module(&module.name));
-    Ok(Built { modules, files })
-}
-
 /// Compiles `paths`, and shows the warnings, without running anything. A path
 /// that is not a module is an error.
 pub fn check(paths: &[Utf8PathBuf]) -> Result<(), SgleamError> {
@@ -641,7 +530,7 @@ pub struct WebAssemblyBuild {
 
 impl WebAssemblyBuild {
     pub fn new(paths: &[Utf8PathBuf]) -> Result<WebAssemblyBuild, Error> {
-        let (mut project, modules) = Project::new(Backend::WebAssembly);
+        let (mut project, modules) = Project::new();
         let files = copy_files(&mut project, paths)?;
         WebAssemblyBuild::build(project, modules, files, false)
     }
@@ -650,14 +539,14 @@ impl WebAssemblyBuild {
     /// a file makes the libc look for the directories of the host, which the page
     /// does not have.
     pub fn empty() -> Result<WebAssemblyBuild, Error> {
-        let (project, modules) = Project::new(Backend::WebAssembly);
+        let (project, modules) = Project::new();
         WebAssemblyBuild::build(project, modules, vec![], false)
     }
 
     /// The build of `source` as the file `path`. If `repl`, it hides the warnings
     /// that the REPL hides.
     pub fn of_source(path: &str, source: &str, repl: bool) -> Result<WebAssemblyBuild, Error> {
-        let (mut project, modules) = Project::new(Backend::WebAssembly);
+        let (mut project, modules) = Project::new();
         project.write_source(path, source);
         let file = File {
             path: path.into(),
@@ -694,8 +583,7 @@ impl WebAssemblyBuild {
     /// and every module that a program can reach.
     pub fn into_parts(self) -> (Project, Vec<Module>) {
         let mut project = self.project;
-        // For this target the compiler takes no module from its cache, so it
-        // would compile again all the ones whose source it finds.
+        // The compiler takes no module from its cache, so it would compile again all the ones whose source it finds.
         project
             .fs
             .delete_directory(Project::source())

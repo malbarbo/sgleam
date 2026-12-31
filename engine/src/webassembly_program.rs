@@ -5,15 +5,12 @@ use std::fmt::Write;
 
 use camino::{Utf8Path, Utf8PathBuf};
 
-use gleam_core::{
-    build::{Module, Target},
-    type_::Type,
-};
+use gleam_core::{build::Module, type_::Type};
 
 use crate::{
     coverage::{self, Coverage},
     error::SgleamError,
-    gleam::{Built, WebAssemblyBuild, get_function},
+    gleam::{Built, TARGET, WebAssemblyBuild, get_function},
     program::{
         EntryPoint, Program, SMAIN, SmainKind, entry_point, examples, not_supported, user_modules,
     },
@@ -27,8 +24,8 @@ pub(crate) fn main_program(
     args: &[String],
 ) -> Result<Vec<u8>, SgleamError> {
     let program = Program::first(build.built())?;
-    Ok(match entry_point(program, Target::WebAssembly, args)? {
-        EntryPoint::Smain(kind, _) => {
+    Ok(match entry_point(program, args)? {
+        EntryPoint::Smain(kind) => {
             let launcher = smain_launcher(program, smain_argument(kind));
             build.launcher_program(&launcher)?
         }
@@ -60,7 +57,7 @@ pub(crate) fn tests_program(
             coverage: Ok(vec![]),
         });
     }
-    let (sources, files): (Vec<_>, Vec<_>) = coverage::mark_modules(&modules, Target::WebAssembly)?
+    let (sources, files): (Vec<_>, Vec<_>) = coverage::mark_modules(&modules)?
         .into_iter()
         .map(|(name, source, file)| ((name, source), file))
         .unzip();
@@ -92,13 +89,13 @@ fn tests_launcher(built: &Built, modules: &[(&Utf8Path, &Module)]) -> Result<Str
         for (name, function) in examples(module, path)? {
             // The launcher calls every one of them, so it would not support the
             // target either, and the program would have no `main` to run.
-            if !function.implementations.supports(Target::WebAssembly) {
+            if !function.implementations.supports(TARGET) {
                 let program = Program {
                     modules: built.modules(),
                     module,
                     path,
                 };
-                return Err(not_supported(program, function, Target::WebAssembly));
+                return Err(not_supported(program, function));
             }
             // A test gives back what its last check gave, which `tests.run` does
             // not take.

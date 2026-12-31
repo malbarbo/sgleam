@@ -1,6 +1,6 @@
-//// What a program of the REPL prints on the WebAssembly target, as on the
-//// JavaScript target. The compilation of an input makes `start` run each
-//// `main`, `echo` call `print`, and `string.inspect` call `show`.
+//// What a program of the REPL prints. The compilation of an input makes
+//// `start` run each `main`, `echo` call `print`, and `string.inspect` call
+//// `show`.
 
 import gleam/dynamic.{type Dynamic}
 import gleam/dynamic/decode

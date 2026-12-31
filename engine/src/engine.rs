@@ -1,15 +1,14 @@
 use std::time::Duration;
 
-use gleam_core::build::{Module, Target};
+use gleam_core::build::Module;
 use gleam_core::webassembly::Once;
 
 use crate::error::SgleamError;
-use crate::program::{EntryPoint, SmainKind, SmainResult};
 
 /// A module written by the repl.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ReplFile {
-    /// The path of the module as the compiled JavaScript names it, such as
+    /// The path of the module as the compiled code names it, such as
     /// `src/repl1.gleam`. The runtime uses this path to find `lines`.
     pub path: String,
     /// Where each line of the module came from. `lines[n]` is the input line
@@ -31,17 +30,6 @@ pub struct ReplFile {
     pub lines: Vec<u32>,
 }
 
-/// The JavaScript the generated code calls into: the `@external` of a
-/// generated module names it, and the launcher imports from it.
-pub const SGLEAM_FFI: &str = "./sgleam/sgleam_ffi.mjs";
-
-/// The function that an engine calls.
-#[derive(Debug, Clone, PartialEq)]
-pub enum MainFunction {
-    Program(EntryPoint),
-    Repl(ReplRun),
-}
-
 /// What the repl runs of a module that it wrote.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ReplRun {
@@ -53,46 +41,8 @@ pub struct ReplRun {
     pub computes: Option<Once>,
 }
 
-impl MainFunction {
-    pub fn name(&self) -> &str {
-        match self {
-            MainFunction::Program(entry_point) => entry_point.name(),
-            MainFunction::Repl(run) => &run.main,
-        }
-    }
-
-    /// The name that `try_main` knows this entry point by. It says what the
-    /// program is handed, and `try_main` hands it.
-    pub fn kind(&self) -> &'static str {
-        match self {
-            MainFunction::Program(EntryPoint::Main) => "Main",
-            MainFunction::Program(EntryPoint::Smain(kind, _)) => match kind {
-                SmainKind::NoArgument => "Smain",
-                SmainKind::Stdin => "SmainStdin",
-                SmainKind::StdinLines => "SmainStdinLines",
-                SmainKind::Env => "SmainEnv",
-            },
-            MainFunction::Repl(_) => "ReplMain",
-        }
-    }
-
-    /// How `try_main` prints what the entry point gives back. Only an
-    /// `smain` is written to be read that way; the repl prints its own.
-    pub fn output(&self) -> &'static str {
-        match self {
-            MainFunction::Program(EntryPoint::Smain(_, SmainResult::String)) => "AsIs",
-            MainFunction::Program(EntryPoint::Smain(_, SmainResult::Other)) => "Value",
-            MainFunction::Program(EntryPoint::Main | EntryPoint::Smain(_, SmainResult::Nil))
-            | MainFunction::Repl(_) => "Nothing",
-        }
-    }
-}
-
 /// What a repl runs on.
 pub trait Engine: Clone {
-    /// The target of the modules that the engine runs.
-    fn target(&self) -> Target;
-
     /// Gives the engine modules that a later run can reach.
     fn add_modules(&self, modules: Vec<Module>);
 

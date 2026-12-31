@@ -1,5 +1,5 @@
-//! Reads an `Image` of `sgleam/image` from the bytes that a program on the
-//! WebAssembly target writes.
+//! Reads an `Image` of `sgleam/image` from the bytes that a program
+//! writes.
 //!
 //! The nodes are in drawing order, each one before the images inside it. An
 //! image that a program places twice is there twice, as it draws twice, and
@@ -95,7 +95,7 @@ impl ImageReader for Encoded<'_> {
                 area: self.image_box()?,
                 image: {
                     let number = self.count()?;
-                    Some(self.images.get(number).ok_or(Malformed)?.clone())
+                    self.images.get(number).ok_or(Malformed)?.clone()
                 },
             },
             _ => return Err(Malformed),

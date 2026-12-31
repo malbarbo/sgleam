@@ -1,7 +1,6 @@
-//// The functions of the host of sgleam, on the WebAssembly target, that need
-//// sinteract: they measure, draw and show the images. An image goes to them
-//// in the bytes that `sgleam/image` writes, which `engine/src/scene/encoded.rs`
-//// describes and reads.
+//// The functions of the host of sgleam that need sinteract: they measure, draw
+//// and show the images. An image goes to them in the bytes that `sgleam/image`
+//// writes, which `engine/src/scene/encoded.rs` describes and reads.
 ////
 //// Each function of the host returns 0, or 1 when it fails, and then the
 //// answer of the host is the message of the failure, which ends the program
@@ -275,39 +274,25 @@ fn i32(n: Int) -> I32 {
 }
 
 @external(webassembly, "sgleam", "answer_size")
-fn host_answer_size() -> I32 {
-  panic as "only on the WebAssembly target"
-}
+fn host_answer_size() -> I32
 
 @external(webassembly, "sgleam", "answer")
-fn host_answer(_buffer: I32) -> I32 {
-  panic as "only on the WebAssembly target"
-}
+fn host_answer(_buffer: I32) -> I32
 
 @external(webassembly, "sgleam", "repl_place")
-fn host_repl_place(_file: I32, _size: I32, _line: Int, _kind: I32) -> I32 {
-  panic as "only on the WebAssembly target"
-}
+fn host_repl_place(_file: I32, _size: I32, _line: Int, _kind: I32) -> I32
 
 @external(webassembly, "sgleam", "repl_quiet")
-fn host_repl_quiet(_change: I32) -> I32 {
-  panic as "only on the WebAssembly target"
-}
+fn host_repl_quiet(_change: I32) -> I32
 
 @external(webassembly, "sgleam", "path_box")
-fn host_path_box(_commands: I32, _size: I32, _box: I32) -> I32 {
-  panic as "only on the WebAssembly target"
-}
+fn host_path_box(_commands: I32, _size: I32, _box: I32) -> I32
 
 @external(webassembly, "sgleam", "text_metrics")
-fn host_text_metrics(_text: I32, _size: I32, _metrics: I32) -> I32 {
-  panic as "only on the WebAssembly target"
-}
+fn host_text_metrics(_text: I32, _size: I32, _metrics: I32) -> I32
 
 @external(webassembly, "sgleam", "prints_images")
-fn host_prints_images() -> I32 {
-  panic as "only on the WebAssembly target"
-}
+fn host_prints_images() -> I32
 
 @external(webassembly, "sgleam", "image_to_svg")
 fn host_image_to_svg(
@@ -315,14 +300,10 @@ fn host_image_to_svg(
   _size: I32,
   _width: Float,
   _height: Float,
-) -> I32 {
-  panic as "only on the WebAssembly target"
-}
+) -> I32
 
 @external(webassembly, "sgleam", "load_image")
-fn host_load_image(_data_uri: I32, _size: I32, _image: I32) -> I32 {
-  panic as "only on the WebAssembly target"
-}
+fn host_load_image(_data_uri: I32, _size: I32, _image: I32) -> I32
 
 @external(webassembly, "sgleam", "same_pixels")
 fn host_same_pixels(
@@ -333,9 +314,7 @@ fn host_same_pixels(
   _width: Float,
   _height: Float,
   _same: I32,
-) -> I32 {
-  panic as "only on the WebAssembly target"
-}
+) -> I32
 
 @external(webassembly, "sgleam", "print_image")
 fn host_print_image(
@@ -344,9 +323,7 @@ fn host_print_image(
   _width: Float,
   _height: Float,
   _shown: I32,
-) -> I32 {
-  panic as "only on the WebAssembly target"
-}
+) -> I32
 
 @external(webassembly, "sgleam", "show_image")
 fn host_show_image(
@@ -355,9 +332,7 @@ fn host_show_image(
   _width: Float,
   _height: Float,
   _shown: I32,
-) -> I32 {
-  panic as "only on the WebAssembly target"
-}
+) -> I32
 
 @external(webassembly, "sgleam", "show_player_image")
 fn host_show_player_image(
@@ -367,26 +342,16 @@ fn host_show_player_image(
   _width: Float,
   _height: Float,
   _shown: I32,
-) -> I32 {
-  panic as "only on the WebAssembly target"
-}
+) -> I32
 
 @external(webassembly, "sgleam", "open_mworld")
-fn host_open_mworld(_min: I32, _max: I32) -> I32 {
-  panic as "only on the WebAssembly target"
-}
+fn host_open_mworld(_min: I32, _max: I32) -> I32
 
 @external(webassembly, "sgleam", "close_display")
-fn host_close_display() -> I32 {
-  panic as "only on the WebAssembly target"
-}
+fn host_close_display() -> I32
 
 @external(webassembly, "sgleam", "wait_event")
-fn host_wait_event(_ms: Int) -> I32 {
-  panic as "only on the WebAssembly target"
-}
+fn host_wait_event(_ms: Int) -> I32
 
 @external(webassembly, "sgleam", "sleep")
-fn host_sleep(_ms: Int) -> I32 {
-  panic as "only on the WebAssembly target"
-}
+fn host_sleep(_ms: Int) -> I32

@@ -7,20 +7,17 @@ import sgleam/internal/host
 import sgleam/internal/wasi
 
 /// Prints `img` in the terminal. The canvas has one more column and one more
-/// row, for an outline on the right or bottom edge. Only the WebAssembly target
-/// calls it.
+/// row, for an outline on the right or bottom edge.
 pub fn print_image(img: Image) -> Nil {
   host.print_image(image.encode(img), size(img, 1)) |> or_text
 }
 
 /// Shows `img` as a frame of an animation.
-@external(javascript, "../../sgleam/sgleam_ffi.mjs", "show_image")
 pub fn show_image(img: Image) -> Nil {
   host.show_image(image.encode(img), size(img, 0)) |> or_text
 }
 
 /// Shows `img` as the next frame of the player with the number `player`.
-@external(javascript, "../../sgleam/sgleam_ffi.mjs", "show_player_image")
 pub fn show_player_image(player: Int, img: Image) -> Nil {
   host.show_player_image(player, image.encode(img), size(img, 0)) |> or_text
 }

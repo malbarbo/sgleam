@@ -1,4 +1,4 @@
-//! What a stack overflow shows, as on the JavaScript target.
+//! What a stack overflow shows.
 
 use std::fmt::{self, Display, Formatter};
 
@@ -68,8 +68,7 @@ impl Display for StackOverflow {
 }
 
 /// One round of the cycle that repeats until the end of `calls`, at its
-/// smallest rotation, or every call when no cycle repeats twice. This is
-/// `first_cycle` of `sgleam_ffi.mjs`.
+/// smallest rotation, or every call when no cycle repeats twice.
 fn first_cycle(calls: &[Call]) -> Vec<&Call> {
     for start in 0..calls.len() {
         let rest = calls.iter().skip(start);

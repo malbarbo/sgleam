@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use ecow::EcoString;
 use gleam_core::ast::TypedModule;
-use gleam_core::build::{Module, Target};
+use gleam_core::build::Module;
 use gleam_core::config::{WasmFunction, WebAssemblyConfig};
 use gleam_core::webassembly::{self, Once, Place, RuntimeModule, Session as Link, runtime_modules};
 
@@ -21,7 +21,7 @@ use crate::coverage::Coverage;
 use crate::engine::{Engine, ReplRun};
 use crate::error::SgleamError;
 use crate::error::show_error;
-use crate::gleam::{WebAssemblyBuild, get_function, get_module, webassembly_config};
+use crate::gleam::{TARGET, WebAssemblyBuild, get_function, get_module, webassembly_config};
 use crate::host::HostOptions;
 use crate::repl::{HOOKS, Repl};
 use crate::target_support::missing_function;
@@ -161,10 +161,6 @@ impl WebAssemblyEngine {
 }
 
 impl Engine for WebAssemblyEngine {
-    fn target(&self) -> Target {
-        Target::WebAssembly
-    }
-
     fn add_modules(&self, modules: Vec<Module>) {
         self.0.borrow_mut().generator.add_modules(modules);
     }
@@ -241,11 +237,11 @@ impl Generator {
     fn check_target(&self, name: &str, main: &str) -> Result<(), SgleamError> {
         let module = self.module(name);
         let main = get_function(module, main).expect("the main of a program");
-        if main.implementations.supports(Target::WebAssembly) {
+        if main.implementations.supports(TARGET) {
             return Ok(());
         }
         Err(SgleamError::InputNotSupported {
-            missing: missing_function(&self.modules, module, main, Target::WebAssembly),
+            missing: missing_function(&self.modules, module, main),
         })
     }
 
@@ -314,7 +310,10 @@ fn repl_config() -> WebAssemblyConfig {
 
 #[cfg(test)]
 mod tests {
+    use gleam_core::warning::NullWarningEmitterIO;
+
     use super::*;
+    use crate::gleam::Project;
 
     /// A program has none of the code that prints, which has about 300 kB.
     #[test]
@@ -340,11 +339,21 @@ mod tests {
                      pub fn main() {{ repl.print_value({value}, []) }}\n"
                 ),
             );
-            generator.add_modules(project.compile_quietly().expect("compiled modules"));
+            generator.add_modules(compile(&mut project));
             let place = Place::Later { computed: &[] };
             let program = generator.program(&name, None, place).expect("a program");
             let size = program.wasm.len();
             assert!(size <= 14_000, "{value}: {size} bytes");
         }
+    }
+
+    fn compile(project: &mut Project) -> Vec<Module> {
+        project
+            .compile_with_modules(
+                Rc::new(NullWarningEmitterIO),
+                &mut project.compiled_modules(),
+                &mut imbl::HashMap::new(),
+            )
+            .expect("compiled modules")
     }
 }

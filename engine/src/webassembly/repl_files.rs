@@ -1,5 +1,4 @@
-//! Where a line of a module that the REPL wrote is, for the user. This is
-//! `repl_location` of `sgleam_ffi.mjs`.
+//! Where a line of a module that the REPL wrote is, for the user.
 
 use std::collections::HashMap;
 

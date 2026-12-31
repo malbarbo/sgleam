@@ -1,14 +1,13 @@
-//// How a program runs on the WebAssembly target. The compilation of the
-//// user's package makes `start` run each `main`.
+//// How a program runs. The compilation of the user's package makes `start` run
+//// each `main`.
 
 import gleam/wasm/failure
 import sgleam/internal/host
 import sgleam/internal/report
 import sgleam/internal/wasi
 
-/// Runs `main`. A failure that `main` does not catch is printed as on the
-/// JavaScript target, and the program exits with 1. A stack overflow is a
-/// trap, which goes to the host.
+/// Runs `main`. A failure that `main` does not catch is printed, and the
+/// program exits with 1. A stack overflow is a trap, which goes to the host.
 pub fn start(main: fn() -> a) -> Nil {
   case failure.catch(main) {
     Ok(_) -> Nil

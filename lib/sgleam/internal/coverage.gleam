@@ -6,7 +6,6 @@ import gleam/wasm.{type I32}
 
 /// Marks the region `n` as run. The number is a `Float`, so the mark does not
 /// depend on what an `Int` is.
-@external(javascript, "../../sgleam/sgleam_ffi.mjs", "coverage_hit")
 pub fn hit(n: Float) -> Nil {
   let _ = host_coverage_hit(n)
   Nil
@@ -27,6 +26,4 @@ pub fn hit_false(n: Float) -> Bool {
 }
 
 @external(webassembly, "sgleam", "coverage_hit")
-fn host_coverage_hit(_n: Float) -> I32 {
-  panic as "only on the WebAssembly target"
-}
+fn host_coverage_hit(_n: Float) -> I32

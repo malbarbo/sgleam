@@ -591,21 +591,20 @@ mod tests {
     use rustyline::{Cmd, Movement};
 
     use engine::{
-        gleam::Project,
+        gleam::WebAssemblyBuild,
         host::HostOptions,
-        quickjs::QuickJsEngine,
-        repl::Repl,
         shell::{Shell, new_shell},
+        webassembly::{Io, WebAssemblyEngine, new_repl},
     };
 
     use crate::repl_reader::{open_line, validate};
 
     thread_local! {
-        static SHELL: RefCell<Shell<QuickJsEngine>> = {
-            let project = Project::default();
-            let engine = QuickJsEngine::new(project.fs.clone(), HostOptions::default())
-                .expect("start the engine");
-            RefCell::new(new_shell(Repl::new(project, None, engine)))
+        static SHELL: RefCell<Shell<WebAssemblyEngine>> = {
+            let build = WebAssemblyBuild::empty().expect("compile the library");
+            let repl =
+                new_repl(build, HostOptions::default(), Io::std()).expect("start the engine");
+            RefCell::new(new_shell(repl))
         };
     }
 

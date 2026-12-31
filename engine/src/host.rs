@@ -65,13 +65,15 @@ mod target;
 /// The time since the host started, which times the ticks of a world.
 enum Clock {
     Real {
+        #[cfg_attr(
+            target_arch = "wasm32",
+            expect(dead_code, reason = "the page gives the clocks of WASI")
+        )]
         start: Instant,
     },
     /// The time moves only in `Host::wait_event`, by what it would wait, so a
     /// world prints the same on a machine that is late.
-    Stepped {
-        now: Cell<Duration>,
-    },
+    Stepped { now: Cell<Duration> },
 }
 
 /// The time between two ticks of the display with `Clock::Stepped`.
@@ -112,14 +114,9 @@ impl Host {
         }
     }
 
-    /// `system.elapsed_ms` gives milliseconds since the host started. A world
-    /// times its ticks by it, so a change of the system clock does not move
-    /// them.
-    pub fn elapsed_ms(&self) -> u64 {
-        self.elapsed().as_millis() as u64
-    }
-
-    /// The time since the host started.
+    /// The time since the host started. A world times its ticks by it, so a
+    /// change of the system clock does not move them.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn elapsed(&self) -> Duration {
         match &self.clock {
             Clock::Real { start } => start.elapsed(),
@@ -229,17 +226,9 @@ impl Host {
 
     /// Returns `true` if the terminal shows `line` under the frame of a world,
     /// `false` if the caller prints it. `close_frames` gives it back.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn show_under_frame(&self, line: &str) -> bool {
         self.frames.borrow_mut().print_line(line)
-    }
-
-    /// `console.log` prints a line, and so does `echo`. While the terminal
-    /// shows the frames of a world, the line shows under the frame and prints
-    /// when the frames close.
-    pub fn print_line(&self, line: &str) {
-        if !self.show_under_frame(line) {
-            println!("{line}");
-        }
     }
 
     /// `system.wait_event` waits at most `ms` milliseconds for an input of a
@@ -385,15 +374,6 @@ fn key_event(key: KeyEvent) -> Vec<String> {
         }
     }
     event
-}
-
-/// `system.unix_time_ms` gives milliseconds since the Unix epoch.
-pub fn unix_time_ms() -> u64 {
-    use std::time::SystemTime;
-    SystemTime::now()
-        .duration_since(SystemTime::UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0)
 }
 
 #[cfg(test)]

@@ -1,6 +1,5 @@
-//// Runs the tests of a program on the WebAssembly target. The launcher of
-//// `sgleam test` calls `run`, and the compilation of the user's package
-//// calls `run_assert` for each `assert`.
+//// Runs the tests of a program. The launcher of `sgleam test` calls `run`, and
+//// the compilation of the user's package calls `run_assert` for each `assert`.
 
 import gleam/dynamic
 import gleam/dynamic/decode
@@ -23,13 +22,12 @@ const failures = "sgleam/internal/tests/failures"
 
 const errors = "sgleam/internal/tests/errors"
 
-/// Runs `assertion`, an `assert` of the user's code in `function` of `file`,
-/// on the WebAssembly target. The compiler also gives its line, which a
-/// failure already has. In the function of the test that is running, a true
-/// `assert` is a success, a false one is a failure, and a failure in its
-/// expression is an error. The test goes on to the next `assert` in every
-/// case. Anywhere else, a false `assert` stops the function that has it, as on
-/// the JavaScript target, so the code after it never runs with what the
+/// Runs `assertion`, an `assert` of the user's code in `function` of `file`.
+/// The compiler also gives its line, which a failure already has. In the
+/// function of the test that is running, a true `assert` is a success, a false
+/// one is a failure, and a failure in its expression is an error. The test goes
+/// on to the next `assert` in every case. Anywhere else, a false `assert` stops
+/// the function that has it, so the code after it never runs with what the
 /// `assert` rules out.
 pub fn run_assert(
   file: String,

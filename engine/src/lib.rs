@@ -16,9 +16,7 @@ pub mod logger;
 pub mod panic;
 pub mod parser;
 pub mod program;
-pub mod quickjs;
 pub mod repl;
-pub mod run;
 mod scene;
 pub mod scope;
 pub mod shell;
@@ -46,8 +44,6 @@ pub const GIT_HASH: &str = env!("GIT_HASH");
 /// The day the build script last ran, in UTC.
 pub const BUILD_DATE: &str = env!("BUILD_DATE");
 
-pub const STACK_SIZE: usize = 128 * 1024 * 1024;
-
 #[macro_export]
 macro_rules! swrite {
     ($s:expr, $($arg:tt)*) => {
@@ -69,8 +65,7 @@ pub fn version() -> String {
 /// Version string without the "sgleam" prefix, for use with `--version`
 /// (the CLI framework prepends the binary name automatically).
 pub fn version_short() -> String {
-    let quickjs = quickjs::version();
     format!(
-        "{SGLEAM_VERSION} (using gleam {GLEAM_VERSION}, stdlib {GLEAM_STDLIB_VERSION} and quickjs {quickjs}, {BUILD_DATE}, {GIT_HASH})"
+        "{SGLEAM_VERSION} (using gleam {GLEAM_VERSION} and stdlib {GLEAM_STDLIB_VERSION}, {BUILD_DATE}, {GIT_HASH})"
     )
 }

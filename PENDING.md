@@ -7,13 +7,12 @@ What is open, one line each, with where its detail lives.
 - **Step-by-step evaluation**: show, one reduction at a time, how an
   expression reaches its value. No plan yet.
 - **images, `load_image` of a known file**: each call of `bitmap_data_uri`
-  decodes the data URI again, on both targets, so a world that calls it in
-  `to_image` pays for it at each frame. A cache by the URI in the host avoids
-  it. Not measured.
+  decodes the data URI again, so a world that calls it in `to_image` pays for
+  it at each frame. A cache by the URI in the host avoids it. Not measured.
 - **wasm, simplecode before the new engine**: the engine of the page imports
-  `env.wasm_trace`, also on JavaScript, so the page of simplecode has to be
-  published at `0b227d1` or later before this `sgleam.wasm` goes there. It was
-  tested in Chromium and Firefox on a page of its own, and not in simplecode.
+  `env.wasm_trace`, so the page of simplecode has to be published at `0b227d1`
+  or later before this `sgleam.wasm` goes there. It was tested in Chromium and
+  Firefox on a page of its own, and not in simplecode.
 - **wasm, a faster encoder of images**: the encoding of a large image takes
   longer than its rendering. Calls to the host with `Float` parameters, or a
   store of a float in the compiler ("Measurements before the work" of
@@ -47,21 +46,12 @@ What is open, one line each, with where its detail lives.
 - **repl, the memory of a long session**: `State::run` of
   `engine/src/webassembly/repl.rs` keeps the module of every expression, about
   27 kB for `1 + 2`. One that computes no value could go after its run.
-- **repl, what differs between the targets**: `engine/src/repl.rs` asks for the
-  target in seven functions. One type could have the code that the REPL writes
-  for each target.
 - **wasm, documents**: bring the top of `plans/done/002-wasm-review.md` up to
   date, and the decision about the native build in
   `plans/009-wasm-browser-repl.md`.
 
 ## Bugs
 
-- **Stack overflow in the browser**: a recursion that is not a tail call and
-  goes past about 1,500 to 2,000 levels exhausts the V8 stack, which throws
-  `RangeError` from inside the wasm. QuickJS compiled for WASI does not check
-  the stack (`quickjs.c:2761`), so the engine's `JS_SetMaxStackSize` does not
-  hold there. simplecode recreates the instance and the student loses the
-  REPL entries. Step 9 of the wasm work takes QuickJS out of the browser.
 - **`sgleam server` on Windows** fails with `StageError::NoSession`:
   sinteract opens the session only on fd 3 and fd 4, which exist on Unix and
   WASI but not on Windows.
