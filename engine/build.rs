@@ -163,8 +163,8 @@ fn stdlib_version(gleam_toml: &Path) -> String {
 /// Students print with `echo`, so gleam/io stays out of the stdlib.
 const LEFT_OUT: &[&str] = &["./gleam/io.gleam"];
 
-/// Appends the files under `dir` to `archive` at `name`, except the ones in
-/// [`LEFT_OUT`].
+/// Appends the Gleam files under `dir` to `archive` at `name`, except the ones in
+/// [`LEFT_OUT`]. The files for the other targets are of no use here.
 fn append_dir<W: std::io::Write>(archive: &mut tar::Builder<W>, dir: &Path, name: &Path) {
     for entry in fs::read_dir(dir).expect("read stdlib dir") {
         let entry = entry.expect("read stdlib entry");
@@ -175,7 +175,11 @@ fn append_dir<W: std::io::Write>(archive: &mut tar::Builder<W>, dir: &Path, name
                 .append_dir(&name, &path)
                 .expect("append stdlib dir to tar");
             append_dir(archive, &path, &name);
-        } else if !LEFT_OUT.iter().any(|left_out| name == Path::new(left_out)) {
+        } else if path
+            .extension()
+            .is_some_and(|extension| extension == "gleam")
+            && !LEFT_OUT.iter().any(|left_out| name == Path::new(left_out))
+        {
             archive
                 .append_path_with_name(&path, &name)
                 .expect("append stdlib file to tar");
