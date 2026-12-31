@@ -4346,7 +4346,7 @@ fn interrupt_wasm(source: &str) -> (Option<i32>, String) {
 
 #[test]
 fn wasm_repl_runs_a_world_that_an_earlier_input_made() {
-    let (out, err) = run_sgleam_cmd(
+    let (out, err) = run_sgleam_cmd_native_only(
         &["wasm-repl", "-q", "-d", "none"],
         Some(indoc! {"
             import sgleam/image
@@ -4430,7 +4430,7 @@ fn wasm_repl_with_a_deep_value(inputs: &str) -> (String, String) {
         pub type Deep { E N(Deep) }
         pub fn nest(n: Int, deep: Deep) -> Deep { case n { 0 -> deep _ -> nest(n - 1, N(deep)) } }
     "};
-    run_sgleam_cmd(
+    run_sgleam_cmd_native_only(
         &["wasm-repl", "-q"],
         Some(&format!("{definitions}{inputs}")),
     )
@@ -4904,7 +4904,7 @@ fn wasm_smain_that_returns_nil_prints_nothing() {
 /// first one.
 #[test]
 fn wasm_repl_places_an_error_of_an_earlier_input() {
-    let (out, err) = run_sgleam_cmd(
+    let (out, err) = run_sgleam_cmd_native_only(
         &["wasm-repl", "-q"],
         Some("type T(a) { T(a, T(#(a, a))) E }\nfn f() { T(1, E) }\nf()\n1"),
     );
@@ -4932,7 +4932,7 @@ fn wasm_repl_places_an_error_of_an_earlier_input() {
 
 #[test]
 fn wasm_repl_names_the_function_that_the_target_does_not_have() {
-    let (out, err) = run_sgleam_cmd(
+    let (out, err) = run_sgleam_cmd_native_only(
         &["wasm-repl", "-q"],
         Some("import sgleam/check\nfn f() { check.eq(1, 1) }\nf()\n1"),
     );
