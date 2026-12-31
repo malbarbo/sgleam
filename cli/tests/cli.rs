@@ -3729,6 +3729,40 @@ fn wasm_test_runs_many_files_as_test_does() {
     assert!(!wasm.contains("helper_examples"), "{wasm}");
 }
 
+/// `sign.gleam` has no marks, and uses a constant with a check of a file whose
+/// marks move it.
+#[test]
+fn wasm_test_marks_a_file_with_a_check_in_a_constant() {
+    let out = out_in_dir(
+        &[
+            (
+                "words.gleam",
+                indoc! {"
+                    import sgleam/check
+
+                    pub fn zero() {
+                      \"zero\"
+                    }
+
+                    pub const same = check.eq
+                "},
+            ),
+            (
+                "sign.gleam",
+                "import words\n\npub fn check_one() {\n  words.same(1, 1)\n}\n",
+            ),
+            (
+                "top.gleam",
+                "import sign\n\npub fn top_examples() {\n  sign.check_one()\n}\n",
+            ),
+        ],
+        &["wasm-test", "top.gleam", "words.gleam"],
+        None,
+    );
+    assert!(out.contains("1 test, 1 success"), "{out}");
+    assert!(out.contains("words.gleam:3"), "{out}");
+}
+
 #[test]
 fn wasm_test_refuses_one_file_that_is_not_a_module() {
     let source = "pub fn a_examples() {\n  assert True\n}\n";

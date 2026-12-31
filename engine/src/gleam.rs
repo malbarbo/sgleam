@@ -721,7 +721,7 @@ impl WebAssemblyBuild {
         WebAssembly::new(out, webassembly_config(), fs, Stdio::Null).programs(
             fs,
             std::slice::from_ref(module),
-            &self.built.modules,
+            self.built.modules.iter(),
         )?;
         fs.read_bytes(&out.join(format!("{}.wasm", module.name)))
     }
