@@ -4468,6 +4468,20 @@ fn wasm_repl_goes_on_after_1000_prints_that_overflow() {
     assert_eq!(err, "");
 }
 
+/// Each input makes a stack that no code uses, which takes memory on Windows. On
+/// Linux it takes only addresses, so their limit shows how large it is.
+#[cfg(target_os = "linux")]
+#[test]
+fn wasm_repl_takes_few_addresses_for_each_input() {
+    let output = assert_cmd::Command::new("sh")
+        .args(["-c", "ulimit -v 8388608 && exec \"$0\" wasm-repl -q"])
+        .arg(assert_cmd::cargo::cargo_bin!("sgleam"))
+        .write_stdin("1 + 1\n".repeat(200))
+        .output()
+        .expect("run sgleam");
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "2\n".repeat(200));
+}
+
 /// A failure of `f` happens in the code of the program that made it, which a
 /// later program calls, and the first one prints it.
 #[test]

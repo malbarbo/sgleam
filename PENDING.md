@@ -26,9 +26,9 @@ What is open, one line each, with where its detail lives.
   with `target=webassembly`. To make it the default, it needs `sgleam/check`, the
   coverage and `:debug`, and then `rquickjs` leaves the browser ("Steps" of
   `plans/009-wasm-browser-repl.md`).
-- **wasm-repl, two changes in swasm for a long session**: an input reserves
-  64 MiB of address space, which nothing touches, as a call between instances
-  makes a stack that it does not use, and `ulimit -v` can refuse it. A program
+- **wasm-repl, two changes in swasm for a long session**: an input takes a
+  stack of 1 MiB that nothing uses, as a call between instances makes one, and on
+  Windows it is memory that no other program can have. A program
   that publishes nothing stays loaded, as swasm ends no linked instance before
   the first one ("The address space" and "Options" of
   `plans/done/012-shared-functions-in-a-session.md`).

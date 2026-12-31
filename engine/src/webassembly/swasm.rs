@@ -22,6 +22,12 @@ pub(super) type Runtime = Swasm<State>;
 /// function. Only the part that the calls touch takes memory.
 const WASM_STACK: u32 = 64 * 1024 * 1024;
 
+/// The stack of the start of a program, which makes its constants. A list of
+/// 100_000 numbers fits. A program that another one calls keeps a stack of this
+/// size that nothing uses, which on Windows takes memory, so each input of a
+/// session of the REPL does.
+const START_STACK: u32 = 1024 * 1024;
+
 /// Keeps the stack overflow of `trap`, which `env.wasm_try` caught, or ends the
 /// program if its lines can not be read.
 fn caught(state: &mut State, trap: &Trap) -> Result<(), Exit> {
@@ -44,8 +50,7 @@ pub(super) fn run(program: &[u8], state: ProgramState) -> Result<u8, SgleamError
 pub(super) fn runtime(state: State) -> Result<Runtime, SgleamError> {
     let options = Options {
         max_wasm_stack: WASM_STACK,
-        // The start of a program makes its constants.
-        start_stack: WASM_STACK,
+        start_stack: START_STACK,
         // `imports.rs` has what a program can import.
         wasi: None,
     };
