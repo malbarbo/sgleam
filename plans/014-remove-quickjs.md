@@ -225,6 +225,7 @@ until this run nothing says that sgleam does.
    `program::user_modules` gives, with an alias for each, and lists the examples of
    each, in that order. `user_modules` already keeps out a file that is only
    imported, takes a file given twice once, and refuses one that is not a module.
+   Done in `82a1f0172`.
 8. **Coverage.** `hit` of `internal/coverage.gleam` gets a function of the host,
    `sgleam.coverage_hit`, that keeps the marks in the state of the program, so
    they stay after a panic or a trap. `hit_true` and `hit_false` become Gleam
