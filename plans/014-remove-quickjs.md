@@ -266,6 +266,13 @@ variables, `:debug`, an external function of JavaScript, the infinities, the sta
 overflows, a number of 64 bits, the name of the target in an error, and how an
 `assert` counts.
 
+The review of the wave found three bugs, all with constants. A check in a constant
+took the name of its function from its place in the source, which a record update
+copies and the marks of the coverage move (`b2d0c4612` of the fork). The start read a
+constant that a generic one uses before it had a value (`07a461e46`). The programs of
+the REPL now share the code of the checks, so an input with one no longer takes about
+45 ms more than another.
+
 ## Wave 3: the switch
 
 10. `run`, `test`, `repl`, `server` and `check` run or compile for WebAssembly.
@@ -393,7 +400,8 @@ comes only after the page of step 11 ran in simplecode.
   away in step 13. The tests of step 5 have a pipe, a capture, `use`, a constant, a
   list of checks, and an `assert` of a check.
 - **A check is slower.** 200,000 of `check.eq(3, 3)` took 0.86 s of CPU, and 0.30 s on
-  QuickJS. An input of the REPL with a check takes about 30 ms more than `1`.
+  QuickJS. An input of the REPL with a check took about 30 ms more
+  than `1`, and no longer does.
 - **swasm is new.** It and srepl pass their tests on the five targets, but sgleam ran
   on it only on Linux with glibc. The wave 1 finds what it does on the others.
 - **swasm has a heap of at most 1 GiB**, and QuickJS had no such limit.
