@@ -47,6 +47,10 @@ What is open, one line each, with where its detail lives.
 - **repl, the memory of a long session**: `State::run` of
   `engine/src/webassembly/repl.rs` keeps the module of every expression, about
   27 kB for `1 + 2`. One that computes no value could go after its run.
+- **engine, the build reads files**: `WebAssemblyBuild::new` reads again each file
+  that `find_imports` read, and only a comment keeps it out of the page, which
+  calls `empty`. `find_imports` could return the sources, and the build take
+  them, so that it reads no file.
 - **wasm, documents**: bring the top of `plans/done/002-wasm-review.md` up to
   date.
 
@@ -68,6 +72,11 @@ What is open, one line each, with where its detail lives.
   `smain`, with no message. One option is a new signature of `smain` that
   receives a `Result` for an error of reading
   (`lib/sgleam/internal/wasi.gleam`).
+- **A program that prints for ever to a stdout that failed**: a failed write does
+  not stop the program, so it runs until the user stops it: on a full disk, and on
+  Windows also with a reader that ended, as in `sgleam run a.gleam | head`. Seen on
+  Linux with `/dev/full`, and not run on Windows. Ending the program at the first
+  failed write, in `ProgramState::write_stdout`, would solve it.
 - **swasm, the line of each call in a stack overflow**: the fast interpreter
   has no map from its code to the offsets of the module, so a function with
   calls on two lines shows no line. The map is a change in swasm ("Options

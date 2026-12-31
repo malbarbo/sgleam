@@ -1,6 +1,7 @@
 # Run everything on WebAssembly and remove QuickJS
 
-Status: in progress, from 7a58b43c8
+Status: done on 2026-12-31, from 7a58b43c8 to 717d5cd50, and in the fork of Gleam
+to 4dd8bde75. The commits of steps 11 to 14 are local.
 
 The user approved the plan on 2026-12-30, with the decisions at its end.
 
@@ -445,3 +446,22 @@ Each step of wave 3 is a commit that can be reverted, the later ones first.
    `assert` give the type at run time (`reflect.view`), but `image.gleam` then needs a
    second encoder that reads each constructor from a `Dynamic`. Decided on 2026-12-30:
    (a).
+
+## What landed
+
+- `sgleam run`, `test`, `repl` and `server` run on WebAssembly, on swasm, and the
+  page on the engine of the browser. QuickJS, the JavaScript of `lib/sgleam/`,
+  wasmtime, WAMR, `-n` and the hidden commands are gone. The feature `wasm-backend`
+  stays, as it compares the terminal with the page.
+- The fork has the option `check`, an operation on a large `Int` that counts as many
+  calls, and nothing of sgleam in its JavaScript backend.
+- The review of wave 3 found that the REPL said nothing of a write to stdout that
+  failed. It now ends there, with the message and the code 1. The review also made
+  the reading of a UTF-8 stdin faster: with 3 MB, `smain(List(String))` went from 1.25
+  to 0.69 s of CPU, in a debug build on a busy machine.
+- The CI passed on the five targets at `8f6fa782b`, before steps 11 to 14. They ran
+  only on Linux.
+
+Left out, and in `PENDING.md`: simplecode and Safari before this engine goes to the
+page, a program that prints for ever to a stdout that failed, and the reads of files
+inside the build.
