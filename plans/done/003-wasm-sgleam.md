@@ -1,11 +1,12 @@
 # The sgleam package on the WebAssembly target
 
-Status: in progress, from 975ed79fe
+Status: done on 2026-12-31, from 975ed79fe. The last part landed in
+`plans/done/014-remove-quickjs.md`.
 
-Reviewed by three subagents (compiler, needs, simplicity). Steps 1 to 5 of
-"Suggested order" are done on the `wasm-gleam` branch, except for the rest of
-C8, and step 6 is open. "Where it stands" says what exists. The sections after
-it keep the text of the proposal, so "Today" there is the day it was written.
+Reviewed by three subagents (compiler, needs, simplicity). "Where it stands"
+says what existed on 2026-12-11, and "What landed" what came after. The sections
+between them keep the text of the proposal, so "Today" there is the day it was
+written.
 
 The `sgleam` package (`lib/sgleam/*.gleam`) keeps the JavaScript
 implementation and gains a WebAssembly implementation. Each JavaScript
@@ -866,3 +867,18 @@ no effect on wasm.
 6. C7: depth counter, one export per test, or accept the difference?
    **Depth counter, with `stack_overflow = "fail"`. Replaced on 2026-11-14 by
    the trap and `env.wasm_try` (`plans/done/006-wasm-stack.md`).**
+
+## What landed
+
+Steps 1 to 5 are in the table of "Where it stands". The rest came in other plans:
+
+- The images and the worlds, step 6: `plans/done/010-images-on-wasm.md`, where the
+  package writes an image in bytes that the host reads.
+- The checks of `sgleam/check` (R8 and R14), with the option `check` of the
+  compiler, and an `Int` of any size (R11), with `int = "big"`, in place of the 64
+  bits of question 5: `plans/done/014-remove-quickjs.md`.
+- The host is swasm, in place of wasmtime, and the package has no JavaScript
+  implementation any more: `plans/done/014-remove-quickjs.md`.
+
+Left out: C3 and the rest of C8. What they still cause is in `PENDING.md` of the
+fork of Gleam: a type without constructors in a list, and the cost of the decoders.

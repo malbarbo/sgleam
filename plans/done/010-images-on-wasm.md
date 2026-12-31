@@ -9,7 +9,7 @@ and the cost of option A. They added options B1 and A′, the prerequisite of
 the runtime bytes, the cheaper accesses of C, the native displays, which take
 a `Scene`, and new measurements.
 
-Step 5 of `plans/009-wasm-browser-repl.md` is the largest wall between the
+Step 5 of `plans/done/009-wasm-browser-repl.md` is the largest wall between the
 WebAssembly backend and the page: the functions of `lib/sgleam/` that call the
 host, for images and worlds. This plan weighs where the image model lives and
 how a value crosses between Gleam and Rust. spython has the same open

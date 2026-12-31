@@ -2,7 +2,7 @@
 
 Status: done, 2026-11-14, 5e2110519
 
-Answer to Q1 of `plans/003-wasm-sgleam.md`. This plan replaces the `wasmtime`
+Answer to Q1 of `plans/done/003-wasm-sgleam.md`. This plan replaces the `wasmtime`
 executable with the `wasmtime` crate in `sgleam wasm` and `sgleam wasm-test`. The
 compiled program stays the same. The `sgleam` environment module (images, worlds)
 comes later, in a plan of its own, but the choices made here have to serve it.
@@ -261,4 +261,4 @@ the tests of the backend run on every `cargo test`.
 Left out, and listed in `PENDING.md`: the exit code in the snapshots (R17), and
 a trap and an interrupt in the stripped binaries of `make release` and
 `make release-min`, which no commit says were checked. The `sgleam` environment
-module, the worlds and their options stay in `plans/003-wasm-sgleam.md`.
+module, the worlds and their options stay in `plans/done/003-wasm-sgleam.md`.

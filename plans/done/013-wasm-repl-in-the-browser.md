@@ -38,7 +38,7 @@ On the page, sgleam runs on QuickJS the JavaScript that Gleam generates. In the
 terminal, `sgleam wasm-repl` already runs each input as a WebAssembly program,
 on srepl and WAMR (`plans/done/011-wasm-repl-on-srepl.md`). This plan brings
 that REPL to the page. It covers steps 5 to 8 of
-`plans/009-wasm-browser-repl.md`, and what is left of step 2.
+`plans/done/009-wasm-browser-repl.md`, and what is left of step 2.
 
 The user decided on 2026-12-28 that the page uses the infrastructure that
 already runs sc there, and that srepl is the place of what the languages have in
@@ -234,7 +234,7 @@ This plan does not change the default. What the page would lose with it today:
 - the coverage of the examples, which only QuickJS measures. With
   `target=webassembly`, `repl_coverage` answers 0, that it measured nothing;
 - the functions of `sgleam/check`, all of them, which exist only on JavaScript.
-  An `assert` works (R8 and R14 of `plans/003-wasm-sgleam.md`).
+  An `assert` works (R8 and R14 of `plans/done/003-wasm-sgleam.md`).
 
 Each of the two needs a plan, and `rquickjs` leaves the page after them, in step
 9 of plan 009. Two changes come with WebAssembly, and plan 009 decided both: an

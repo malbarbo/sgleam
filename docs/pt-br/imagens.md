@@ -233,6 +233,9 @@ image.same(image.rotate(r, 90), image.rectangle(10, 20, fill.red)) // True
 check.same(image.rotate(r, 90), image.rectangle(10, 20, fill.red))
 ```
 
+Quando as imagens são diferentes, `check.same` desenha as duas, e `check.eq` as
+mostra como texto.
+
 
 ## Sistema de coordenadas
 

@@ -43,7 +43,7 @@ same code of the REPL and the runtime `Host` of srepl.
 
 ## Why the terminal first
 
-`plans/009-wasm-browser-repl.md` puts the browser first, and its steps 6 and 7
+`plans/done/009-wasm-browser-repl.md` puts the browser first, and its steps 6 and 7
 have the REPL there. The user chose on 2026-12-27 to start in the terminal. The
 hard part, one module per input that reaches the values of the earlier ones, is
 the same on both, and in the terminal the tests of the REPL that exist run it

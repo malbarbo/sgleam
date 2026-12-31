@@ -1,6 +1,7 @@
 # sgleam in the browser on the WebAssembly backend of Gleam
 
-Status: in progress, from c1ab31b37
+Status: done on 2026-12-31, from c1ab31b37. The last part landed in
+`plans/done/014-remove-quickjs.md`.
 
 Three subagents checked the first version on 2026-11-05, against the code and
 with experiments, and this text has what they found. Until 2026-12-12 it was
@@ -24,7 +25,7 @@ after `plans/done/013-wasm-repl-in-the-browser.md`. The commits of the compiler 
 | 1, `env.draw_svg` for a module | Done, in `src/wasm_host.ts` of simplecode, with the rest of the API of `env` |
 | 2, a program that imports the runtime | Done in another way: the programs of a session import from the first one the functions that print and the memory (012 and 013) |
 | 3, a file without the libraries runs on wasmtime | Done. The stdlib is the package `gleam_stdlib`, and `sgleam wasm` and `sgleam wasm-test` run on the wasmtime inside the binary (`plans/done/004-wasmtime.md`) |
-| 4, errors, `echo`, `inspect`, `check` and `Int` | Done, most of it by functions of the package that the compiler calls, as "Where it stands" of `plans/003-wasm-sgleam.md` says |
+| 4, errors, `echo`, `inspect`, `check` and `Int` | Done, most of it by functions of the package that the compiler calls, as "Where it stands" of `plans/done/003-wasm-sgleam.md` says |
 | 5, the functions of `lib/sgleam/` that call the host | Done, but for `sgleam/check` (`plans/done/010-images-on-wasm.md`, and 013 for the page) |
 | 6, the imports between entries, the order of the recursive groups and Stop | Done. Stop is the option `check_interrupt` of the compiler (013) |
 | 7, the REPL | Done, in the terminal on WAMR (`plans/done/011-wasm-repl-on-srepl.md`) and in the browser with `target=webassembly` (013) |
@@ -32,7 +33,7 @@ after `plans/done/013-wasm-repl-in-the-browser.md`. The commits of the compiler 
 | 9, `rquickjs` out of `wasm/` | Open |
 
 The Rust of sgleam runs in the host, behind the environment module `sgleam`,
-as `plans/003-wasm-sgleam.md` has it (decided on 2026-12-27, in
+as `plans/done/003-wasm-sgleam.md` has it (decided on 2026-12-27, in
 `plans/done/010-images-on-wasm.md`), so step 2 keeps only the mode in which the
 module imports one shared runtime, which saves memory between the entries of
 the REPL.
@@ -318,3 +319,16 @@ that the entries were lost.
 - `:time` measures only the call that runs the entry, without the compilation
   and the instantiation, as today it measures only the run on QuickJS (decided
   on 2026-11-05).
+
+## What landed
+
+Steps 1 to 8 are in the table of "Where it stands". `plans/done/014-remove-quickjs.md` did
+step 9, and changed three decisions:
+
+- The native binary runs on WebAssembly too, on swasm, and JavaScript and QuickJS
+  are gone from sgleam.
+- An `Int` has any size, and not 64 bits.
+- `:debug` of the native REPL shows only the Gleam code of an input.
+
+Left out, and in `PENDING.md`: simplecode has to be published before this engine
+goes there, and the REPL never ran in Safari.

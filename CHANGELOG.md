@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.11.0 (unreleased)
+
+- Programs compile to WebAssembly, and no longer to JavaScript. A program with an `@external(javascript, ...)` of its own does not run
+- The web version needs a browser with WasmGC and exceptions
+- `-n` removed. An `Int` has any size, also in the web version, up to about 4 million bits
+- A false `assert` in an example counts as a failure, a true one counts as a success, and the example goes on after both
+- A failed `check.eq` shows images as text, and only `check.same` draws them
+- `:debug` shows only the Gleam code, and is no longer in the web version
+- `smain` receives `\u{FFFD}` in the place of the bytes of stdin that are not UTF-8
+- NaN and the infinities print as `NaN.0` and `Infinity.0`
+- A program that keeps more than 1 GiB of memory ends with "Out of memory"
+
 ## 0.10.0 (2026-11-25)
 
 - `sgleam test` shows the code that no example ran (use `--no-coverage` to turn it off)

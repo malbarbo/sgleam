@@ -9,10 +9,11 @@ You can try it in the browser at <https://malbarbo.pro.br/sgleam/>. The web
 version has an editor, the REPL, and shows images and interactive programs
 inline.
 
-sgleam uses the Gleam compiler and runs the generated JavaScript on
-[QuickJS](https://bellard.org/quickjs/), through
-[rquickjs](https://github.com/aspect-build/rquickjs). There is a similar
-project for Python, [spython](https://github.com/malbarbo/spython).
+sgleam uses a [fork](https://github.com/malbarbo/gleam) of the Gleam compiler
+that generates WebAssembly. The `sgleam` binary has inside it the engine that
+runs it, and the web version runs it on the engine of the browser, which needs
+WasmGC and exceptions. There is a similar project for Python,
+[spython](https://github.com/malbarbo/spython).
 
 ## Install
 
@@ -60,8 +61,7 @@ olleh
 dlrow
 ```
 
-Integers have arbitrary precision. The `-n` flag uses JavaScript numbers
-instead, which is faster.
+Integers have arbitrary precision.
 
 Tests are functions whose names end in `_examples`. They state what a function
 returns for a few inputs, with the `sgleam/check` module, and `sgleam test`
@@ -128,7 +128,7 @@ web version, which also covers images and interactive programs.
 ## Development
 
 The workspace has three crates. `engine` has the compiler integration, the
-QuickJS runtime, and the REPL. `cli` is the binary, and `wasm` is the build
+WebAssembly runtime, and the REPL. `cli` is the binary, and `wasm` is the build
 for the browser.
 
 ```sh

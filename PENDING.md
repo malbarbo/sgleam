@@ -12,7 +12,8 @@ What is open, one line each, with where its detail lives.
 - **wasm, simplecode before the new engine**: the engine of the page imports
   `env.wasm_trace`, so the page of simplecode has to be published at `0b227d1`
   or later before this `sgleam.wasm` goes there. It was tested in Chromium and
-  Firefox on a page of its own, and not in simplecode.
+  Firefox on a page of its own, and not in simplecode. The user tests the REPL in
+  Safari before that, where it never ran.
 - **wasm, a faster encoder of images**: the encoding of a large image takes
   longer than its rendering. Calls to the host with `Float` parameters, or a
   store of a float in the compiler ("Measurements before the work" of
@@ -47,8 +48,7 @@ What is open, one line each, with where its detail lives.
   `engine/src/webassembly/repl.rs` keeps the module of every expression, about
   27 kB for `1 + 2`. One that computes no value could go after its run.
 - **wasm, documents**: bring the top of `plans/done/002-wasm-review.md` up to
-  date, and the decision about the native build in
-  `plans/009-wasm-browser-repl.md`.
+  date.
 
 ## Bugs
 

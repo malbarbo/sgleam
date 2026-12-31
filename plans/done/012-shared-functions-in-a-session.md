@@ -18,7 +18,7 @@ The author read again in the code the `ExecEnv` of a call between instances and
 `run_assert`.
 
 A session of `sgleam wasm-repl` keeps about 1 MiB for each input and spends
-about 30 ms of CPU on it. `plans/009-wasm-browser-repl.md` has step 2 for the
+about 30 ms of CPU on it. `plans/done/009-wasm-browser-repl.md` has step 2 for the
 memory: a mode where a program imports the Rust of the runtime
 (`builtins-wasm`) and its linear memory. This plan measured where the memory
 goes, and takes the place of that step in the terminal. The page still needs one

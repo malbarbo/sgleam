@@ -105,7 +105,7 @@ pub fn main() { let f = F(fn(self: F, n: Int) -> Int { case n { 0 -> 0 _ -> 1 + 
 
 ### 5. [compiler] medium: `compiler-core/src/webassembly/stdlib.rs:25`
 
-With int_overflow = "fail", float.truncate and float.round still use the saturating conversion `float_to_int_sat`. A Float outside the Int range silently becomes max_int or min_int. The plan (plans/003-wasm-sgleam.md, C9) says these conversions fail outside the range under "fail", and the checked-operations list there includes "the conversions from `Float`".
+With int_overflow = "fail", float.truncate and float.round still use the saturating conversion `float_to_int_sat`. A Float outside the Int range silently becomes max_int or min_int. The plan (plans/done/003-wasm-sgleam.md, C9) says these conversions fail outside the range under "fail", and the checked-operations list there includes "the conversions from `Float`".
 
 **Scenario.** `echo float.truncate(1.0e30)` and `echo float.round(1.0e30)` print 9223372036854775807 on wasm, and `float.truncate(-1.0e19)` prints -9223372036854775808. Nothing fails. JS prints 1000000000000000019884624838656.
 
@@ -219,7 +219,7 @@ On wasm, -0.0 shows as "-0.0" in echo, string.inspect, inside records, and with 
 
 **Evidence.** /tmp/claude-1000/-home-malbarbo-projetos-sgleam/8ac4374f-6892-4b6f-8dec-cee227cfe298/scratchpad/review/dyn/a.gleam, fl.gleam, z.gleam (diff of the JS and wasm output)
 
-**Verification.** Reproduced. `echo -0.0` prints 0.0 on JS and -0.0 on wasm, and z.gleam shows a different dict key (0.0 against -0.0). The accepted-difference list in plans/003-wasm-sgleam.md (around line 786) names only Infinity, main_erlang, and the big Int. It does not mention -0.0 or NaN.
+**Verification.** Reproduced. `echo -0.0` prints 0.0 on JS and -0.0 on wasm, and z.gleam shows a different dict key (0.0 against -0.0). The accepted-difference list in plans/done/003-wasm-sgleam.md (around line 786) names only Infinity, main_erlang, and the big Int. It does not mention -0.0 or NaN.
 
 **Another reviewer found the same.** On wasm, -0.0 shows as "-0.0" in echo, string.inspect and float.to_string. On the JavaScript target it shows as "0.0". debug.show falls back to reflect.inspect (builtins dynamic_inspect), and the plan does not list this difference.
 
@@ -292,7 +292,7 @@ On wasm, an `smain` that calls a JavaScript-only function (for example `check.eq
 ## Refuted
 
 - `builtins-wasm/src/num.rs`: gleam/wasm/math (float_sin, float_atan2) goes through the libm crate, which gives results 1 ulp away from the JavaScript target and glibc for ordinary inputs. sgleam/math therefore prints different floats on wasm and on JS. The plan does not list this as an accepted difference.
-  - Reason: The plan accepts this. plans/003-wasm-sgleam.md section C5, under 'Caveat', says the libm crate (fdlibm) and glibc differ in the last bit in some cases. The 1-ulp differences reproduce, but they are a known and documented trade-off.
+  - Reason: The plan accepts this. plans/done/003-wasm-sgleam.md section C5, under 'Caveat', says the libm crate (fdlibm) and glibc differ in the last bit in some cases. The 1-ulp differences reproduce, but they are a known and documented trade-off.
 
 - `engine/src/run.rs`: build_webassembly_tests never checks that the generated launcher's main supports the WebAssembly target. When any `_examples` function calls a JS-only function (for example check.eq, the usual student API), the compiler emits a module with no `_start`. wasmtime runs nothing and exits 0, so `sgleam wasm-test` reports success with no output.
   - Reason: Duplicate of [4]: same defect, tests_launcher lists `_examples` functions without checking WebAssembly support, so the launcher has no main/_start and wasm-test exits 0 silently. Confirmed under [4].

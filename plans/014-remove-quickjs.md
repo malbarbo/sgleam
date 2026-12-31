@@ -25,9 +25,9 @@ This plan makes WebAssembly the only target, in the terminal and on the page:
 natively on swasm, in place of WAMR and wasmtime, and with an `Int` of any size,
 as JavaScript has in the terminal. Then QuickJS and the JavaScript FFI go away.
 
-It ends step 9 of `plans/009-wasm-browser-repl.md`, and goes past it: that plan
+It ends step 9 of `plans/done/009-wasm-browser-repl.md`, and goes past it: that plan
 keeps QuickJS in the native binary, and decided on an `Int` of 64 bits. It also
-ends R8, R11 and R14 of `plans/003-wasm-sgleam.md`.
+ends R8, R11 and R14 of `plans/done/003-wasm-sgleam.md`.
 
 ## What was tried
 
@@ -334,11 +334,14 @@ the REPL now share the code of the checks, so an input with one no longer takes 
     fixes of constants in that backend stay, so it is not all the code of the
     upstream. It comes after the page and a release of sgleam are out, as an older
     sgleam that takes the branch, and not its `Cargo.lock`, would not build.
+    Done in local commits, before a release, as the user decided to do it all
+    locally. The hooks and the option of `BigInt` went too, in commits of their own.
 14. The README, `docs/en/`, `docs/pt-br/` and `CHANGELOG.md`: QuickJS, `-n` and the
     `:debug` of JavaScript, and `check.same` for images. A commit that makes a line of `AGENTS.md` untrue changes
     it, also in waves 1 and 2. Close the plans 003 and 009, and the items of
     `PENDING.md` that this ends. The ones that name WAMR and are still true, such as
     the address space of a long session and the line of a call, name swasm.
+    Done.
 
 Each step of wave 3 is a commit that can be reverted, the later ones first.
 
