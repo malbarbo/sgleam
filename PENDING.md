@@ -18,10 +18,6 @@ What is open, one line each, with where its detail lives.
   longer than its rendering. Calls to the host with `Float` parameters, or a
   store of a float in the compiler ("Measurements before the work" of
   `plans/done/010-images-on-wasm.md`).
-- **wasm, step 9 and the default of the page**: the page runs WebAssembly only
-  with `target=webassembly`. To make it the default, it needs
-  `:debug`, and then `rquickjs` leaves the browser ("Steps" of
-  `plans/009-wasm-browser-repl.md`).
 - **repl, two changes in swasm for a long session**: an input takes a
   stack of 1 MiB that nothing uses, as a call between instances makes one, and on
   Windows it is memory that no other program can have. A program

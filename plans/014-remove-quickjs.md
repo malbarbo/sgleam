@@ -299,8 +299,9 @@ the REPL now share the code of the checks, so an input with one no longer takes 
     (`WebAssemblyBuild::empty`).
 11. The page: WebAssembly without the key `target`. `target=javascript` is an
     error that says so. The page ignores `bigint`, as `ENGINE.md` of simplecode asks
-    of a key that an engine does not know, and simplecode never sent it. It needs a
-    page of simplecode at `0b227d1` or later published first. The commit of
+    of a key that an engine does not know, and simplecode never sent it. The user
+    decided to do steps 11 to 14 without waiting for simplecode. It needs a page at
+    `0b227d1` or later before this engine goes there. The commit of
     simplecode that takes this engine is there, and not in this plan. Before it, the
     page says so in a browser that can not run the programs, which is a change in
     simplecode, and the REPL runs in Safari, which needs a Mac or an iPhone of the
@@ -338,8 +339,7 @@ the REPL now share the code of the checks, so an input with one no longer takes 
     `PENDING.md` that this ends. The ones that name WAMR and are still true, such as
     the address space of a long session and the line of a call, name swasm.
 
-Each step of wave 3 is a commit that can be reverted, the later ones first. Step 12
-comes only after the page of step 11 ran in simplecode.
+Each step of wave 3 is a commit that can be reverted, the later ones first.
 
 ## What changes for the user
 

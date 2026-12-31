@@ -1,98 +1,47 @@
 //! The exports of sgleam that a page calls, over the ones of srepl.
 
-use camino::Utf8Path;
 use engine::{
     coverage,
-    engine::{Engine, ReplRun},
     error::{SgleamError, show_error},
     format,
-    gleam::{Project, get_module},
     host::HostOptions,
     panic,
-    program::examples,
-    quickjs::QuickJsEngine,
     repl::Repl,
-    run::{run_modules_coverage, run_modules_tests},
     shell::{self, Shell},
     webassembly::{WebAssemblyEngine, new_page_repl},
 };
 #[cfg(feature = "wasm-backend")]
 use engine::{gleam::WebAssemblyBuild, webassembly};
-use gleam_core::{
-    build::{Module, Target},
-    webassembly::Once,
-};
 use srepl::page::{Config, Coverage, Fonts, Page, Version};
 #[cfg(feature = "wasm-backend")]
 use srepl::page::{init, text};
-use std::{
-    io::{self, Write},
-    time::Duration,
-};
+use std::io::{self, Write};
 
-/// The module that holds the code of the page.
-const USER: &str = "user";
+/// The file that holds the code of the page.
 const USER_FILE: &str = "user.gleam";
 
 srepl::page!(Session: version, repl_ready, repl_complete, repl_coverage, font_face);
 
 /// What `repl_new` gives the page.
 struct Session {
-    shell: Shell<PageEngine>,
+    shell: Shell<WebAssemblyEngine>,
     /// The answer of `repl_coverage`.
     coverage: Option<String>,
 }
 
-/// The engine that the page chooses with `target`: WebAssembly with
-/// `webassembly`, and JavaScript without the key.
-#[derive(Clone)]
-enum PageEngine {
-    JavaScript(QuickJsEngine),
-    WebAssembly(WebAssemblyEngine),
-}
-
-impl Engine for PageEngine {
-    fn target(&self) -> Target {
-        match self {
-            PageEngine::JavaScript(engine) => engine.target(),
-            PageEngine::WebAssembly(engine) => engine.target(),
-        }
-    }
-
-    fn add_modules(&self, modules: Vec<Module>) {
-        match self {
-            PageEngine::JavaScript(engine) => engine.add_modules(modules),
-            PageEngine::WebAssembly(engine) => engine.add_modules(modules),
-        }
-    }
-
-    fn run(&self, module: &str, run: ReplRun) -> Result<Duration, SgleamError> {
-        match self {
-            PageEngine::JavaScript(engine) => engine.run(module, run),
-            PageEngine::WebAssembly(engine) => engine.run(module, run),
-        }
-    }
-
-    fn has_value(&self, value: &Once) -> bool {
-        match self {
-            PageEngine::JavaScript(engine) => engine.has_value(value),
-            PageEngine::WebAssembly(engine) => engine.has_value(value),
-        }
-    }
-}
-
 impl Page for Session {
-    type Repl = Repl<PageEngine>;
+    type Repl = Repl<WebAssemblyEngine>;
 
     fn init() {
         panic::add_handler();
     }
 
     fn open(code: &str, config: Config<'_>) -> Option<Session> {
-        configure(config);
         let session = match config.get("target") {
-            None | Some("javascript") => open_javascript(code, config),
-            Some("webassembly") => open_webassembly(code, config),
+            None | Some("webassembly") => open(code, config),
+            Some("javascript") => Err(SgleamError::Other(
+                "sgleam no longer has the target `javascript`, and runs on WebAssembly".into(),
+            )),
             Some(target) => Err(SgleamError::Other(
                 format!("sgleam has no target `{target}`").into(),
             )),
@@ -100,7 +49,7 @@ impl Page for Session {
         session.inspect_err(show_error).ok()
     }
 
-    fn shell(&mut self) -> &mut Shell<PageEngine> {
+    fn shell(&mut self) -> &mut Shell<WebAssemblyEngine> {
         &mut self.shell
     }
 
@@ -136,78 +85,13 @@ impl Fonts for Session {
     }
 }
 
-/// Applies `bigint=true`, which only the JavaScript target reads.
-fn configure(config: Config<'_>) {
-    gleam_core::javascript::set_bigint_enabled(config.get("bigint") == Some("true"));
-}
-
-/// Returns `true` if the page asks for the coverage of the examples, `false`
-/// otherwise.
-fn asks_coverage(config: Config<'_>) -> bool {
-    config.get("coverage") == Some("true")
-}
-
-fn open_webassembly(source: &str, config: Config<'_>) -> Result<Session, SgleamError> {
-    let (repl, coverage) = new_page_repl(
-        USER_FILE,
-        source,
-        HostOptions,
-        asks_coverage(config),
-        PageEngine::WebAssembly,
-    )?;
+fn open(source: &str, config: Config<'_>) -> Result<Session, SgleamError> {
+    let coverage = config.get("coverage") == Some("true");
+    let (repl, coverage) = new_page_repl(USER_FILE, source, HostOptions, coverage)?;
     Ok(Session {
         shell: shell::new_shell(repl),
         coverage: not_run(coverage),
     })
-}
-
-fn open_javascript(source: &str, config: Config<'_>) -> Result<Session, SgleamError> {
-    let mut project = Project::default();
-    if source.trim().is_empty() {
-        return javascript_session(project, None, None);
-    }
-    project.write_source(USER_FILE, source);
-    let modules = project.compile(true).map_err(SgleamError::Gleam)?;
-    let module = get_module(&modules, USER);
-    let coverage = match module {
-        Some(module) if has_examples(module) => {
-            if asks_coverage(config) {
-                run_examples_with_coverage(&mut project, module)
-            } else {
-                if let Err(err) =
-                    run_modules_tests(&project, &[(Utf8Path::new(USER_FILE), module)], HostOptions)
-                {
-                    show_error(&err);
-                }
-                None
-            }
-        }
-        _ => None,
-    };
-    javascript_session(project, module, coverage)
-}
-
-fn javascript_session(
-    project: Project,
-    module: Option<&Module>,
-    coverage: Option<String>,
-) -> Result<Session, SgleamError> {
-    let engine = QuickJsEngine::new(project.fs.clone(), HostOptions)?;
-    let repl = Repl::new(project, module, PageEngine::JavaScript(engine));
-    let mut shell = shell::new_shell(repl);
-    shell.add(shell::debug());
-    Ok(Session { shell, coverage })
-}
-
-/// Runs the examples of `module` with the coverage marks, and returns what
-/// `not_run` gives.
-fn run_examples_with_coverage(project: &mut Project, module: &Module) -> Option<String> {
-    let (coverage, result) =
-        run_modules_coverage(project, &[(Utf8Path::new(USER_FILE), module)], HostOptions);
-    if let Err(err) = &result {
-        show_error(err);
-    }
-    not_run(coverage)
 }
 
 /// The regions of `coverage` that did not run, as `repl_coverage` gives them,
@@ -229,18 +113,6 @@ fn not_run(coverage: coverage::Coverage) -> Option<String> {
         }
     }
     Some(out)
-}
-
-/// Returns `true` if `module` has examples to run, `false` otherwise. Shows
-/// the error of an example that cannot run.
-fn has_examples(module: &Module) -> bool {
-    match examples(module, Utf8Path::new(USER_FILE)) {
-        Ok(examples) => !examples.is_empty(),
-        Err(err) => {
-            show_error(&err);
-            false
-        }
-    }
 }
 
 /// Compiles the `code_len` bytes at `code_ptr` as `user.gleam`, as the commands of

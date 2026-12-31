@@ -16,13 +16,7 @@ interface WasmContext {
   room: FakeRoom;
 }
 
-// What runs the code of the user.
-type Target = "javascript" | "webassembly";
-
 interface LoadOptions {
-  // JavaScript without it, as in the page.
-  target?: Target;
-  bigint?: boolean;
   interruptAfter?: number;
   // What the player does in a world.
   steps?: Step[];
@@ -91,11 +85,7 @@ async function newRepl(
   options: LoadOptions = {},
 ): Promise<ReplContext> {
   const ctx = await loadWasm(options);
-  const config = [
-    ...(options.bigint !== false ? ["bigint=true"] : []),
-    ...(options.target ? [`target=${options.target}`] : []),
-  ].join("\n");
-  const repl = openRepl(ctx.exports, source, config);
+  const repl = openRepl(ctx.exports, source, "");
   return { ...ctx, repl };
 }
 
@@ -127,16 +117,6 @@ function run(
 
 function destroy(ctx: ReplContext): void {
   ctx.exports.repl_destroy(ctx.repl);
-}
-
-// A test of a session, on each target.
-function testTargets(
-  name: string,
-  test: (target: Target) => Promise<void>,
-): void {
-  for (const target of ["javascript", "webassembly"] as const) {
-    Deno.test(`${name} (${target})`, () => test(target));
-  }
 }
 
 // --- Constants ---
@@ -403,18 +383,18 @@ Deno.test("font_face gives the faces of the frames", async () => {
   assertEquals(i > 0, true);
 });
 
-testTargets("repl smoke test", async (target) => {
-  const ctx = await newRepl("", { target });
+Deno.test("repl smoke test", async () => {
+  const ctx = await newRepl("");
   const r = run(ctx, "1 + 2");
   assertEquals(r.result, REPL_OK, `stderr:\n${r.stderr}\nstdout:\n${r.stdout}`);
   assertEquals(r.stdout, "3\n");
   destroy(ctx);
 });
 
-testTargets(
+Deno.test(
   "an import of a pasted input is in scope for its definitions",
-  async (target) => {
-    const ctx = await newRepl("", { target });
+  async () => {
+    const ctx = await newRepl("");
     const r = run(
       ctx,
       "import gleam/int\n\npub fn f(n) {\n  int.to_string(n)\n}\n\nf(5)\n",
@@ -429,15 +409,15 @@ testTargets(
   },
 );
 
-testTargets(":quit returns quit status", async (target) => {
-  const ctx = await newRepl("", { target });
+Deno.test(":quit returns quit status", async () => {
+  const ctx = await newRepl("");
   const r = run(ctx, ":quit");
   assertEquals(r.result, REPL_QUIT);
   destroy(ctx);
 });
 
-testTargets("multiple runs", async (target) => {
-  const ctx = await newRepl("", { target });
+Deno.test("multiple runs", async () => {
+  const ctx = await newRepl("");
   const r1 = run(ctx, "1 + 2");
   assertEquals(r1.stdout, "3\n");
   const r2 = run(ctx, "10 + 20");
@@ -445,24 +425,24 @@ testTargets("multiple runs", async (target) => {
   destroy(ctx);
 });
 
-testTargets("error output contains ansi codes", async (target) => {
-  const ctx = await newRepl("", { target });
+Deno.test("error output contains ansi codes", async () => {
+  const ctx = await newRepl("");
   const r = run(ctx, "unknown_variable");
   assertEquals(r.result, REPL_ERROR);
   assertMatch(r.stderr, /\x1b\[/, "expected ANSI codes in error output");
   destroy(ctx);
 });
 
-testTargets("load with errors returns null", async (target) => {
+Deno.test("load with errors returns null", async () => {
   const source = "pub fn f(x) { x + 1 }\npub fn g() { unknown }";
-  const ctx = await newRepl(source, { target });
+  const ctx = await newRepl(source);
   assertEquals(ctx.repl, 0, "repl_new should return null for code with errors");
   const stderr = ctx.stderr.join("");
   assertEquals(stderr.split("Unknown variable").length, 2, stderr);
 });
 
-testTargets("load without errors", async (target) => {
-  const ctx = await newRepl("pub fn f(x: Int) -> Int { x + 1 }", { target });
+Deno.test("load without errors", async () => {
+  const ctx = await newRepl("pub fn f(x: Int) -> Int { x + 1 }");
   assertEquals(ctx.repl !== 0, true, "repl_new should return non-null");
   const r = run(ctx, "f(10)");
   assertEquals(r.result, REPL_OK);
@@ -510,7 +490,7 @@ pub fn a_examples() {
 
 Deno.test("repl_new refuses an example with arguments", async () => {
   const source = "pub fn a_examples(n: Int) { assert n == n }";
-  for (const config of ["", "target=webassembly", ...COVERAGE]) {
+  for (const config of ["", "coverage=true"]) {
     const { lines, stdout, ctx } = await coverage(source, config);
     const stderr = ctx.stderr.join("");
     assertEquals(stdout, "");
@@ -532,43 +512,21 @@ pub fn f_examples() {
   const cases: [string, number][] = [
     ["", 100],
     ["coverage=true", 100],
-    ["target=webassembly", 100],
-    ["coverage=true\ntarget=webassembly", 100],
     // The Stop comes while the page compiles the code.
-    ["target=webassembly", 1],
+    ["", 1],
   ];
   for (const [config, interruptAfter] of cases) {
     const ctx = await loadWasm({ interruptAfter });
     const repl = openRepl(ctx.exports, source, config);
     const stderr = ctx.stderr.join("");
     assertEquals(stderr.includes("Interrupted"), true, `${config}: ${stderr}`);
-    // A Stop also ends the code that JavaScript runs to open the session.
-    const opens = config.includes("target=webassembly");
-    assertEquals(repl !== 0, opens, config);
+    assertEquals(repl !== 0, true, config);
     ctx.exports.repl_destroy(repl);
   }
 });
 
-Deno.test("a failed check draws its images", async () => {
-  const source = `import sgleam/check
-import sgleam/fill
-import sgleam/image
-
-pub fn square_examples() {
-  check.same(image.square(10, fill.red), image.square(10, fill.blue))
-}
-`;
-  const ctx = await loadWasm();
-  const repl = openRepl(ctx.exports, source, "");
-  const stdout = ctx.stdout.join("");
-  assertEquals(ctx.svgs.length, 2, stdout);
-  assertEquals(stdout.includes("Actual  :\n"), true, stdout);
-  assertEquals(stdout.includes("Path("), false, stdout);
-  ctx.exports.repl_destroy(repl);
-});
-
-testTargets("circle image produces SVG", async (target) => {
-  const ctx = await newRepl("", { target });
+Deno.test("circle image produces SVG", async () => {
+  const ctx = await newRepl("");
   const r = run(
     ctx,
     "import sgleam/image\nimport sgleam/stroke\nimage.circle(30, stroke.red)",
@@ -583,10 +541,10 @@ testTargets("circle image produces SVG", async (target) => {
   destroy(ctx);
 });
 
-testTargets(
+Deno.test(
   "repl draws an image with one more column and row",
-  async (target) => {
-    const ctx = await newRepl("", { target });
+  async () => {
+    const ctx = await newRepl("");
     const r = run(
       ctx,
       "import sgleam/image\nimport sgleam/stroke\nimage.rectangle(40, 20, stroke.black)",
@@ -597,8 +555,8 @@ testTargets(
   },
 );
 
-testTargets("wedge image produces SVG", async (target) => {
-  const ctx = await newRepl("", { target });
+Deno.test("wedge image produces SVG", async () => {
+  const ctx = await newRepl("");
   const r = run(
     ctx,
     "import sgleam/image\nimport sgleam/fill\nimage.wedge(40, 90, fill.red)",
@@ -608,8 +566,8 @@ testTargets("wedge image produces SVG", async (target) => {
   destroy(ctx);
 });
 
-testTargets("add_curve renders", async (target) => {
-  const ctx = await newRepl("", { target });
+Deno.test("add_curve renders", async () => {
+  const ctx = await newRepl("");
   const r = run(
     ctx,
     "import sgleam/image\nimport sgleam/stroke\nimage.add_curve(image.rectangle(100, 100, stroke.black), 20, 20, 0, 0.333, 80, 80, 0, 0.333, stroke.red)",
@@ -640,16 +598,16 @@ Deno.test("format says why it gives null for a code with a NUL", async () => {
   assertEquals(stderr.includes("NUL"), true, stderr);
 });
 
-testTargets("sleep works with BigInt", async (target) => {
-  const ctx = await newRepl("", { target });
+Deno.test("sleep works with BigInt", async () => {
+  const ctx = await newRepl("");
   const r = run(ctx, "import sgleam/internal/system\nsystem.sleep(10)");
   assertEquals(r.result, REPL_OK);
   assertEquals(r.stderr, "", `unexpected stderr: ${r.stderr}`);
   destroy(ctx);
 });
 
-testTargets("sleep works with computed BigInt value", async (target) => {
-  const ctx = await newRepl("", { target });
+Deno.test("sleep works with computed BigInt value", async () => {
+  const ctx = await newRepl("");
   const r = run(
     ctx,
     "import sgleam/internal/system\nlet ms = 25 + 25\nsystem.sleep(ms)",
@@ -659,16 +617,8 @@ testTargets("sleep works with computed BigInt value", async (target) => {
   destroy(ctx);
 });
 
-Deno.test("sleep works with Number (bigint disabled)", async () => {
-  const ctx = await newRepl("", { bigint: false });
-  const r = run(ctx, "import sgleam/internal/system\nsystem.sleep(50)");
-  assertEquals(r.result, REPL_OK);
-  assertEquals(r.stderr, "", `unexpected stderr: ${r.stderr}`);
-  destroy(ctx);
-});
-
-testTargets("move_square loads without crash", async (target) => {
-  const ctx = await newRepl(MOVE_SQUARE, { target });
+Deno.test("move_square loads without crash", async () => {
+  const ctx = await newRepl(MOVE_SQUARE);
   assertEquals(ctx.repl !== 0, true, "repl_new should return non-null");
   assertEquals(
     ctx.stderr.join(""),
@@ -678,8 +628,8 @@ testTargets("move_square loads without crash", async (target) => {
   destroy(ctx);
 });
 
-testTargets("a world shows its frames in a session", async (target) => {
-  const ctx = await newRepl(MOVE_SQUARE, { target, interruptAfter: 50 });
+Deno.test("a world shows its frames in a session", async () => {
+  const ctx = await newRepl(MOVE_SQUARE, { interruptAfter: 50 });
   assertEquals(ctx.repl !== 0, true);
   const r = run(ctx, "main()");
   assertEquals(r.frames.length > 0, true, "expected frames from the world");
@@ -688,11 +638,10 @@ testTargets("a world shows its frames in a session", async (target) => {
   destroy(ctx);
 });
 
-testTargets(
+Deno.test(
   "mworld fixes the player and maps keys to pad input",
-  async (target) => {
+  async () => {
     const ctx = await newRepl(MULTIPLAYER_COUNTER, {
-      target,
       interruptAfter: 200_000,
       nickname: "Ana",
       steps: [{ type: "down", key: "ArrowRight" }],
@@ -719,11 +668,10 @@ testTargets(
   },
 );
 
-testTargets(
+Deno.test(
   "keys_as_pad sends a mapped key only to the pad",
-  async (target) => {
+  async () => {
     const ctx = await newRepl(padKeysProgram(true), {
-      target,
       interruptAfter: 200_000,
       steps: [
         { type: "down", key: "a" },
@@ -743,9 +691,8 @@ testTargets(
   },
 );
 
-testTargets("without keys_as_pad a key stays a key", async (target) => {
+Deno.test("without keys_as_pad a key stays a key", async () => {
   const ctx = await newRepl(padKeysProgram(false), {
-    target,
     interruptAfter: 200_000,
     steps: [
       { type: "down", key: "ArrowLeft" },
@@ -763,9 +710,8 @@ testTargets("without keys_as_pad a key stays a key", async (target) => {
   destroy(ctx);
 });
 
-testTargets("mworld keeps fractional tick periods", async (target) => {
+Deno.test("mworld keeps fractional tick periods", async () => {
   const ctx = await newRepl(MULTIPLAYER_TICKS, {
-    target,
     interruptAfter: 200_000,
   });
   const r = run(ctx, "main()");
@@ -776,11 +722,10 @@ testTargets("mworld keeps fractional tick periods", async (target) => {
 
 // The events a handler is not for go by untouched: this world has no
 // on_key_down, so the keydown it is given reaches none of its handlers.
-testTargets(
+Deno.test(
   "on_key_press and on_key_up take their own events",
-  async (target) => {
+  async () => {
     const ctx = await newRepl(KEY_HANDLERS, {
-      target,
       interruptAfter: 200_000,
       steps: [
         { type: "down", key: "ArrowLeft" },
@@ -801,9 +746,8 @@ testTargets(
   },
 );
 
-testTargets("a close ends a world", async (target) => {
+Deno.test("a close ends a world", async () => {
   const ctx = await newRepl(KEY_HANDLERS, {
-    target,
     interruptAfter: 200_000,
     steps: [{ type: "press", key: "a" }, "close"],
   });
@@ -812,9 +756,8 @@ testTargets("a close ends a world", async (target) => {
   destroy(ctx);
 });
 
-testTargets("a close ends world.animation", async (target) => {
+Deno.test("a close ends world.animation", async () => {
   const ctx = await newRepl(ANIMATE, {
-    target,
     interruptAfter: 200_000,
     steps: [{ type: "press", key: "a" }, "close"],
   });
@@ -825,10 +768,9 @@ testTargets("a close ends world.animation", async (target) => {
   destroy(ctx);
 });
 
-testTargets("every key name decodes to its Key", async (target) => {
+Deno.test("every key name decodes to its Key", async () => {
   const keys = [...KEY_NAMES, "a"];
   const ctx = await newRepl(keyNamesProgram(keys.length), {
-    target,
     interruptAfter: 200_000,
     steps: keys.map((key) => ({ type: "down", key })),
   });
@@ -840,10 +782,10 @@ testTargets("every key name decodes to its Key", async (target) => {
   destroy(ctx);
 });
 
-testTargets(
+Deno.test(
   "a Stop before the first frame of a world says Interrupted",
-  async (target) => {
-    const ctx = await newRepl(MOVE_SQUARE, { target, stopAtOpen: true });
+  async () => {
+    const ctx = await newRepl(MOVE_SQUARE, { stopAtOpen: true });
     const r = run(ctx, "main()");
     assertEquals(r.stdout, "");
     assertEquals(r.stderr, "Interrupted.\n");
@@ -852,8 +794,8 @@ testTargets(
 );
 
 // An animation has no stop of its own: it draws until it is interrupted.
-testTargets("an animation draws a frame per number", async (target) => {
-  const ctx = await newRepl(ANIMATE, { target, interruptAfter: 20 });
+Deno.test("an animation draws a frame per number", async () => {
+  const ctx = await newRepl(ANIMATE, { interruptAfter: 20 });
   const r = run(ctx, "main()");
   assertEquals(
     r.stdout.startsWith(
@@ -874,8 +816,8 @@ testTargets("an animation draws a frame per number", async (target) => {
 
 // --- Completion ---
 
-testTargets("repl_complete returns candidates", async (target) => {
-  const ctx = await newRepl("", { target });
+Deno.test("repl_complete returns candidates", async () => {
+  const ctx = await newRepl("");
   run(ctx, "fn my_func() { 1 }");
   const input = "my_f";
   const [ptr, len] = encodeString(ctx.exports, input);
@@ -892,8 +834,8 @@ testTargets("repl_complete returns candidates", async (target) => {
   destroy(ctx);
 });
 
-testTargets("repl_complete counts in bytes, not chars", async (target) => {
-  const ctx = await newRepl("", { target });
+Deno.test("repl_complete counts in bytes, not chars", async () => {
+  const ctx = await newRepl("");
   run(ctx, "fn my_func() { 1 }");
   // The break char before the word takes three bytes, and the one before
   // that takes two, so a `start` counted in chars would land inside them.
@@ -916,10 +858,10 @@ testTargets("repl_complete counts in bytes, not chars", async (target) => {
   destroy(ctx);
 });
 
-testTargets(
+Deno.test(
   "repl_complete keeps the space a candidate ends with",
-  async (target) => {
-    const ctx = await newRepl("", { target });
+  async () => {
+    const ctx = await newRepl("");
     // The completion offers `:type` with the space that goes after it, and a
     // line is what tells one candidate from the next, so the space arrives.
     const input = ":ty";
@@ -933,8 +875,8 @@ testTargets(
   },
 );
 
-testTargets("repl_complete survives a cursor inside a char", async (target) => {
-  const ctx = await newRepl("", { target });
+Deno.test("repl_complete survives a cursor inside a char", async () => {
+  const ctx = await newRepl("");
   // Byte 12 is the middle of the `\u00e1`, which is where a host counting in
   // UTF-16 puts the cursor at the end of this line.
   const input = 'let x = "ol\u00e1';
@@ -951,8 +893,8 @@ testTargets("repl_complete survives a cursor inside a char", async (target) => {
   destroy(ctx);
 });
 
-testTargets("repl_complete returns null for no match", async (target) => {
-  const ctx = await newRepl("", { target });
+Deno.test("repl_complete returns null for no match", async () => {
+  const ctx = await newRepl("");
   const input = "zzz_no_match";
   const [ptr, len] = encodeString(ctx.exports, input);
   const resultPtr = ctx.exports.repl_complete(ctx.repl, ptr, len, len);
@@ -961,8 +903,8 @@ testTargets("repl_complete returns null for no match", async (target) => {
   destroy(ctx);
 });
 
-testTargets("repl_complete returns null for empty prefix", async (target) => {
-  const ctx = await newRepl("", { target });
+Deno.test("repl_complete returns null for empty prefix", async () => {
+  const ctx = await newRepl("");
   const input = "";
   const [ptr, len] = encodeString(ctx.exports, input);
   const resultPtr = ctx.exports.repl_complete(ctx.repl, ptr, len, 0);
@@ -977,8 +919,8 @@ testTargets("repl_complete returns null for empty prefix", async (target) => {
 
 // --- Ready ---
 
-testTargets("repl_ready says what the input still needs", async (target) => {
-  const ctx = await newRepl("", { target });
+Deno.test("repl_ready says what the input still needs", async () => {
+  const ctx = await newRepl("");
   const cases: [string, number][] = [
     // Finished: run it.
     ["1 + 2", -1],
@@ -1024,9 +966,6 @@ pub fn sign_examples() {
 }
 `;
 
-// The configurations that ask for the coverage, one for each target.
-const COVERAGE = ["coverage=true", "coverage=true\ntarget=webassembly"];
-
 // What `repl_coverage` gives for `source` and `config`, or null.
 async function coverage(
   source: string,
@@ -1042,15 +981,12 @@ async function coverage(
 Deno.test("repl_coverage gives the code the examples did not run", async () => {
   const start = SIGN.indexOf(`False -> "positive"`);
   const end = start + `False -> "positive"`.length;
-  for (const config of COVERAGE) {
-    const { lines, stdout, ctx } = await coverage(SIGN, config);
-    assertEquals(lines, `${start} ${end} clause\n`, config);
-    assertEquals(stdout.split("Running tests").length, 2, stdout);
-    // The repl still runs the program after the run with the marks.
-    const r = run(ctx, "sign(1)");
-    assertEquals(r.stdout, '"positive"\n', config);
-    destroy(ctx);
-  }
+  const { lines, stdout, ctx } = await coverage(SIGN, "coverage=true");
+  assertEquals(lines, `${start} ${end} clause\n`);
+  assertEquals(stdout.split("Running tests").length, 2, stdout);
+  // The repl still runs the program after the run with the marks.
+  assertEquals(run(ctx, "sign(1)").stdout, '"positive"\n');
+  destroy(ctx);
 });
 
 Deno.test("repl_coverage is empty when every part ran", async () => {
@@ -1058,22 +994,17 @@ Deno.test("repl_coverage is empty when every part ran", async () => {
     `check.eq(sign(-1), "negative")`,
     `check.eq(sign(-1), "negative")\n  check.eq(sign(1), "positive")`,
   );
-  for (const config of COVERAGE) {
-    const { lines, ctx } = await coverage(source, config);
-    assertEquals(lines, "", config);
-    destroy(ctx);
-  }
+  const { lines, ctx } = await coverage(source, "coverage=true");
+  assertEquals(lines, "");
+  destroy(ctx);
 });
 
 Deno.test("repl_coverage is null when repl_new measured nothing", async () => {
   const noExamples = SIGN.slice(0, SIGN.indexOf("pub fn sign_examples"));
   const cases: [string, string][] = [
     [SIGN, ""],
-    [SIGN, "target=webassembly"],
-    ...COVERAGE.flatMap((config): [string, string][] => [
-      [noExamples, config],
-      ["", config],
-    ]),
+    [noExamples, "coverage=true"],
+    ["", "coverage=true"],
   ];
   for (const [source, config] of cases) {
     const { lines, ctx } = await coverage(source, config);
@@ -1084,26 +1015,21 @@ Deno.test("repl_coverage is null when repl_new measured nothing", async () => {
 
 // --- Config ---
 
-Deno.test("repl_new config bigint=true enables BigInt", async () => {
-  const ctx = await newRepl("", { bigint: true });
-  const r = run(ctx, "9_007_199_254_740_993");
-  assertEquals(r.result, REPL_OK);
-  assertEquals(r.stdout, "9007199254740993\n");
-  destroy(ctx);
-});
-
-Deno.test("repl_new config bigint=false disables BigInt", async () => {
-  const ctx = await newRepl("", { bigint: false });
-  const r = run(ctx, "9_007_199_254_740_993");
-  assertEquals(r.result, REPL_OK);
-  assertEquals(r.stdout, "9007199254740992.0\n");
-  destroy(ctx);
+// The keys that asked for JavaScript numbers and for what runs the code.
+Deno.test("repl_new ignores bigint and takes target=webassembly", async () => {
+  for (const config of ["bigint=false", "bigint=true", "target=webassembly"]) {
+    const ctx = await loadWasm();
+    const repl = { ...ctx, repl: openRepl(ctx.exports, "", config) };
+    const r = run(repl, "9_007_199_254_740_993");
+    assertEquals(r.stdout, "9007199254740993\n", config);
+    destroy(repl);
+  }
 });
 
 // --- Interrupt ---
 
-testTargets("check_interrupt stops infinite recursion", async (target) => {
-  const ctx = await newRepl("", { target, interruptAfter: 100 });
+Deno.test("check_interrupt stops infinite recursion", async () => {
+  const ctx = await newRepl("", { interruptAfter: 100 });
   const r = run(ctx, "fn f() { f() } f()");
   assertEquals(r.result, REPL_ERROR);
   assertEquals(
@@ -1114,12 +1040,8 @@ testTargets("check_interrupt stops infinite recursion", async (target) => {
   destroy(ctx);
 });
 
-// --- The WebAssembly target ---
-
-const wasm = { target: "webassembly" } as const;
-
 Deno.test("check_interrupt stops one operation of a large Int", async () => {
-  const ctx = await newRepl("", { ...wasm, interruptAfter: 100 });
+  const ctx = await newRepl("", { interruptAfter: 100 });
   // What runs before the operation asks fewer times.
   assertEquals(run(ctx, "import gleam/int int.to_string(1)").result, REPL_OK);
   const r = run(ctx, "int.to_string(int.bitwise_shift_left(1, 200_000))");
@@ -1128,16 +1050,20 @@ Deno.test("check_interrupt stops one operation of a large Int", async () => {
   destroy(ctx);
 });
 
-Deno.test("repl_new refuses an unknown target", async () => {
-  const ctx = await loadWasm();
-  const { exports } = ctx;
-  const repl = openRepl(exports, "", "target=erlang");
-  assertEquals(repl, 0);
-  const stderr = ctx.stderr.join("");
-  assertEquals(stderr.includes("no target `erlang`"), true, stderr);
+Deno.test("repl_new refuses another target", async () => {
+  const cases = [
+    ["erlang", "no target `erlang`"],
+    ["javascript", "no longer has the target `javascript`"],
+  ];
+  for (const [target, message] of cases) {
+    const ctx = await loadWasm();
+    assertEquals(openRepl(ctx.exports, "", `target=${target}`), 0);
+    const stderr = ctx.stderr.join("");
+    assertEquals(stderr.includes(message), true, stderr);
+  }
 });
 
-Deno.test("repl_new runs the examples on WebAssembly", async () => {
+Deno.test("repl_new runs the examples", async () => {
   const ctx = await newRepl(
     `pub fn add(a, b) { a + b }
 
@@ -1147,7 +1073,6 @@ pub fn add_examples() {
   assert add(1, 2) == 4
 }
 `,
-    wasm,
   );
   const stdout = ctx.stdout.join("");
   assertEquals(stdout.includes("2 tests, 1 success"), true, stdout);
@@ -1165,7 +1090,6 @@ Deno.test("the page is not told to run a command of the terminal", async () => {
     `import sgleam/image
 pub fn a_examples() { image.variants() }
 `,
-    wasm,
   );
   const examples = ctx.stderr.join("");
   assertMatch(
@@ -1180,7 +1104,7 @@ pub fn a_examples() { image.variants() }
   destroy(ctx);
 });
 
-Deno.test("a failed check on WebAssembly draws the images of same", async () => {
+Deno.test("a failed check draws the images of same", async () => {
   const ctx = await newRepl(
     `import sgleam/check
 import sgleam/fill
@@ -1190,7 +1114,6 @@ pub fn square_examples() {
   check.same(image.square(10, fill.red), image.square(11, fill.red))
 }
 `,
-    wasm,
   );
   const stdout = ctx.stdout.join("");
   assertMatch(stdout, /Failure at line 6\n +Actual +:\n +Expected:\n/);
@@ -1206,7 +1129,7 @@ pub fn square_examples() {
 });
 
 Deno.test("an unknown external function is an error of the user", async () => {
-  const ctx = await newRepl("", wasm);
+  const ctx = await newRepl("");
   const { stderr } = run(
     ctx,
     '@external(webassembly, "env", "foo")\nfn foo() -> Nil\nfoo()',
@@ -1224,7 +1147,7 @@ Deno.test("a stack overflow says the lines of a cycle", async () => {
       names[(i + 1) % names.length]
     }(n + 1)\n}\n`
   ).join("");
-  const ctx = await newRepl(source, wasm);
+  const ctx = await newRepl(source);
   const { result, stdout } = run(ctx, "a(0)");
   assertEquals(result, REPL_ERROR);
   assertMatch(stdout, /Stack overflow/);
@@ -1247,7 +1170,6 @@ pub fn deep_examples() {
   assert 1 + 1 == 2
 }
 `,
-    wasm,
   );
   const stdout = ctx.stdout.join("");
   assertMatch(stdout, /Stack overflow/);
@@ -1277,7 +1199,7 @@ pub fn circle(n: Int) { image.circle(n % 30 + 1, fill.red) }
 pub fn print(i: image.Image) -> Int { display.print_image(i) 1 }
 pub fn deep(n: Int) -> Int { ${body} + deep(n + 1) }
 `;
-    const ctx = await newRepl(source, wasm);
+    const ctx = await newRepl(source);
     assertEquals(ctx.repl !== 0, true, ctx.stderr.join(""));
     for (let i = 0; i < 3; i++) {
       assertMatch(run(ctx, "deep(0)").stdout, /Stack overflow/);
@@ -1288,7 +1210,7 @@ pub fn deep(n: Int) -> Int { ${body} + deep(n + 1) }
 }
 
 Deno.test("a session keeps its values over many inputs", async () => {
-  const ctx = await newRepl("", wasm);
+  const ctx = await newRepl("");
   for (let i = 0; i < 300; i++) {
     const r = run(ctx, `let v${i} = ${i}`);
     assertEquals(r.stdout, `${i}\n`, r.stderr);
@@ -1299,7 +1221,7 @@ Deno.test("a session keeps its values over many inputs", async () => {
 
 // --- Stress ---
 
-testTargets("move_square survives many frames", async (target) => {
+Deno.test("move_square survives many frames", async () => {
   // The world has no on_tick, so frames are produced only when key
   // handlers run. Feed ArrowRight events (move clamps, so the square
   // sits at the right edge after a few presses without triggering
@@ -1309,7 +1231,6 @@ testTargets("move_square survives many frames", async (target) => {
     key: "ArrowRight",
   }));
   const ctx = await newRepl(MOVE_SQUARE, {
-    target,
     interruptAfter: 15_000,
     steps,
   });
@@ -1342,7 +1263,7 @@ Deno.test("panic handler intercepts Rust panics", async () => {
 
 // The cli reads a line at a time, so an input holding several items only
 // reaches the repl through this api, which takes the whole of it at once.
-testTargets("pub on a line of its own", async (target) => {
+Deno.test("pub on a line of its own", async () => {
   for (
     const input of [
       "pub\nfn f() { 1 }\nf()",
@@ -1351,7 +1272,7 @@ testTargets("pub on a line of its own", async (target) => {
       "@internal\npub fn g() { 2 }\ng()",
     ]
   ) {
-    const ctx = await newRepl("", { target });
+    const ctx = await newRepl("");
     const r = run(ctx, input);
     assertEquals(r.stderr, "", `${input} wrote to stderr`);
     assertEquals(r.stdout.length > 0, true, `${input} produced nothing`);

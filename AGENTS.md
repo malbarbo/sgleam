@@ -228,9 +228,7 @@ their language, as "Project" says.
 sgleam is a version of Gleam for students: a REPL, a runner for single
 files, and libraries for images and interactive programs. It compiles Gleam
 with a fork of the Gleam compiler for WebAssembly, and runs it on swasm in the
-native binary and on the engine of the browser in the page. The page runs
-JavaScript on QuickJS without `target=webassembly`, until step 11 of
-`plans/014-remove-quickjs.md`.
+native binary and on the engine of the browser in the page.
 
 ### Layout
 
@@ -247,13 +245,13 @@ JavaScript on QuickJS without `target=webassembly`, until step 11 of
 - `engine/src/shell.rs`: the `:` commands and the keys of the REPL, over the
   shell of `srepl`, for the terminal and for the page.
 - `engine/src/webassembly/repl.rs`: the engine of `sgleam repl`, which
-  runs on swasm, and of the page with `target=webassembly`.
+  runs on swasm, and of the page.
 - `cli/`: the `sgleam` binary. `cli/tests/integration.rs` has one test per
   file under `cli/tests/inputs` and `cli/tests/images`; `cli/build.rs`
   writes the list, so adding a file is enough. The expected output lives in
   `cli/tests/snapshots/`, written by `insta`.
 - `wasm/`: exports the engine for the browser, over `srepl::page`;
-  `wasm/tests/` runs it under Deno, on each target.
+  `wasm/tests/` runs it under Deno.
 - `lib/sgleam/`: the Gleam libraries and their JavaScript FFI.
   `lib/sgleam/internal/` has the modules that only sgleam calls.
 - `docs/`: the user guide, in `docs/en/` and `docs/pt-br/`. `make docs`

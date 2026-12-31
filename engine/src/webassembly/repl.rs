@@ -48,21 +48,19 @@ pub fn new_repl(
     options: HostOptions,
     io: Io,
 ) -> Result<Repl<WebAssemblyEngine>, SgleamError> {
-    open(build, options, io, |engine| engine)
+    open(build, options, io)
 }
 
 /// The REPL of the page, with `source` in its scope as the file `path`, after
 /// the examples of it run. An example that fails, or a Stop, does not keep the
-/// REPL from opening. `wrap` makes the engine of the REPL. The coverage of the
-/// examples comes with it, empty if `coverage` does not ask for it or if there is
-/// nothing to measure.
-pub fn new_page_repl<E: Engine>(
+/// REPL from opening. The coverage of the examples comes with it, empty if
+/// `coverage` does not ask for it or if there is nothing to measure.
+pub fn new_page_repl(
     path: &str,
     source: &str,
     options: HostOptions,
     coverage: bool,
-    wrap: impl FnOnce(WebAssemblyEngine) -> E,
-) -> Result<(Repl<E>, Coverage), SgleamError> {
+) -> Result<(Repl<WebAssemblyEngine>, Coverage), SgleamError> {
     let build = if source.trim().is_empty() {
         WebAssemblyBuild::empty()?
     } else {
@@ -71,7 +69,7 @@ pub fn new_page_repl<E: Engine>(
     let tests = tests_of(&build, coverage);
     // A Stop stays until the next input, so the first program of the session
     // runs before the examples.
-    let repl = open(build, options, Io::std(), wrap)?;
+    let repl = open(build, options, Io::std())?;
     let (coverage, ran) = match tests {
         Ok(Some(tests)) => run_tests(tests, options),
         Ok(None) => (Ok(vec![]), Ok(0)),
@@ -97,12 +95,11 @@ fn tests_of(build: &WebAssemblyBuild, coverage: bool) -> Result<Option<Tests>, S
 }
 
 /// A REPL with the first file of `build` in its scope.
-fn open<E: Engine>(
+fn open(
     build: WebAssemblyBuild,
     options: HostOptions,
     io: Io,
-    wrap: impl FnOnce(WebAssemblyEngine) -> E,
-) -> Result<Repl<E>, SgleamError> {
+) -> Result<Repl<WebAssemblyEngine>, SgleamError> {
     let user_module = build
         .built()
         .first_module()?
@@ -113,7 +110,7 @@ fn open<E: Engine>(
         .position(|module| Some(&module.name) == user_module.as_ref());
     let user_module = position.map(|position| modules.swap_remove(position));
     let engine = WebAssemblyEngine::new(modules, options, io)?;
-    let repl = Repl::new(project, user_module.as_ref(), wrap(engine.clone()));
+    let repl = Repl::new(project, user_module.as_ref(), engine.clone());
     engine.add_modules(user_module.into_iter().collect());
     Ok(repl)
 }

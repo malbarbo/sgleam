@@ -185,7 +185,7 @@ async function runRepl(opts: {
 
   if (!opts.quiet) writeWelcome(exports);
 
-  const repl = openRepl(exports, source, "target=webassembly");
+  const repl = openRepl(exports, source, "");
   if (repl === 0) return 1;
 
   runReplStatements(ctx, repl, stdin);
