@@ -143,19 +143,20 @@ pub(super) fn fd_write(
     count: i32,
     size: i32,
 ) -> Result<(), Errno> {
-    let out = match fd {
-        1 => &mut state.io.stdout,
-        2 => &mut state.io.stderr,
-        _ => return Err(Errno::Badf),
-    };
+    if fd != 1 && fd != 2 {
+        return Err(Errno::Badf);
+    }
     let mut text = Vec::new();
     for i in 0..count {
         let (buffer, length) = iovec(memory, iovecs, i)?;
         text.extend_from_slice(&memory.read(buffer, length)?);
     }
-    if fd != 1 || !shown_under_frame(&state.host, &text) {
-        out.write_all(&text).map_err(|_| Errno::Io)?;
-        out.flush().map_err(|_| Errno::Io)?;
+    if fd == 2 {
+        let stderr = &mut state.io.stderr;
+        stderr.write_all(&text).map_err(|_| Errno::Io)?;
+        stderr.flush().map_err(|_| Errno::Io)?;
+    } else if !shown_under_frame(&state.host, &text) {
+        state.write_stdout(&text)?;
     }
     store_u32(memory, size, text.len())
 }

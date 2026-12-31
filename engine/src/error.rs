@@ -1,4 +1,4 @@
-use std::io::{IsTerminal as _, Write as _};
+use std::io::{ErrorKind, IsTerminal as _, Write as _};
 
 use camino::Utf8PathBuf;
 use ecow::EcoString;
@@ -125,6 +125,11 @@ pub enum SgleamError {
     /// statement of whatever was running.
     #[error("interrupted")]
     Interrupted,
+
+    /// A write to stdout that failed while the program ran, such as one to a
+    /// disk with no space.
+    #[error("output not written")]
+    OutputNotWritten(std::io::Error),
 
     /// A failure to compile the program with the coverage marks, which is a
     /// bug of sgleam, as the program compiled without them.
@@ -310,6 +315,17 @@ pub fn show_error(err: &SgleamError) {
             }
             .into(),
         )
+        .write(&mut buffer),
+        // The reader closed the output, as `head` does when it has what it
+        // wants.
+        SgleamError::OutputNotWritten(err) if err.kind() == ErrorKind::BrokenPipe => (),
+        SgleamError::OutputNotWritten(err) => Diagnostic {
+            title: "output not written".into(),
+            text: format!("A part of the output of the program is missing: {err}."),
+            hint: None,
+            level: Level::Error,
+            location: None,
+        }
         .write(&mut buffer),
         SgleamError::CoverageCompile => error_diagnostic(
             "coverage failed",

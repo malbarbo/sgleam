@@ -123,8 +123,10 @@ pub(super) fn run_alone<W>(
     };
     let mut state = runtime.state_mut();
     let ending = state.ending(result)?.or_interrupted();
+    let code = finish(ending, &mut state.program)?;
+    state.program.written()?;
     Ok(Ran {
-        code: finish(ending, &mut state.program)?,
+        code,
         marks: std::mem::take(&mut state.program.marks),
     })
 }

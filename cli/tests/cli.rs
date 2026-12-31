@@ -4785,6 +4785,66 @@ fn run_interrupt_stops_a_write_to_a_full_stdout() {
     assert_eq!(status.and_then(|status| status.code()), Some(1));
 }
 
+/// Runs `sgleam args` on a `main.gleam` with an `smain` and an example, with
+/// `stdout`, and returns the code and the stderr.
+fn run_with_stdout(args: &[&str], stdout: std::process::Stdio) -> (Option<i32>, String) {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let source = indoc! {r#"
+        import sgleam/check
+
+        pub fn smain() {
+          "text"
+        }
+
+        pub fn one_examples() {
+          check.eq(1, 1)
+        }
+    "#};
+    std::fs::write(dir.path().join("main.gleam"), source).expect("write the module");
+    let output = std::process::Command::new(assert_cmd::cargo::cargo_bin!("sgleam"))
+        .current_dir(dir.path())
+        .args(args)
+        .arg("main.gleam")
+        .stdin(std::process::Stdio::null())
+        .stdout(stdout)
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .expect("run sgleam")
+        .wait_with_output()
+        .expect("wait for sgleam");
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    (output.status.code(), stderr)
+}
+
+// Each write to `/dev/full` fails as on a disk with no space.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_write_to_stdout_that_fails_is_an_error() {
+    for args in [&["run"][..], &["test"], &["test", "--no-coverage"]] {
+        let full = std::fs::OpenOptions::new()
+            .write(true)
+            .open("/dev/full")
+            .expect("open /dev/full");
+        let (code, stderr) = run_with_stdout(args, full.into());
+        assert_eq!(code, Some(1), "{args:?}");
+        assert!(
+            stderr.contains("No space left on device"),
+            "{args:?}: {stderr}"
+        );
+    }
+}
+
+// The reader has what it wants, as `head` does, so there is no message. The
+// signal of the closed pipe ends sgleam on Unix, and Windows has no signal.
+#[test]
+fn a_stdout_that_the_reader_closed_has_no_message() {
+    let (reader, writer) = std::io::pipe().expect("a pipe");
+    drop(reader);
+    let (code, stderr) = run_with_stdout(&["run"], writer.into());
+    assert_ne!(code, Some(0));
+    assert_eq!(stderr, "");
+}
+
 // The program reads stdin from WASI, and a `\r\n`
 // ends a line as a `\n` does. A `\r` without a `\n` stays in the line.
 #[test]

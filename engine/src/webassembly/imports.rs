@@ -4,7 +4,7 @@
 //! calls the program.
 
 use std::borrow::Cow;
-use std::io::Write;
+use std::io::{self, Write};
 
 use super::Io;
 pub(super) use super::images::{
@@ -123,6 +123,8 @@ pub(super) struct ProgramState {
     pub(super) images: Vec<Loaded>,
     /// If each coverage mark of the program ran, by its number.
     pub(super) marks: Vec<bool>,
+    /// The first write to stdout that failed.
+    failed_write: Option<io::Error>,
 }
 
 impl ProgramState {
@@ -137,6 +139,7 @@ impl ProgramState {
             answer: Vec::new(),
             images: Vec::new(),
             marks: Vec::new(),
+            failed_write: None,
         }
     }
 
@@ -153,11 +156,31 @@ impl ProgramState {
         }
     }
 
-    /// Writes a line to the stdout of the program. A stdout that is closed
-    /// has no one to tell.
+    /// Writes a line to the stdout of the program. `written` gives a failure.
     pub(super) fn print(&mut self, line: &str) {
-        let _ = writeln!(self.io.stdout, "{line}");
-        let _ = self.io.stdout.flush();
+        let _ = self.write_stdout(format!("{line}\n").as_bytes());
+    }
+
+    /// Writes `text` to the stdout of the program and flushes it, so that it
+    /// shows at once.
+    pub(super) fn write_stdout(&mut self, text: &[u8]) -> Result<(), Errno> {
+        let stdout = &mut self.io.stdout;
+        stdout
+            .write_all(text)
+            .and_then(|()| stdout.flush())
+            .map_err(|err| {
+                self.failed_write.get_or_insert(err);
+                Errno::Io
+            })
+    }
+
+    /// Returns an error if a write to stdout failed. The program does not see
+    /// it, so the run gives it at the end.
+    pub(super) fn written(&mut self) -> Result<(), SgleamError> {
+        match self.failed_write.take() {
+            Some(err) => Err(SgleamError::OutputNotWritten(err)),
+            None => Ok(()),
+        }
     }
 }
 
