@@ -12,6 +12,7 @@
 - A program ends when a write to stdout fails, as on a full disk, with an error and the code 1
 - NaN and the infinities print as `NaN.0` and `Infinity.0`
 - A program that keeps more than 1 GiB of memory ends with "Out of memory"
+- A value of any depth prints, with no "Stack overflow"
 
 ## 0.10.0 (2026-11-25)
 

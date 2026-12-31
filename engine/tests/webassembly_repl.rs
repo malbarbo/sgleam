@@ -138,6 +138,29 @@ fn an_echo_has_its_place_in_the_input() {
     assert_eq!(session.run("y"), "2\n");
 }
 
+/// The printer takes no stack for the depth of a value, and does not copy the
+/// text of what is inside at each level.
+#[test]
+fn a_value_with_many_levels_prints() {
+    let mut session = Session::new();
+    session.run("import gleam/string");
+    session.run("type Deep { E N(Deep) T(#(Int, Deep)) L(List(Deep)) }");
+    session.run(
+        "fn nest(n: Int, deep: Deep) -> Deep {
+           case n {
+             0 -> deep
+             _ -> nest(n - 1, N(T(#(1, L([deep])))))
+           }
+         }",
+    );
+    assert_eq!(session.run("nest(1, E)"), "N(T(#(1, L([E]))))\n");
+    // Each turn of `nest` adds 17 bytes and five levels.
+    assert_eq!(
+        session.run("string.length(string.inspect(nest(50_000, E)))"),
+        "850001\n"
+    );
+}
+
 #[test]
 fn a_stack_overflow_has_its_place_in_the_input() {
     let mut session = Session::new();

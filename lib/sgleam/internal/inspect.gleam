@@ -7,7 +7,7 @@ import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
-import gleam/wasm/reflect.{type Field, Field}
+import gleam/wasm/reflect.{type Field}
 import sgleam/color.{type Color}
 import sgleam/internal/path
 import sgleam/internal/wasi
@@ -47,39 +47,119 @@ pub fn show(value: Dynamic) -> String {
 /// As `show`, where a color or a style shows with the name that `names` gives to
 /// its module, by the short name of the module.
 pub fn show_with(value: Dynamic, names: List(#(String, String))) -> String {
-  let show = show_with(_, names)
+  append(value, "", [], names)
+}
+
+/// What comes after a value, inside the one that holds it.
+type Rest {
+  /// The other items of a tuple.
+  Items(List(Dynamic))
+  /// The rest of a list.
+  Tail(Dynamic)
+  /// The other fields of a record.
+  Fields(List(Field))
+  /// The other entries of a dict, with the text of their keys.
+  Entries(List(#(String, Dynamic)))
+}
+
+/// `text` followed by the text of `value` and of what is in `rest`, from the
+/// innermost value to the outermost.
+///
+/// `append` and `append_rest` make only tail calls, so the depth of a value
+/// takes no stack, and `text` only grows at its end, which does not copy it.
+fn append(
+  value: Dynamic,
+  text: String,
+  rest: List(Rest),
+  names: List(#(String, String)),
+) -> String {
   case reflect.view(value) {
-    reflect.Record(type_: reflect.Type("sgleam/color", "Color"), ..) ->
-      rename(color.to_source(to_color(value)), names)
-    reflect.Record(type_: reflect.Type("sgleam/style", "Style"), ..) ->
-      rename(style.to_source(to_style(value)), names)
+    reflect.Record(type_: reflect.Type("sgleam/color", "Color"), ..) -> {
+      let source = rename(color.to_source(to_color(value)), names)
+      append_rest(text <> source, rest, names)
+    }
+    reflect.Record(type_: reflect.Type("sgleam/style", "Style"), ..) -> {
+      let source = rename(style.to_source(to_style(value)), names)
+      append_rest(text <> source, rest, names)
+    }
     // The fields are functions of the library.
     reflect.Record(type_: reflect.Type("sgleam/world", "World"), ..) ->
-      "//world"
+      append_rest(text <> "//world", rest, names)
     reflect.Record(type_: reflect.Type("sgleam/world", "Animation"), ..) ->
-      "//animation"
+      append_rest(text <> "//animation", rest, names)
     reflect.Record(type_: reflect.Type("sgleam/mworld", "MultiWorld"), ..) ->
-      "//mworld"
-    reflect.Record(constructor:, fields: [_, ..] as fields, ..) ->
-      constructor
-      <> "("
-      <> string.join(list.map(fields, show_field(_, show)), ", ")
-      <> ")"
-    reflect.Tuple(items) ->
-      "#(" <> string.join(list.map(items, show), ", ") <> ")"
-    reflect.Cons(..) ->
-      "[" <> string.join(list.map(items(value), show), ", ") <> "]"
+      append_rest(text <> "//mworld", rest, names)
+    reflect.Record(constructor:, fields: [field, ..fields], ..) -> {
+      let text = append_label(text <> constructor <> "(", field)
+      append(field.value, text, [Fields(fields), ..rest], names)
+    }
+    reflect.Tuple([]) -> append_rest(text <> "#()", rest, names)
+    reflect.Tuple([item, ..items]) ->
+      append(item, text <> "#(", [Items(items), ..rest], names)
+    reflect.Cons(first:, rest: tail) ->
+      append(first, text <> "[", [Tail(tail), ..rest], names)
     reflect.Entry(..) -> {
       // The runtime sorts the entries by the text of their keys, so the
-      // text does not depend on the order of insertion.
+      // text does not depend on the order of insertion. The order needs the text
+      // of each key apart, so only a dict in the key of another one takes stack.
       let entries =
         entries(value)
-        |> list.map(fn(entry) { #(show(entry.0), show(entry.1)) })
+        |> list.map(fn(entry) { #(show_with(entry.0, names), entry.1) })
         |> list.sort(fn(a, b) { string.compare(a.0, b.0) })
-        |> list.map(fn(entry) { "#(" <> entry.0 <> ", " <> entry.1 <> ")" })
-      "dict.from_list([" <> string.join(entries, ", ") <> "])"
+      append_entries(text <> "dict.from_list([", entries, rest, names)
     }
-    _ -> reflect.inspect(value)
+    _ -> append_rest(text <> reflect.inspect(value), rest, names)
+  }
+}
+
+/// `text`, which ends with a value, followed by the text of what is in `rest`.
+fn append_rest(
+  text: String,
+  rest: List(Rest),
+  names: List(#(String, String)),
+) -> String {
+  case rest {
+    [] -> text
+    [Items([]), ..rest] | [Fields([]), ..rest] ->
+      append_rest(text <> ")", rest, names)
+    [Items([item, ..items]), ..rest] ->
+      append(item, text <> ", ", [Items(items), ..rest], names)
+    [Fields([field, ..fields]), ..rest] -> {
+      let text = append_label(text <> ", ", field)
+      append(field.value, text, [Fields(fields), ..rest], names)
+    }
+    [Tail(tail), ..rest] ->
+      case reflect.view(tail) {
+        reflect.Cons(first:, rest: tail) ->
+          append(first, text <> ", ", [Tail(tail), ..rest], names)
+        _ -> append_rest(text <> "]", rest, names)
+      }
+    [Entries([]), ..rest] -> append_rest(text <> ")])", rest, names)
+    [Entries(entries), ..rest] ->
+      append_entries(text <> "), ", entries, rest, names)
+  }
+}
+
+/// `text` followed by the first of `entries`, by the others and by `rest`.
+fn append_entries(
+  text: String,
+  entries: List(#(String, Dynamic)),
+  rest: List(Rest),
+  names: List(#(String, String)),
+) -> String {
+  case entries {
+    [] -> append_rest(text <> "])", rest, names)
+    [#(key, value), ..entries] -> {
+      let text = text <> "#(" <> key <> ", "
+      append(value, text, [Entries(entries), ..rest], names)
+    }
+  }
+}
+
+fn append_label(text: String, field: Field) -> String {
+  case field.label {
+    Some(label) -> text <> label <> ": "
+    None -> text
   }
 }
 
@@ -109,13 +189,6 @@ fn rename_loop(
       }
       rename_loop(pieces, names, [piece, ..renamed])
     }
-  }
-}
-
-fn show_field(field: Field, show: fn(Dynamic) -> String) -> String {
-  case field {
-    Field(label: Some(label), value:) -> label <> ": " <> show(value)
-    Field(label: None, value:) -> show(value)
   }
 }
 

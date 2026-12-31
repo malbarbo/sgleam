@@ -4465,15 +4465,16 @@ fn repl_goes_on_after_an_interrupt_of_a_print() {
     assert_eq!(rest, "1\n");
 }
 
-/// Runs `inputs` in `sgleam repl`, with a constructor `N` and a function
-/// `deep` whose value has more levels than the stack has room for.
-fn repl_with_a_deep_value(inputs: &str) -> (String, String) {
-    let definitions = indoc! {"
+/// Runs `inputs` in `sgleam repl`, with a function `overflow` that overflows the
+/// stack inside a print of the REPL, which has received the names of the
+/// modules. The depth of a value takes no stack, so no value does it.
+fn repl_with_a_print_that_overflows(inputs: &str) -> (String, String) {
+    let definitions = indoc! {r#"
         import gleam/string
         import sgleam/color as c
-        pub type Deep { E N(Deep) }
-        pub fn nest(n: Int, deep: Deep) -> Deep { case n { 0 -> deep _ -> nest(n - 1, N(deep)) } }
-    "};
+        import sgleam/internal/repl
+        pub fn overflow() -> Nil { repl.print_text(fn() { string.inspect(overflow()) }, [#("color", "c")]) }
+    "#};
     run_sgleam_cmd_native_only(&["repl", "-q"], Some(&format!("{definitions}{inputs}")))
 }
 
@@ -4481,9 +4482,9 @@ fn repl_with_a_deep_value(inputs: &str) -> (String, String) {
 /// print receives have to go when it does not end.
 #[test]
 fn repl_forgets_the_names_of_a_print_that_overflows() {
-    let (out, err) = repl_with_a_deep_value(indoc! {"
+    let (out, err) = repl_with_a_print_that_overflows(indoc! {"
         c.red
-        nest(1000000, E)
+        overflow()
         string.inspect(c.red)
         c.red"
     });
@@ -4500,10 +4501,10 @@ fn repl_forgets_the_names_of_a_print_that_overflows() {
 /// A print that overflows leaves what it took of the first program, which lives
 /// as long as the session.
 #[test]
-#[ignore = "takes about 3 minutes"]
+#[ignore = "takes about 45 seconds"]
 fn repl_goes_on_after_1000_prints_that_overflow() {
-    let inputs = "nest(100000, E)\n".repeat(1000) + "c.red";
-    let (out, err) = repl_with_a_deep_value(&inputs);
+    let inputs = "overflow()\n".repeat(1000) + "c.red";
+    let (out, err) = repl_with_a_print_that_overflows(&inputs);
     assert_eq!(out.matches("Stack overflow\n").count(), 1000);
     assert!(out.ends_with("\nc.red\n"), "{out}");
     assert_eq!(err, "");
