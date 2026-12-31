@@ -151,6 +151,8 @@ pub struct Repl<E: Engine> {
     item_number: usize,
     debug: bool,
     had_runtime_error: bool,
+    /// Whether a write to stdout failed, so no one sees what the session shows.
+    output_failed: bool,
     /// What `:time` reports.
     elapsed: Duration,
     /// Every module that the repl wrote, by path, each one keeping which of its
@@ -187,6 +189,7 @@ impl<E: Engine> Repl<E> {
             item_number: 0,
             debug: false,
             had_runtime_error: false,
+            output_failed: false,
             elapsed: Duration::ZERO,
             written: imbl::HashMap::new(),
             pending_files: Vec::new(),
@@ -210,6 +213,11 @@ impl<E: Engine> Repl<E> {
     /// The runtime that runs what the repl writes.
     pub fn engine(&self) -> &E {
         &self.engine
+    }
+
+    /// Returns `true` if a write to stdout failed, `false` otherwise.
+    pub fn output_failed(&self) -> bool {
+        self.output_failed
     }
 
     /// The completion candidates, in no order: every name in scope, and the
@@ -726,6 +734,7 @@ impl<E: Engine> Repl<E> {
                     err => crate::error::show_error(err),
                 }
                 self.had_runtime_error = true;
+                self.output_failed = matches!(err, SgleamError::OutputNotWritten(_));
             }
         }
     }

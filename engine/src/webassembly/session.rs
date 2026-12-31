@@ -238,16 +238,18 @@ impl Session {
     }
 
     fn answer(&mut self, ending: Ending, elapsed: Duration) -> Result<Duration, SgleamError> {
-        match ending {
+        let mut state = self.0.runtime_mut().state_mut();
+        let answer = match ending {
             Ending::Returned => Ok(elapsed),
             Ending::Exit(_) => Err(SgleamError::UserProgramFailed),
-            Ending::Interrupted => Err(SgleamError::Interrupted),
+            Ending::Interrupted => return Err(SgleamError::Interrupted),
             Ending::Failed(failure) => {
-                let mut state = self.0.runtime_mut().state_mut();
                 state.program.print(&failure.to_string());
                 Err(SgleamError::UserProgramFailed)
             }
-        }
+        };
+        state.program.written()?;
+        answer
     }
 }
 

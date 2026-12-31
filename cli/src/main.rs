@@ -235,10 +235,14 @@ fn run() -> Result<(), SgleamError> {
             show_help(crate::command().to_options(), &[&name, "--help"]);
             Ok(())
         }
-        Command::Repl { file, quiet, .. } => run_interactive(quiet, || {
-            let build = WebAssemblyBuild::new(&file_to_load(file)?)?;
-            webassembly::new_repl(build, options, webassembly::Io::std())
-        }),
+        Command::Repl { file, quiet, .. } => {
+            let code = run_interactive(quiet, || {
+                let build = WebAssemblyBuild::new(&file_to_load(file)?)?;
+                webassembly::new_repl(build, options, webassembly::Io::std())
+            })?;
+            exit_on_failure(code);
+            Ok(())
+        }
         Command::Run { file, args, .. } => run_file(file, options, &args),
         Command::Server { file } => run_file(file, options, &[]),
         Command::Test {
@@ -261,10 +265,11 @@ fn run() -> Result<(), SgleamError> {
     }
 }
 
-/// Exits with the `code` of a program if it is not 0.
-fn exit_on_failure(code: u8) {
+/// Exits with the `code` of a program or of a session if it is not 0.
+fn exit_on_failure(code: impl Into<i32>) {
+    let code = code.into();
     if code != 0 {
-        std::process::exit(code.into());
+        std::process::exit(code);
     }
 }
 
@@ -346,11 +351,12 @@ fn get_current_dir() -> Result<Utf8PathBuf, gleam_core::Error> {
         .map_err(|_| gleam_core::Error::NonUtf8Path { path: curr_dir })
 }
 
-/// Reads and runs the inputs of the user in the REPL that `repl` makes.
+/// Reads and runs the inputs of the user in the REPL that `repl` makes, and
+/// returns the exit code.
 fn run_interactive<E: Engine + 'static>(
     quiet: bool,
     repl: impl FnOnce() -> Result<Repl<E>, SgleamError>,
-) -> Result<(), SgleamError> {
+) -> Result<i32, SgleamError> {
     let theme = Rc::new(Cell::new(config::load().theme));
 
     if !quiet {
@@ -365,13 +371,14 @@ fn run_interactive<E: Engine + 'static>(
     let mut reader = repl_reader::ReplReader::new(shell.clone(), theme.get())
         .map_err(|e| SgleamError::Other(e.into()))?;
     while let Some(input) = reader.next() {
-        if let Status::Quit(_) = shell::run(&mut shell.borrow_mut(), &input) {
-            break;
+        let status = shell::run(&mut shell.borrow_mut(), &input)?;
+        if let Status::Quit(code) = status {
+            return Ok(code);
         }
         reader.set_theme(theme.get());
     }
 
-    Ok(())
+    Ok(0)
 }
 
 /// `:theme`, which shows the theme of the prompt or switches it.

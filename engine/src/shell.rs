@@ -9,6 +9,7 @@ pub use srepl::shell::{Arg, Command, Completion, Enter, Outcome, Status};
 
 use crate::{
     engine::Engine,
+    error::SgleamError,
     input,
     repl::{Failed, Repl},
 };
@@ -31,14 +32,20 @@ pub fn new_shell<E: Engine>(repl: Repl<E>) -> Shell<E> {
 
 /// Runs an input, which is Gleam or a command. What a command says goes to
 /// stdout, also when it is refused, as what the repl says of the Gleam does.
-///
-/// # Panics
-///
-/// If stdout can not be written, as `println!` does.
-pub fn run<E: Engine>(shell: &mut Shell<E>, input: &str) -> Status {
+pub fn run<E: Engine>(shell: &mut Shell<E>, input: &str) -> Result<Status, SgleamError> {
     shell
         .run(input, &mut io::stdout(), &mut io::stdout())
-        .expect("write to stdout")
+        .map_err(SgleamError::OutputNotWritten)
+}
+
+/// What an input that failed does to the session. One whose output no one can
+/// see ends it.
+fn failed<E: Engine>(repl: &Repl<E>) -> Outcome {
+    if repl.output_failed() {
+        Outcome::Exit(1)
+    } else {
+        Outcome::Failed
+    }
 }
 
 /// In the place of the `:time` of srepl, which also runs a definition: it takes
@@ -55,7 +62,7 @@ fn time<E: Engine>() -> Command<Repl<E>> {
                     *out += &format!("Time: {}\n", format_duration(elapsed));
                     Outcome::Ran(elapsed)
                 }
-                Err(Failed) => Outcome::Failed,
+                Err(Failed) => failed(repl),
             })
         }),
     }
@@ -91,7 +98,7 @@ impl<E: Engine> shell::Repl for Repl<E> {
         match Repl::run(self, input) {
             // Only the `:time` of srepl reads the time, and sgleam has its own.
             Ok(()) => Outcome::Ran(Duration::ZERO),
-            Err(Failed) => Outcome::Failed,
+            Err(Failed) => failed(self),
         }
     }
 

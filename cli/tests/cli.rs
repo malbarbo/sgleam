@@ -4845,6 +4845,38 @@ fn a_write_to_stdout_that_fails_is_an_error() {
     }
 }
 
+// The program writes the value of an expression, and the shell what a command
+// says. The second input never runs.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_write_to_stdout_that_fails_ends_the_repl() {
+    use std::io::Write;
+    use std::process::Stdio;
+
+    for input in ["1 + 1\n2\n", ":time 1\n2\n", ":type 1\n2\n"] {
+        let full = std::fs::OpenOptions::new()
+            .write(true)
+            .open("/dev/full")
+            .expect("open /dev/full");
+        let (_dir, mut child) = spawn_sgleam(
+            &["repl", "-q"],
+            "",
+            Stdio::piped(),
+            full.into(),
+            Stdio::piped(),
+        );
+        let mut stdin = child.stdin.take().expect("the stdin of sgleam");
+        stdin.write_all(input.as_bytes()).expect("write the inputs");
+        drop(stdin);
+        let output = child.wait_with_output().expect("wait for sgleam");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(1), "{input:?}: {stderr}");
+        let errors = stderr.matches("No space left on device").count();
+        assert_eq!(errors, 1, "{input:?}: {stderr}");
+        assert!(!stderr.contains("Fatal bug"), "{input:?}: {stderr}");
+    }
+}
+
 // The reader has what it wants, as `head` does, so there is no message. The
 // signal of the closed pipe ends sgleam on Unix, and Windows has no signal.
 #[test]
