@@ -1,5 +1,5 @@
-//! What draws an `Image` of `sgleam/image`. An [`ImageReader`] reads the image
-//! out of the program, and this module makes a sinteract [`Scene`] of it, which
+//! What draws an `Image` of `sgleam/image`. [`Encoded`] reads the image out of
+//! the program, and this module makes a sinteract [`Scene`] of it, which
 //! the svg renderer of sinteract writes out, a display shows, or a pixmap
 //! compares.
 //!
@@ -8,6 +8,7 @@
 
 pub mod encoded;
 
+use encoded::{Encoded, Malformed};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -30,36 +31,22 @@ static NEXT_SVG: AtomicUsize = AtomicUsize::new(0);
 /// count as one.
 const FP_EPSILON: f64 = 1.0e-10;
 
-/// Reads the image of a program, one node at a time.
-pub trait ImageReader {
-    /// Where the reader finds an image inside another.
-    type Image;
-    type Error;
-
-    /// The node at the top of `image`. The reader of `leaves` reads the nodes
-    /// in drawing order: a node, then all of its first child, then all of its
-    /// second one.
-    fn node(&mut self, image: Self::Image) -> Result<Node<Self::Image>, Self::Error>;
-}
-
-/// The top of an `Image`, whose children are each an `I`.
-pub enum Node<I> {
+/// The top of an `Image`. The images inside it are the next ones to read, `a`
+/// before `b`.
+pub enum Node {
     /// `None` is a path that draws nothing.
-    Path(Option<Rc<Shape>>),
+    Path(Option<Shape>),
     Line {
         style: Style,
         from: (f64, f64),
         to: (f64, f64),
     },
     Combination {
-        a: I,
         a_at: Offset,
-        b: I,
         b_at: Offset,
     },
     Crop {
         area: ImageBox,
-        image: I,
         at: Offset,
     },
     Text {
@@ -151,15 +138,10 @@ pub fn to_svg(scene: &Scene) -> String {
     svg.to_owned()
 }
 
-/// `image` drawn on a canvas of `width` by `height`.
-pub fn to_scene<R: ImageReader>(
-    reader: &mut R,
-    image: R::Image,
-    width: f64,
-    height: f64,
-) -> Result<Scene, R::Error> {
+/// The image that `encoded` reads next, drawn on a canvas of `width` by `height`.
+pub fn to_scene(encoded: &mut Encoded, width: f64, height: f64) -> Result<Scene, Malformed> {
     let mut scene = Scene::new(width as f32, height as f32);
-    draw(leaves(reader, image)?, &mut scene);
+    draw(leaves(encoded)?, &mut scene);
     Ok(scene)
 }
 
@@ -263,30 +245,26 @@ impl Leaf {
     }
 }
 
-/// The elements of `image`, in runs that share a region, in drawing order.
-/// The nodes wait on a stack of their own, so a deep image does not overflow
-/// the stack of the thread.
-pub fn leaves<R: ImageReader>(reader: &mut R, image: R::Image) -> Result<Vec<Run>, R::Error> {
+/// The elements of the image that `encoded` reads next, in runs that share a
+/// region, in drawing order. The nodes wait on a stack of their own, so a deep
+/// image does not overflow the stack of the thread.
+pub fn leaves(encoded: &mut Encoded) -> Result<Vec<Run>, Malformed> {
     let mut runs: Vec<Run> = Vec::new();
-    let mut pending = vec![(image, (0.0, 0.0), Rc::new(None))];
-    while let Some((image, at, region)) = pending.pop() {
-        let leaf = match reader.node(image)? {
+    let mut pending = vec![((0.0, 0.0), Rc::new(None))];
+    while let Some((at, region)) = pending.pop() {
+        let leaf = match encoded.node()? {
             Node::Path(shape) => shape.map(|shape| Leaf::Path(shape.at(at))),
             Node::Line { style, from, to } => line(&style, from, to, at).map(Leaf::Path),
-            Node::Combination { a, a_at, b, b_at } => {
+            Node::Combination { a_at, b_at } => {
                 // The stack gives back the last node first, and `a` draws
                 // before `b`.
-                pending.push((b, moved(at, b_at), region.clone()));
-                pending.push((a, moved(at, a_at), region.clone()));
+                pending.push((moved(at, b_at), region.clone()));
+                pending.push((moved(at, a_at), region.clone()));
                 None
             }
-            Node::Crop {
-                area,
-                image,
-                at: inner,
-            } => {
+            Node::Crop { area, at: inner } => {
                 let inside = intersect(&region, &corners(area.affine(at)));
-                pending.push((image, moved(at, inner), Rc::new(inside)));
+                pending.push((moved(at, inner), Rc::new(inside)));
                 None
             }
             Node::Text { style, area, text } => text_leaf(&style, &area, text, at).map(Leaf::Text),

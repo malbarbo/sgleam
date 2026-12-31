@@ -35,13 +35,9 @@
 //! | font style | 0 `Normal`, 1 `Italic`, 2 `Slant` |
 //! | weight | 0 `Light`, 1 `Regular`, 2 `Bold` |
 
-use std::rc::Rc;
-
 use sinteract::scene::{FillRule, FontStyle, LineCap, LineJoin, TextSpec, Weight};
 
-use super::{
-    Color, Command, FontText, ImageBox, ImageReader, Loaded, Node, Shape, Style, coordinate,
-};
+use super::{Color, Command, FontText, ImageBox, Loaded, Node, Shape, Style, coordinate};
 
 /// The bytes are not the ones of an image. The library of sgleam writes them,
 /// so it is a bug.
@@ -57,18 +53,15 @@ pub struct Encoded<'a> {
     images: &'a [Loaded],
 }
 
-impl ImageReader for Encoded<'_> {
-    /// The next image to read is the one that `leaves` asks for.
-    type Image = ();
-    type Error = Malformed;
-
-    fn node(&mut self, (): ()) -> Result<Node<()>> {
+impl<'a> Encoded<'a> {
+    /// The node at the top of the next image.
+    pub fn node(&mut self) -> Result<Node> {
         Ok(match self.byte()? {
             0 => {
                 let closed = self.bool()?;
                 let style = self.style()?;
                 let commands = self.commands()?;
-                Node::Path(Shape::new(&style, commands, closed).map(Rc::new))
+                Node::Path(Shape::new(&style, commands, closed))
             }
             1 => Node::Line {
                 from: self.point()?,
@@ -78,13 +71,10 @@ impl ImageReader for Encoded<'_> {
             2 => Node::Combination {
                 a_at: self.point()?,
                 b_at: self.point()?,
-                a: (),
-                b: (),
             },
             3 => Node::Crop {
                 at: self.point()?,
                 area: self.image_box()?,
-                image: (),
             },
             4 => Node::Text {
                 area: self.image_box()?,
@@ -101,9 +91,7 @@ impl ImageReader for Encoded<'_> {
             _ => return Err(Malformed),
         })
     }
-}
 
-impl<'a> Encoded<'a> {
     /// What `read` reads from `bytes`, which have nothing after it.
     pub fn read_all<T>(
         bytes: &'a [u8],
@@ -284,7 +272,7 @@ mod tests {
     fn count_leaves(bytes: &[u8]) -> Result<usize, Malformed> {
         let (_, _, dot) = load_image(DOT).expect("an image");
         let images = [dot];
-        let runs = Encoded::read_all(bytes, &images, |encoded| leaves(encoded, ()))?;
+        let runs = Encoded::read_all(bytes, &images, leaves)?;
         Ok(runs.iter().map(|(_, leaves)| leaves.len()).sum())
     }
 

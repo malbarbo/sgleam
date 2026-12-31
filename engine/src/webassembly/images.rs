@@ -150,7 +150,7 @@ fn scene_at(
     height: f64,
 ) -> Result<Scene, HostError> {
     decode(memory, &state.images, address, size, |encoded| {
-        scene::to_scene(encoded, (), width, height)
+        scene::to_scene(encoded, width, height)
     })
 }
 
@@ -213,9 +213,7 @@ pub(super) fn same_pixels(
     result: i32,
 ) -> Result<(), HostError> {
     let leaves_at = |address, size| -> Result<Vec<Run>, HostError> {
-        decode(memory, &state.images, address, size, |encoded| {
-            scene::leaves(encoded, ())
-        })
+        decode(memory, &state.images, address, size, scene::leaves)
     };
     let same = scene::same_pixels(leaves_at(a, a_size)?, leaves_at(b, b_size)?, width, height)
         .map_err(|error| HostError(error.to_string()))?;
