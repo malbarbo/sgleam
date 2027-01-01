@@ -1,6 +1,6 @@
 # A `let` of the REPL behaves as in a program
 
-Status: reviewed on 2026-12-31. Two decisions of the user are open, at the end.
+Status: reviewed on 2026-12-31. One decision of the user is open, at the end.
 
 Two subagents reviewed the draft of 58f130327, each with prototypes in a copy:
 
@@ -180,9 +180,12 @@ Each test is seen failing first.
 8. Both: `PENDING.md`, the tests of every suite, the page, and the cost of a `let`
    before and after.
 
-## Open decisions
+## Decisions
 
-1. A type without constructors: no values, as in Design 5, or refused, as in
-   "Options". The plan proposes the first.
-2. Whether Design 3, the variant of a name, goes in this plan. The plan proposes
-   that it does.
+- A type without constructors has no values, as in Design 5, and a program that
+  only mentions it compiles (decided by the user on 2026-12-31).
+
+## Open decision
+
+Whether Design 3, the variant of a name, goes in this plan. The plan proposes that
+it does.
