@@ -2,7 +2,11 @@
 
 Status: in progress, from 62dabac7d, and from 966054777 in the fork of Gleam
 
-The user approved it on 2026-12-31.
+The user approved it on 2026-12-31, and a change of Designs 2 and 6 on 2027-01-01:
+the first version computed a value again for each type, with a seed to hide it, and
+the user asked that nothing runs twice. A third subagent reviewed a prototype of
+the change. It found no expression that runs twice, a type that cannot be read at
+another type (Design 2), and an error that showed the code of the REPL.
 
 Two subagents reviewed the draft of 58f130327, each with prototypes in a copy:
 
@@ -97,17 +101,30 @@ inside the span of the pattern. In the prototype, the messages were the same in 
 cases compared, but the span of an inexhaustive pattern is the whole `let`, as in a
 program.
 
-### 2. A seed for each `let`
+### 2. The expression of a `let` runs once
 
-`float.random` draws from a generator in the memory that the session shares, and
-the host gives only its first seed. So each `let` gets a seed of its own, and every
-time that its value is computed the generator starts from it and then goes on from
-where it was. This takes a builtin of the fork, `random_reseed(seed) -> next`, and a
-function of about five lines in Gleam. The host keeps nothing. It was not run on the
-page.
+The value is computed once, with its type variables open, and every input reads that
+value, whatever the type. Nothing looks for an effect: a rule for random numbers
+would miss the next function with one, such as `world.run`.
 
-The test `an_echo_prints_after_an_open_let_fails_in_a_use` waits for a value that
-changes when it is computed again, so it needs another way to fail.
+- **Data.** An open part has no value of its type: the list is empty and the `Option`
+  is `None`. So the representation can be the one of any type, and it was, but for
+  two cases. A union with a variant whose fields are all `Nil` represented it by
+  null, which changes the other variants: in a session only a variant declared
+  without fields is null. And the empty `Dict` had an array, whose type is the one of
+  its items: it has a variant without one.
+- **Functions.** The code depends on the type. A `let` has no polymorphism in Gleam,
+  and the REPL only allows what is common: a `fn`, or the name of a function or of a
+  constructor, that the `let` has alone can be used at several types, as making it
+  again runs nothing. Any other value with a function of an open type, such as
+  `mk()` or `[fn(x) { x }]`, is an error that asks for an annotation, before it runs.
+- **A type with a function that takes or gives the same type**, as in
+  `C(next: fn(C(Int)) -> C(String), items: List(a))`, is an error too: its struct is in
+  the rec group of the closure, where the types with the same fields are different.
+
+Programs that worked, and now need an annotation: `world.create([], draw)` where
+`draw` ignores its argument and no handler gives the type, `konst(5)`, and a record,
+a list or a tuple with a generic `fn`.
 
 ### 3. The whole type of each name
 
@@ -148,10 +165,10 @@ Erlang and JavaScript. A program that needs a value has to call an external that
 the target does not have, which is already an error: "`main` uses `mk`, which the
 WebAssembly target does not have". About four lines.
 
-### 6. A check is quiet too
+### 6. Nothing is quiet
 
-The print of `sgleam/internal/check` asks `host.repl_is_quiet()`, as `echo` does.
-Not prototyped.
+With Design 2 no expression runs again, so `repl_quiet` of the host, which silenced
+`echo` in a second run, goes away.
 
 ## Options
 
@@ -168,6 +185,15 @@ Not prototyped.
   representation of an open type, so it would be computed again anyway. Refusing
   instead would refuse `let d = dict.new()` and `let k = mk()`, which work in a program.
 - **Record what the host draws**: the host draws once in a session. Refused.
+- **A seed for each `let`**, so that a second run draws the same numbers: it hides
+  the second run, and only for random numbers. Refused by the user.
+- **Refuse only a value with an effect**: the compiler has to know every effect.
+  Refused by the user.
+- **One code of a function for every type** in a session, with its values in a box:
+  it would refuse nothing, but `==` and `echo` in the function would have to find the
+  type when they run. Left out.
+- **An option of the compiler for the layout**: a session with the other layout does
+  not work, so the session decides.
 - **Refuse a type without constructors** where its representation is needed. That is
   every mention of it and not only a value, so it refuses `Idle`, `echo f() == []`, and a
   `pub fn` that takes a `Foo` and is never called, all of which run on Erlang and
@@ -184,11 +210,11 @@ Each test is seen failing first.
 1. Fork: Design 4, with the programs of item 6 and the ones that have to go on
    working.
 2. Fork: Design 5.
-3. Fork: `random_reseed`, with its line in `builtins-wasm/ABI.md`.
+3. Fork: Design 2: the empty dict, the layout of a session, and the read.
 4. sgleam: Design 1, with items 1 and 4.
 5. sgleam: Design 2.
 6. sgleam: Design 3.
-7. sgleam: Design 6.
+7. sgleam: Design 6, in place of the print of a check, of 4b856bcbf.
 8. Both: `PENDING.md`, the tests of every suite, the page, and the cost of a `let`
    before and after.
 
@@ -198,3 +224,6 @@ Each test is seen failing first.
   only mentions it compiles (decided by the user on 2026-12-31).
 - Design 3, the whole type of each name, goes in this plan (decided by the user on
   2026-12-31).
+- The expression of a `let` never runs twice, and no effect is special. Only a
+  function that the `let` has alone has several types (decided by the user on
+  2027-01-01).
