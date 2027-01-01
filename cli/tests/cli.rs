@@ -605,6 +605,46 @@ fn repl_let_of_a_function_of_an_unknown_type() {
 
 /// A value has several types when it has no function of an unknown type, also when
 /// its type can have one.
+#[test]
+fn repl_external_of_a_builtin_is_an_error() {
+    let (out, err) = run_sgleam_cmd(
+        &["repl", "-q"],
+        Some(indoc! {r#"
+            @external(webassembly, "builtins", "nope") fn g() -> Int
+            g()
+            1 + 1"#
+        }),
+    );
+    assert_eq!(out, "2\n");
+    assert!(err.contains("only the standard library can use"), "{err}");
+}
+
+/// The limit is on purpose: it shows to the students what a recursion that is not a
+/// tail call costs.
+#[test]
+fn repl_fold_right_of_a_long_list_overflows_the_stack() {
+    let out = repl_exec(
+        "import gleam/list\nlist.repeat(1, 1_000_000) |> list.fold_right(0, fn(a, b) { a + b })",
+    );
+    assert!(
+        out.starts_with("Stack overflow\n  at fold_right ("),
+        "{out}"
+    );
+}
+
+/// A call of a mock keeps its items as a `Dynamic`.
+#[test]
+fn repl_call_of_a_mock_with_a_value_of_an_open_type() {
+    let out = repl_exec(indoc! {"
+        import sgleam/random
+        let o = Error(Nil)
+        let t: List(Result(Int, Nil)) = [Error(Nil)]
+        random.shuffle_returns([o], [o]) == random.shuffle_returns(t, t)
+        random.shuffle(random.mock([random.shuffle_returns([o], [o])]), t).0
+    "});
+    assert_eq!(out, "Error(Nil)\n[Error(Nil)]\nTrue\n[Error(Nil)]");
+}
+
 /// The pattern is matched again by each read of a name, where the name that it
 /// reads is still the one of before the `let`.
 #[test]

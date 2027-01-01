@@ -24,12 +24,6 @@ What is open, one line each, with where its detail lives.
   that publishes nothing stays loaded, as swasm ends no linked instance before
   the first one ("The address space" and "Options" of
   `plans/done/012-shared-functions-in-a-session.md`).
-- **repl, a line that a stack overflow leaves out**: a call of any import
-  counts as a call of another program (`reaches` in
-  `engine/src/webassembly/swasm/call_sites.rs`), so a function with an `echo` in
-  one line and a closure of another input in the next shows no line. The name of
-  the import would tell the two apart. The page has the offset of each call, and
-  does not have this.
 - **wasm, the data of `builtins-wasm`**: a program with the text of a `Float` or
   `string.length` still has the 67 kB, and so has the first program of a session,
   but no other input. To take out a part, `link.rs` needs the
@@ -44,10 +38,6 @@ What is open, one line each, with where its detail lives.
   first program again, up to 40 ms. Both are the same in every session, so the
   engine could keep them. The examples take about 47 ms more, as they are a
   program of their own and not a later one of the session.
-- **repl, a `Dynamic` made in a `let` with an open type**: it keeps the open type,
-  so after `let o = Error(Nil)`, `random.shuffle_returns([o], [o])` is not equal to
-  the same call at `List(Result(Int, Nil))`. Found by a reviewer of
-  `plans/done/015-let-in-the-repl.md`.
 - **repl, the memory of a long session**: `State::run` of
   `engine/src/webassembly/repl.rs` keeps the module of every expression, about
   27 kB for `1 + 2`. One that computes no value could go after its run.
@@ -55,12 +45,6 @@ What is open, one line each, with where its detail lives.
   that `find_imports` read, and only a comment keeps it out of the page, which
   calls `empty`. `find_imports` could return the sources, and the build take
   them, so that it reads no file.
-- **stdlib, `list.fold_right` overflows the stack**: it does with 400,000 items
-  in the terminal, as each item takes a call. A `fold` over the reversed list
-  takes no stack. The page was not measured.
-- **wasm, text added at the start**: `"a" <> text` copies `text`, so a loop that
-  does it is quadratic in the terminal, 2 s for 100,000 steps. Only the end of a
-  string has room to grow.
 - **wasm, `==` and the hash of a deep value**: only the last field of the type of
   the value is a tail call. As the key of a dict, a tree that grows to the left
   overflows the stack with 400,000 levels, and a type nested through a list with
