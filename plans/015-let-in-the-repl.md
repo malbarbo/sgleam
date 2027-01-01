@@ -107,13 +107,20 @@ page.
 The test `an_echo_prints_after_an_open_let_fails_in_a_use` waits for a value that
 changes when it is computed again, so it needs another way to fail.
 
-### 3. The variant of a name
+### 3. The whole type of each name
 
-The analyser says which variant the value of `repl_vals` has. The session keeps it
-with the name, and an input that reads `c` gets
-`let assert ReplVariant(..) as c = c()` in the place of `let c = c()`. It covers
-the name of the whole value, and not one inside a pattern, as in `let #(c, d) = ..`,
-which goes to `PENDING.md`. About 60 lines in the prototype.
+The analyser knows the variant of each name that a `let` binds, and of the parts of
+its value, and keeps it in the type. It drops it in the type that a function of a
+module returns, which is what the next input sees. So the REPL takes the type of each
+name from the pattern of `repl_vals`, and puts it, with its variant, in the interface
+of the module of the names. Nothing else changes: an input that reads `c` still gets
+`let c = c()`.
+
+It covers a name inside a pattern, as in `let #(c, d) = #(Circle(1), 2)`, and a part
+of a value, as in `t.0.radius`. What the analyser does not know in a program, as
+after `let g = f()`, is an error in both. `type_::generalise` drops the variant, so
+the REPL needs a version that keeps it. About 60 lines in the prototype, which the
+author ran after the review, with the tests of the REPL.
 
 ### 4. In the fork: one type for each local variable
 
@@ -149,6 +156,9 @@ Not prototyped.
 - **The expression in a function of the module**, called by `repl_vals`: fixes the
   patterns, but `let Q(v) = Q(1)`, which works today, became inexhaustive, and a
   warning and a message changed. Refused.
+- **Tell the variant in the input**, with `let assert ReplVariant(..) as c = c()`, as
+  the reviewer tried: it covers only the name of the whole value, and imports a
+  constructor under another name. Refused for Design 3.
 - **One read only for a `let` of one name**, as in the draft: leaves out the patterns
   and `let assert k`. Refused for Design 1.
 - **Generalise only functions and constructors**, and let the first use fix the type
@@ -187,5 +197,5 @@ Each test is seen failing first.
 
 ## Open decision
 
-Whether Design 3, the variant of a name, goes in this plan. The plan proposes that
+Whether Design 3, the whole type of each name, goes in this plan. The plan proposes that
 it does.
