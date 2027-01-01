@@ -116,7 +116,7 @@ pub(super) fn run_alone<W>(
     let mut state = runtime.state_mut();
     let ending = state.ending(result)?.or_interrupted();
     let code = finish(ending, &mut state.program)?;
-    state.program.written()?;
+    state.program.check_streams()?;
     Ok(Ran {
         code,
         marks: std::mem::take(&mut state.program.marks),
@@ -241,7 +241,7 @@ impl Session {
                 Err(SgleamError::UserProgramFailed)
             }
         };
-        state.program.written()?;
+        state.program.check_streams()?;
         answer
     }
 }

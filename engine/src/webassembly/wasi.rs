@@ -123,7 +123,11 @@ pub(super) fn fd_read(
             read = loop {
                 match state.io.stdin.read(&mut target) {
                     Err(err) if err.kind() == ErrorKind::Interrupted => continue,
-                    result => break result.map_err(|_| Errno::Io)?,
+                    Err(err) => {
+                        state.failed_read.get_or_insert(err);
+                        return Err(Errno::Io);
+                    }
+                    Ok(read) => break read,
                 }
             };
             memory.write(buffer, target.get(..read).ok_or(Errno::Io)?)?;

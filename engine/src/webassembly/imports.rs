@@ -120,6 +120,8 @@ pub(super) struct ProgramState {
     pub(super) images: Vec<Loaded>,
     /// If each coverage mark of the program ran, by its number.
     pub(super) marks: Vec<bool>,
+    /// The first read of stdin that failed.
+    pub(super) failed_read: Option<io::Error>,
     /// The first write to stdout that failed.
     failed_write: Option<io::Error>,
 }
@@ -135,6 +137,7 @@ impl ProgramState {
             answer: Vec::new(),
             images: Vec::new(),
             marks: Vec::new(),
+            failed_read: None,
             failed_write: None,
         }
     }
@@ -170,9 +173,12 @@ impl ProgramState {
             })
     }
 
-    /// Returns an error if a write to stdout failed. It ends the
-    /// program, which does not print it.
-    pub(super) fn written(&mut self) -> Result<(), SgleamError> {
+    /// Returns an error if a read of stdin or a write to stdout failed. It ends
+    /// the program, which does not print it.
+    pub(super) fn check_streams(&mut self) -> Result<(), SgleamError> {
+        if let Some(err) = self.failed_read.take() {
+            return Err(SgleamError::InputNotRead(err));
+        }
         match self.failed_write.take() {
             Some(err) => Err(SgleamError::OutputNotWritten(err)),
             None => Ok(()),

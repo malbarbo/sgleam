@@ -5382,6 +5382,28 @@ fn smain_stdin_that_is_not_utf8() {
     assert_eq!(output.status.code(), Some(0));
 }
 
+// A read of a directory fails.
+#[cfg(unix)]
+#[test]
+fn smain_stdin_that_fails_to_read() {
+    for input in ["String", "List(String)"] {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let source = format!("pub fn smain(input: {input}) {{ input }}");
+        std::fs::write(dir.path().join("input.gleam"), source).expect("write the module");
+        let stdin = std::fs::File::open(dir.path()).expect("open the directory");
+        let output = std::process::Command::new(assert_cmd::cargo::cargo_bin!("sgleam"))
+            .current_dir(dir.path())
+            .args(["run", "input.gleam"])
+            .stdin(stdin)
+            .output()
+            .expect("run sgleam");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains("error: input not read"), "{stderr}");
+        assert_eq!(String::from_utf8_lossy(&output.stdout), "");
+        assert_eq!(output.status.code(), Some(1));
+    }
+}
+
 // An `smain` that only JavaScript runs is an entry point, so the error is the
 // target, and not a module without a main function.
 #[test]

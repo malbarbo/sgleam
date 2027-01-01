@@ -66,10 +66,9 @@ What is open, one line each, with where its detail lives.
   ("What landed" of `plans/done/007-coverage.md`).
 - **Errors that a program can not handle**: a program of sgleam should never
   fail, except when memory runs out, and every error should be a value that
-  the program can handle. A stdin that fails to read cuts the input of
-  `smain`, with no message. One option is a new signature of `smain` that
-  receives a `Result` for an error of reading
-  (`lib/sgleam/internal/wasi.gleam`).
+  the program can handle. A stdin that fails to read ends the program with an
+  error. One option is a new signature of `smain` that receives a `Result` for
+  it (`lib/sgleam/internal/wasi.gleam`).
 - **swasm, the line of each call in a stack overflow**: the fast interpreter
   has no map from its code to the offsets of the module, so a function with
   calls on two lines shows no line. The map is a change in swasm ("Options

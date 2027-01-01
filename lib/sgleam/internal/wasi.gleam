@@ -84,7 +84,9 @@ fn clock(id: Int) -> Int {
 
 /// The lines of stdin, read to its end, without the `\n` or `\r\n` that
 /// ends each one. A byte that is not part of a UTF-8 character becomes
-/// `\u{FFFD}`, so that the program receives every line.
+/// `\u{FFFD}`, so that the program receives every line. A read that fails ends
+/// the program, which would take a part of the input for all of it. The run gives
+/// the error.
 pub fn stdin_lines() -> List(String) {
   let bytes = {
     use <- memory.scope
@@ -93,9 +95,13 @@ pub fn stdin_lines() -> List(String) {
     use buffer <- result.try(memory.alloc(buffer_size))
     use _ <- result.try(memory.store_u32(iovec, buffer))
     use _ <- result.try(memory.store_u32(iovec + 4, buffer_size))
-    Ok(read_stdin(iovec, buffer, []))
+    read_stdin(iovec, buffer, [])
   }
-  let bytes = result.unwrap(bytes, <<>>)
+  let bytes =
+    result.lazy_unwrap(bytes, fn() {
+      exit(1)
+      <<>>
+    })
   case bit_array.to_string(bytes) {
     Ok(text) -> text_lines(text)
     Error(Nil) -> split_lines(bytes, bytes, 0, 0, [])
@@ -162,7 +168,11 @@ pub fn exit(code: Int) -> Nil {
   proc_exit(i32(code))
 }
 
-fn read_stdin(iovec: Int, buffer: Int, chunks: List(BitArray)) -> BitArray {
+fn read_stdin(
+  iovec: Int,
+  buffer: Int,
+  chunks: List(BitArray),
+) -> Result(BitArray, Nil) {
   let chunk = {
     let stdin = i32(0)
     use _ <- result.try(
@@ -173,7 +183,8 @@ fn read_stdin(iovec: Int, buffer: Int, chunks: List(BitArray)) -> BitArray {
   }
   case chunk {
     Ok(chunk) if chunk != <<>> -> read_stdin(iovec, buffer, [chunk, ..chunks])
-    _ -> bit_array.concat(list.reverse(chunks))
+    Ok(_) -> Ok(bit_array.concat(list.reverse(chunks)))
+    Error(Nil) -> Error(Nil)
   }
 }
 

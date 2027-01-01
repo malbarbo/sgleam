@@ -112,6 +112,11 @@ pub enum SgleamError {
     #[error("output not written")]
     OutputNotWritten(std::io::Error),
 
+    /// A read of stdin that failed while the program ran, such as one of a
+    /// directory.
+    #[error("input not read")]
+    InputNotRead(std::io::Error),
+
     /// A failure to compile the program with the coverage marks, which is a
     /// bug of sgleam, as the program compiled without them.
     #[error("coverage compile error")]
@@ -295,6 +300,14 @@ pub fn show_error(err: &SgleamError) {
         SgleamError::OutputNotWritten(err) => Diagnostic {
             title: "output not written".into(),
             text: format!("A part of the output of the program is missing: {err}."),
+            hint: None,
+            level: Level::Error,
+            location: None,
+        }
+        .write(&mut buffer),
+        SgleamError::InputNotRead(err) => Diagnostic {
+            title: "input not read".into(),
+            text: format!("The input of the program could not be read: {err}."),
             hint: None,
             level: Level::Error,
             location: None,
