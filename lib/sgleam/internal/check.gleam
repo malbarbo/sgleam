@@ -101,7 +101,8 @@ fn compared(
 
 /// Runs `compare`, counts what it gives and prints what failed. A failure inside
 /// `compare` is an error of the check, and the program goes on after it. It has
-/// no type variables, so the programs of a session of the REPL share it.
+/// no type variables, so the programs of a session of the REPL share it. Inside
+/// `host.repl_quiet`, the check has run before, so it only gives its result.
 @internal
 pub fn run(
   file: String,
@@ -109,7 +110,10 @@ pub fn run(
   line: Int,
   compare: fn() -> Result(Nil, List(Shown)),
 ) -> Bool {
+  let quiet = host.repl_is_quiet()
   case failure.isolate(compare) {
+    Ok(Ok(Nil)) if quiet -> True
+    _ if quiet -> False
     Ok(Ok(Nil)) -> {
       tests.count_success()
       True

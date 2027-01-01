@@ -677,6 +677,31 @@ fn repl_let_of_an_unknown_variant() {
     assert!(err.contains("Unknown record field"), "{err}");
 }
 
+/// The value is computed again for the type of the second input.
+#[test]
+fn repl_check_in_a_let_prints_once() {
+    assert_eq!(
+        repl_exec(indoc! {"
+            import sgleam/check
+            let t = { check.eq(1, 2) [] }
+            [1, ..t]
+            let u = { check.true(panic) [] }
+            [1, ..u]"
+        }),
+        indoc! {"
+            Failure at <repl>:1
+              Actual  : 1
+              Expected: 2
+            []
+            [1]
+            Error at <repl>:1
+              `panic` expression evaluated.
+            []
+            [1]"
+        }
+    );
+}
+
 /// A name that nothing reads yet is not unused.
 #[test]
 fn repl_let_pattern_does_not_warn() {
