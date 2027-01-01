@@ -11,7 +11,7 @@ use gleam_core::{
     build::Module,
     diagnostic::Diagnostic,
     io::FileSystemWriter as _,
-    type_::{ModuleInterface, Type, printer::Names},
+    type_::{self, ModuleInterface, Type, TypeVar, printer::Names},
     warning::VectorWarningEmitterIO,
     webassembly::Once,
 };
@@ -901,6 +901,7 @@ impl<E: Engine> Repl<E> {
             Purpose::Run,
         )?;
         let function = value.function.clone();
+        let types = bound_types(&module, &function, names);
         // A world takes the screen until it ends, so a `let` only prints its
         // text.
         let display = Display::of(&first_type(&return_type(&module, &function)))
@@ -914,6 +915,7 @@ impl<E: Engine> Repl<E> {
             return Ok(());
         }
 
+        self.keep_types(&vals_module, types);
         for name in names {
             self.scope.values.insert(
                 name.clone(),
@@ -923,6 +925,23 @@ impl<E: Engine> Repl<E> {
         self.scope.own_modules.push(vals_module);
 
         Ok(())
+    }
+
+    /// Gives the function of each name in `module` the type that the name has in
+    /// its `let`. The compiler drops the variant of the value from the type that a
+    /// function returns, and a program knows it.
+    fn keep_types(&mut self, module: &str, types: Vec<(EcoString, Arc<Type>)>) {
+        let interface = self
+            .existing_modules
+            .get_mut(module)
+            .expect("the module of the names of a let");
+        for (name, type_) in types {
+            let value = interface
+                .values
+                .get_mut(&name)
+                .expect("the function of a name of a let");
+            value.type_ = type_::fn_(vec![], open_type(&type_));
+        }
     }
 
     fn one_statement(src: &str) -> Result<UntypedStatement, InputError> {
@@ -1026,6 +1045,50 @@ impl<E: Engine> Repl<E> {
         }
         self.scope.own_modules.push(module);
         Ok(())
+    }
+}
+
+/// The types of `names`, which the `let` of the user binds in `function`.
+fn bound_types(module: &Module, function: &str, names: &[String]) -> Vec<(EcoString, Arc<Type>)> {
+    let function = get_function(module, function).expect("the function of a let");
+    // The names that the input reads are bound before it.
+    let variables = function
+        .body
+        .iter()
+        .rev()
+        .find_map(|statement| match statement {
+            Statement::Assignment(assignment) => {
+                Some(assignment.pattern.bound_variables()).filter(|names| !names.is_empty())
+            }
+            _ => None,
+        });
+    variables
+        .expect("a let that binds names")
+        .into_iter()
+        .map(|variable| (variable.name(), variable.type_))
+        .filter(|(name, _)| names.iter().any(|bound| name == bound))
+        .collect()
+}
+
+/// `type_` with its open variables generic, as in the type of a function.
+/// Unlike `type_::generalise`, it keeps the variant that the compiler inferred.
+fn open_type(type_: &Arc<Type>) -> Arc<Type> {
+    match &**type_ {
+        Type::Var { type_: variable } => match &*variable.borrow() {
+            TypeVar::Link { type_ } => open_type(type_),
+            TypeVar::Unbound { .. } | TypeVar::Generic { .. } => type_::generalise(type_.clone()),
+        },
+        Type::Tuple { elements } => type_::tuple(elements.iter().map(open_type).collect()),
+        Type::Named { .. } => {
+            let mut type_ = type_.clone();
+            if let Type::Named { arguments, .. } = Arc::make_mut(&mut type_) {
+                for argument in arguments {
+                    *argument = open_type(argument);
+                }
+            }
+            type_
+        }
+        Type::Fn { .. } => type_::generalise(type_.clone()),
     }
 }
 

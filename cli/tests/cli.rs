@@ -617,6 +617,66 @@ fn repl_let_pattern_reads_a_size() {
     );
 }
 
+/// The compiler knows the variant of a name in a program, and of a part of it.
+#[test]
+fn repl_let_keeps_the_variant() {
+    assert_eq!(
+        repl_exec(indoc! {"
+            type Shape { Circle(radius: Int) Square(side: Int) }
+            let c = Circle(1)
+            c.radius
+            case c { Circle(r) -> r }
+            let Circle(r) = c
+            r
+            let Square(s) = Square(4)
+            s
+            let d = c
+            d.radius
+            let #(e, n) = #(Square(2), 3)
+            e.side + n
+            let t = #(Circle(5), [])
+            #(t.0.radius, [1, ..t.1])
+            let f = fn() { c.radius }
+            f()
+            type Shape { Tri }
+            c.radius"
+        }),
+        indoc! {"
+            Circle(radius: 1)
+            1
+            1
+            Circle(radius: 1)
+            1
+            Square(side: 4)
+            4
+            Circle(radius: 1)
+            1
+            #(Square(side: 2), 3)
+            5
+            #(Circle(radius: 5), [])
+            #(5, [1])
+            //fn() { ... }
+            1
+            1"
+        }
+    );
+}
+
+/// What the compiler does not know in a program is not known here.
+#[test]
+fn repl_let_of_an_unknown_variant() {
+    let (_, err) = run_sgleam_cmd(
+        &["repl", "-q"],
+        Some(indoc! {"
+            type Shape { Circle(radius: Int) Square(side: Int) }
+            fn make() { Circle(1) }
+            let c = make()
+            c.radius"
+        }),
+    );
+    assert!(err.contains("Unknown record field"), "{err}");
+}
+
 /// A name that nothing reads yet is not unused.
 #[test]
 fn repl_let_pattern_does_not_warn() {
