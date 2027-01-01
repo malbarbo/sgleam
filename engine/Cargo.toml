@@ -10,9 +10,9 @@ workspace = true
 # The UTF-8 paths of the compiler and of the files the user gives.
 camino = "1.1.9"
 # The EcoString of the compiler, in its names and types.
-ecow = "0.2.3"
+ecow = { version = "0.2.3", default-features = false }
 # Unpacks the stdlib that build.rs packs into the in-memory project.
-flate2 = "1"
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 # Compiles Gleam. disable-erlang drops the checks of the Erlang target
 # (build/package_loader.rs), and disable-hide-internal keeps the modules
 # under internal/ visible (config.rs), so sgleam can call them.
@@ -34,15 +34,15 @@ sinteract = { git = "https://github.com/malbarbo/sinteract.git", branch = "maste
 # The spans of the AST.
 src-span = { git = "https://github.com/malbarbo/gleam.git", branch = "sgleam-wasm" }
 # Unpacks the stdlib that build.rs packs into the in-memory project.
-tar = "0.4.41"
+tar = { version = "0.4.41", default-features = false }
 # The colour of the diagnostics and of the coverage report.
 termcolor = "1"
 # Derives the messages of the errors in error.rs.
-thiserror = "2.0.3"
+thiserror = { version = "2.0.3", default-features = false }
 # The logs of the engine, written by logger.rs.
-tracing = "0.1.40"
+tracing = { version = "0.1.40", default-features = false, features = ["std"] }
 # The width of the text above the underline in a coverage report.
-unicode-width = "0.2"
+unicode-width = { version = "0.2", default-features = false }
 
 # The `:` commands of the REPL (shell.rs).
 srepl = { git = "https://github.com/malbarbo/srepl.git", branch = "main", default-features = false }
@@ -53,8 +53,8 @@ wasmparser = { version = "0.245.1", default-features = false, features = ["std",
 
 [build-dependencies]
 # Pack the stdlib, which the engine unpacks into the in-memory project.
-flate2 = "1"
-tar = "0.4.41"
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+tar = { version = "0.4.41", default-features = false }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 # The terminal and the window that show an image natively. In a browser the
@@ -63,7 +63,7 @@ sinteract = { git = "https://github.com/malbarbo/sinteract.git", branch = "maste
 # Ctrl-C stops a run (host/native.rs).
 ctrlc = "3.4.6"
 # Writes the logs of tracing (logger.rs).
-tracing-subscriber = { version = "0.3.18", features = ["fmt"] }
+tracing-subscriber = { version = "0.3.18", default-features = false, features = ["fmt", "ansi"] }
 # Runs a program of the webassembly backend on swasm. It needs a C compiler,
 # which on Windows is clang-cl. The page runs its programs on the wasm of the
 # browser.
@@ -74,7 +74,7 @@ srepl = { git = "https://github.com/malbarbo/srepl.git", branch = "main", defaul
 indoc = "2.0.5"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
-wat = "1"
+wat = { version = "1", default-features = false }
 
 # tests/webassembly.rs sends itself the signal of Ctrl-C.
 [target.'cfg(unix)'.dev-dependencies]

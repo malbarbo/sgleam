@@ -80,6 +80,3 @@ What is open, one line each, with where its detail lives.
 - **wasm, the embedded engine**: the exit code in the `run_file` and
   `run_tests` snapshots, and a trap and an interrupt in the binary of
   `make release-min` ("What landed" of `plans/done/004-wasmtime.md`).
-- The default features of the dependencies of `engine/Cargo.toml`, such as
-  those of `thiserror`, `flate2`, `imbl` and `tar`: turn off the ones sgleam
-  does not use.
