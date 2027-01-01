@@ -1,6 +1,8 @@
 # A `let` of the REPL behaves as in a program
 
-Status: reviewed on 2026-12-31. One decision of the user is open, at the end.
+Status: in progress, from 62dabac7d, and from 966054777 in the fork of Gleam
+
+The user approved it on 2026-12-31.
 
 Two subagents reviewed the draft of 58f130327, each with prototypes in a copy:
 
@@ -194,8 +196,5 @@ Each test is seen failing first.
 
 - A type without constructors has no values, as in Design 5, and a program that
   only mentions it compiles (decided by the user on 2026-12-31).
-
-## Open decision
-
-Whether Design 3, the whole type of each name, goes in this plan. The plan proposes that
-it does.
+- Design 3, the whole type of each name, goes in this plan (decided by the user on
+  2026-12-31).
