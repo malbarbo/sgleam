@@ -762,9 +762,13 @@ impl<E: Engine> Repl<E> {
             plain
         };
         let vals = &self.repl_vals;
-        let reads = self.scope.injections(pattern, names, &[]);
         let mut code = Source::new();
         swriteln!(code, "import {from}.{{{vals}}} as _");
+        // The module defines a function for each name, which hides the one that the
+        // pattern reads.
+        let (imports, mut reads) = self.scope.earlier_bindings(pattern, names);
+        code.write(&imports);
+        reads.push_str(&self.scope.injections(pattern, names, &[]));
         for name in names {
             swriteln!(
                 code,

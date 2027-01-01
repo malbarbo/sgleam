@@ -44,10 +44,6 @@ What is open, one line each, with where its detail lives.
   first program again, up to 40 ms. Both are the same in every session, so the
   engine could keep them. The examples take about 47 ms more, as they are a
   program of their own and not a later one of the session.
-- **repl, a pattern that reads a name and binds it again**: after `let n = 8`,
-  `let assert <<a:size(n), n:size(a)>> = <<4, 2:4>>` fails with a type error that
-  shows a name of the REPL, as the function of the new `n` hides the one that the
-  pattern reads (`vals_module` of `engine/src/repl.rs`).
 - **repl, a `Dynamic` made in a `let` with an open type**: it keeps the open type,
   so after `let o = Error(Nil)`, `random.shuffle_returns([o], [o])` is not equal to
   the same call at `List(Result(Int, Nil))`. Found by a reviewer of

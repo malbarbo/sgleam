@@ -605,6 +605,28 @@ fn repl_let_of_a_function_of_an_unknown_type() {
 
 /// A value has several types when it has no function of an unknown type, also when
 /// its type can have one.
+/// The pattern is matched again by each read of a name, where the name that it
+/// reads is still the one of before the `let`.
+#[test]
+fn repl_let_pattern_that_reads_a_name_and_binds_it() {
+    let out = repl_exec(indoc! {"
+        let n = 8
+        let assert <<a:size(n), n:size(a)>> = <<4, 2:4>>
+        a
+        n
+        let assert <<b:size(n), n:size(b), rest:bits>> = <<3:2, 5:3, 1:1>>
+        #(b, n, rest)
+        const size = 8
+        let assert <<c:size(size), size:size(c)>> = <<4, 2:4>>
+        #(c, size)
+    "});
+    assert_eq!(
+        out,
+        "8\n<<4, 2:size(4)>>\n4\n2\n<<59:size(6)>>\n\
+         #(3, 5, <<1:size(1)>>)\n<<4, 2:size(4)>>\n#(4, 2)"
+    );
+}
+
 #[test]
 fn repl_let_of_a_value_whose_type_can_have_a_function() {
     for (value, on) in [

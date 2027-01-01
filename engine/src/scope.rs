@@ -267,6 +267,31 @@ impl Scope {
         src
     }
 
+    /// The imports and the bindings of the names of `names` that `pattern` binds
+    /// and also reads, as in `<<a:size(n), n:size(a)>>`, for a module that defines
+    /// `names`. A pattern binds a name once, so the one that it mentions twice is
+    /// also read.
+    pub fn earlier_bindings(&self, pattern: &str, names: &[String]) -> (String, String) {
+        let mut imports = String::new();
+        let mut src = String::new();
+        for name in names {
+            if let Some(entry) = self.values.get(name)
+                && mentions(pattern).filter(|mention| mention == name).count() > 1
+            {
+                let NameEntry {
+                    module, original, ..
+                } = entry;
+                swriteln!(
+                    imports,
+                    "import {module}.{{{original} as earlier_{name}}} as _"
+                );
+                let call = if entry.is_binding() { "()" } else { "" };
+                swriteln!(src, "let {name} = earlier_{name}{call}");
+            }
+        }
+        (imports, src)
+    }
+
     /// Registers the session's types into `names`, for printing. Registering
     /// takes the plain name away from whatever held it, so the plain name lands
     /// on the newest definition, which is where the user expects it.
@@ -284,16 +309,17 @@ impl Scope {
 /// The names the source mentions, as the lexer reads them, a label and a local
 /// included. Over-approximate on purpose, as a missing import is an error.
 pub(crate) fn mentioned(code: &str) -> HashSet<EcoString> {
-    parse::lexer::make_tokenizer(code)
-        .filter_map(|token| match token {
-            Ok((
-                _,
-                parse::token::Token::Name { name } | parse::token::Token::UpName { name },
-                _,
-            )) => Some(name),
-            _ => None,
-        })
-        .collect()
+    mentions(code).collect()
+}
+
+/// Each mention of a name in the source, see `mentioned`.
+fn mentions(code: &str) -> impl Iterator<Item = EcoString> {
+    parse::lexer::make_tokenizer(code).filter_map(|token| match token {
+        Ok((_, parse::token::Token::Name { name } | parse::token::Token::UpName { name }, _)) => {
+            Some(name)
+        }
+        _ => None,
+    })
 }
 
 /// Registers the unqualified names an import brings, each under the name the
