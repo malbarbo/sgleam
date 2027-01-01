@@ -1,6 +1,19 @@
 # A `let` of the REPL behaves as in a program
 
-Status: draft
+Status: reviewed on 2026-12-31. Two decisions of the user are open, at the end.
+
+Two subagents reviewed the draft of 58f130327, each with prototypes in a copy:
+
+- One took the REPL. It found that the host sees one draw of random bytes in a
+  whole session, so recording them, as the draft said, records nothing; that one
+  form of the `let` also fixes the patterns, which the draft left out; that the lost
+  variant breaks ordinary programs, and can be kept; and the size of a part of a bit
+  array. The author ran its prototype on the main cases.
+- The other took the compiler. It found that refusing a type without constructors,
+  as the draft said, refuses programs that never have a value of it, and run on
+  Erlang and JavaScript; that comparing each use with the bound type refuses valid
+  programs; and more ways to an invalid module. The author ran upstream Gleam on
+  both targets, and the prototype, where one refusal is left (Design 4).
 
 The goal: a program that works whole also works when its lines go to the REPL
 one at a time, with the same values. The implementation has to stay simple.
@@ -9,10 +22,12 @@ one at a time, with the same values. The implementation has to stay simple.
 
 - **In a program**, Gleam does not generalise a `let`, so the first use fixes the
   type: after `let k = fn(x) { x }` and `k(1)`, `k("a")` is a type error. The
-  exception is a type variable of an annotation, as in `fn(x: a) -> a { x }`: the
-  analyser instantiates it at each use. JavaScript runs that at two types. The
-  WebAssembly backend generates the code of a value once, so it accepts one type
-  and reports `GenericLocalVariable` for two.
+  exception is a type variable first named in an annotation inside a nested `fn`,
+  as in `fn(x: a) -> a { x }`: once that `fn` ends, the analyser instantiates it at
+  each use, also in the type of other variables that it was unified with. Erlang
+  and JavaScript run that at two types. The WebAssembly backend generates the code
+  of a value once, so it accepts one type and reports `GenericLocalVariable` for
+  two.
 - **A `const`** is generated again at each type. It holds only literals,
   constructors and names of functions, so nothing can tell.
 - **In the REPL**, a `let` becomes a function of a module, `repl_vals`, which
@@ -23,92 +38,151 @@ one at a time, with the same values. The implementation has to stay simple.
 ## What was measured
 
 44 sequences of inputs ran whole and line by line, on `de23f45c0` and on the
-last version with QuickJS (`73dd57da2`): functions, constructors with and without
-arguments (`Ok` and `Box` are functions, and work), lists, `None`, `dict.new()`,
-calls that return an `fn`, patterns, aliases, captures, shadowing and
-`int.random`. The ones that work whole and not in the REPL:
+last version with QuickJS (`73dd57da2`), and the reviewer ran about 50 more. What
+works whole, and not in the REPL:
 
-1. **Every value with an annotated type variable**, at one type already:
+1. **A value with an annotated type variable**, at one type already:
    `let k = fn(x: a) -> a { x }` and `k(1)`. It is the same in a list, in `Box(..)`,
    under `id(..)`, with captures, and in a pattern. The module of the `let` reads
    the value twice, in the pattern and in `#(repl_value, k)`, and each read is an
    instance of its own, so the backend sees two types.
-2. **A value made from `int.random`** whose type is open: after
-   `let t = #(int.random(1000000), [])`, `t.0` is one number, and the `t.0` of a use
-   that gives a type to the list is another. Nothing tells the user.
-3. **A field of a known variant**: with `type P { P(n: Int) Q(v: Int) }`,
-   `let p = Q(1)` and `p.v` is an unknown field, as the function of `p` does not
-   carry the variant. In a program the analyser knows it.
+2. **A value made from `int.random`** whose type is open gives another number in
+   each type, and nothing tells the user: after
+   `let t = #(int.random(1000000000), [])`, which printed `409984638`,
+   `#(t.0, [1, ..t.1])` has `993402674`.
+3. **A value of a known variant**: with
+   `type Shape { Circle(radius: Int) Square(side: Int) }` and `let c = Circle(1)`,
+   `c.radius` is an unknown field, and `case c { Circle(r) -> r }` and
+   `let Circle(r) = c` are inexhaustive. The function of `c` does not carry the
+   variant, which the analyser knows in a program. QuickJS had it too.
+4. **The size of a part of a bit array**: after `let n = 8`,
+   `let assert <<a:size(n), _:bits>> = <<7, 2>>` finds `fn() -> Int` and not `Int`.
+   `run_assignment` takes a pattern to read nothing.
+5. **A failed check in an open `let`**, as in `let t = { check.eq(1, 2) [] }`, prints
+   its failure again at each new type, as `quiet` silences only `echo`.
 
-Two errors of the backend appeared on the way, in programs too:
+Two errors of the backend, in programs too:
 
-4. `let k as v = fn(x: a) -> a { x }`, with `k(1)` and `v("a")`, compiles to an
-   invalid module.
-5. A value of a type without constructors, as in `type Foo` and
-   `fn f() -> List(Foo) { [] }`, `echo f()`, fails with an import of `gleam:js`.
+6. `let k as v = fn(x: a) -> a { x }`, with `k(1)` and `v("a")`, compiles to an
+   invalid module. Two elements of one list do the same, and so does one use, in
+   `fn f(g) { let h = fn(x: a) { g(x) } h(1) }` called with a `fn(x: String)`, which the
+   analyser should refuse: JavaScript prints `"1!"` and Erlang fails.
+7. With `type Foo` and `fn f() -> List(Foo) { [] }`, `echo f()` fails with an import of
+   `gleam:js`, and so does `echo Idle` with `type State { Idle Busy(Foo) }`. Erlang and
+   JavaScript print `[]` and `Idle`.
 
 ## Design
 
-### 1. One read of the value, for a `let` of one name
+### 1. One form for every `let`
 
-When the pattern is a name alone, the value takes that name and nothing reads it
-twice:
+The pattern of the user stays on the value, and names the whole with `as`, unless
+it is a name or has an `as` already. Each name is matched out when it is read:
 
 ```gleam
 pub fn repl_vals() {
-  let k = fn(x: a) -> a { x }
-  #(k)
+  let #(p, q) as repl_value = #(fn(x: a) -> a { x }, 1)
+  #(repl_value)
 }
+
+// The module of the names.
+pub fn p() { quiet(fn() { let assert #(p, q) = repl_vals().0 p }) }
 ```
 
-`repl_vals().0` is the value to print and the value of `k`. The text of the user
-stays in one function, so the messages, the warnings and what the analyser knows
-of a variant do not change. A prototype fixed every case of item 1 but the ones
-with a pattern, and the errors it was compared on were the same.
+The value is read once, so item 1 goes, with any pattern. The pattern sees the
+variant, so `let Square(s) = Square(4)` still works. The injections look at the
+pattern too, so item 4 goes. The REPL drops the warning of an unused variable
+inside the span of the pattern. In the prototype, the messages were the same in the
+cases compared, but the span of an inexhaustive pattern is the whole `let`, as in a
+program.
 
-A pattern still reads the value twice, so `let #(p, q) = #(fn(x: a) -> a { x }, 1)`
-and then `p(1)` stays an error. It goes to `PENDING.md`.
+### 2. A seed for each `let`
 
-### 2. The same random numbers when a value is computed again
+`float.random` draws from a generator in the memory that the session shares, and
+the host gives only its first seed. So each `let` gets a seed of its own, and every
+time that its value is computed the generator starts from it and then goes on from
+where it was. This takes a builtin of the fork, `random_reseed(seed) -> next`, and a
+function of about five lines in Gleam. The host keeps nothing. It was not run on the
+page.
 
-The value of a `let` is pure but for what the host draws. The host keeps the
-bytes that `random_get` and `clock_time_get` gave while the `let` ran, when its
-type is open, and gives the same ones while `quiet` reads that `let`. Then the
-value computed at another type has the same numbers.
+The test `an_echo_prints_after_an_open_let_fails_in_a_use` waits for a value that
+changes when it is computed again, so it needs another way to fail.
 
-### 3. In the fork
+### 3. The variant of a name
 
-- `conflicting_reference` compares each use with the type bound to the variable,
-  and not only with the other uses of it, so item 4 is `GenericLocalVariable`.
-- A type without constructors is an external type, and a program without a
-  JavaScript host has no function that gives a value of it. Without that host it
-  has no representation, so a program that needs one fails with
-  `ExternalTypeWithoutRepresentation`, which exists. Declaring the type, and using
-  it as a mark, as in `Length(Meters)`, still works.
+The analyser says which variant the value of `repl_vals` has. The session keeps it
+with the name, and an input that reads `c` gets
+`let assert ReplVariant(..) as c = c()` in the place of `let c = c()`. It covers
+the name of the whole value, and not one inside a pattern, as in `let #(c, d) = ..`,
+which goes to `PENDING.md`. About 60 lines in the prototype.
+
+### 4. In the fork: one type for each local variable
+
+The type of each use is unified with the type of its variable, and the first that
+does not unify is `GenericLocalVariable`. An open use takes the type of the
+variable. One function takes the place of the passes of `bind_pattern_variables` and
+of `conflicting_reference`, with about as many lines. It also accepts
+`let k = fn(x: List(a)) -> List(a) { x }` with `k([1])` and then `k([])`, refused today.
+
+One program that works today is refused by the prototype: the same `fn` bound as
+`k as v`, with `k([1])` and then `v([])` as the last expression of the function, whose
+open type is already `Never` there. The work tries to accept it, and otherwise it
+keeps the clear error.
+
+The message says "than the one it has", as there can be a single use. The error of
+the analyser gets a directory in `bugs/` of the fork.
+
+### 5. In the fork: a type without constructors has no values
+
+Without a JavaScript host nothing gives a value of such a type, so it is compared,
+hashed and shown as `Never`, which the backend has. `[]` and `Idle` print as on
+Erlang and JavaScript. A program that needs a value has to call an external that
+the target does not have, which is already an error: "`main` uses `mk`, which the
+WebAssembly target does not have". About four lines.
+
+### 6. A check is quiet too
+
+The print of `sgleam/internal/check` asks `host.repl_is_quiet()`, as `echo` does.
+Not prototyped.
 
 ## Options
 
-- **The expression in a function of the module**, `fn computed() { .. }`, called by
-  `repl_vals`: a call gives ordinary type variables, so it fixes patterns too. A
-  prototype did, with one test of the REPL failing, but `let Q(v) = Q(1)`, which
-  works today, became an inexhaustive pattern, the warning of a `let assert` that
-  always fails went away, and a wrong annotation was reported as the one of a
-  return. Refused.
-- **Generalise only functions and constructors**, as the value restriction of ML,
-  and let the first use fix the type of the rest: the value was already computed
-  and printed before its first use, with the representation of an open type, so
-  the first use would compute it again, and item 2 stays. Refusing instead would
-  refuse `let d = dict.new()`, which works in a program.
-- **One version of a local function for each type** in the backend, as for the
-  functions of a module: only for a literal `fn`, as another value is computed
-  once. It serves programs that use one annotated `fn` at two types, and those
-  get a clear error. Left out.
-- **Item 3**: left out, for `PENDING.md`. The REPL on QuickJS fails in the
-  same way.
+- **The expression in a function of the module**, called by `repl_vals`: fixes the
+  patterns, but `let Q(v) = Q(1)`, which works today, became inexhaustive, and a
+  warning and a message changed. Refused.
+- **One read only for a `let` of one name**, as in the draft: leaves out the patterns
+  and `let assert k`. Refused for Design 1.
+- **Generalise only functions and constructors**, and let the first use fix the type
+  of the rest. The value was computed and printed before that use, with the
+  representation of an open type, so it would be computed again anyway. Refusing
+  instead would refuse `let d = dict.new()` and `let k = mk()`, which work in a program.
+- **Record what the host draws**: the host draws once in a session. Refused.
+- **Refuse a type without constructors** where its representation is needed. That is
+  every mention of it and not only a value, so it refuses `Idle`, `echo f() == []`, and a
+  `pub fn` that takes a `Foo` and is never called, all of which run on Erlang and
+  JavaScript. In the REPL the error shows the declaration, and not the input.
+- **One version of a local function for each type** in the backend, for a program
+  that uses an annotated `fn` at two types. The backend had it, and `b7833b5a3`
+  removed it. It would cover only a literal bound to a name, in 150 to 250 lines by
+  an estimate. Left out: the error is clear and says what to do.
 
 ## Steps
 
-1. Fork: item 4, then item 5, each with a test seen failing.
-2. sgleam: `repl_vals` for one name, with the cases of item 1 as tests.
-3. sgleam: the random numbers, with a test that compares two uses of `t`.
-4. `PENDING.md`: take out the annotated `let`, and add the pattern and item 3.
+Each test is seen failing first.
+
+1. Fork: Design 4, with the programs of item 6 and the ones that have to go on
+   working.
+2. Fork: Design 5.
+3. Fork: `random_reseed`, with its line in `builtins-wasm/ABI.md`.
+4. sgleam: Design 1, with items 1 and 4.
+5. sgleam: Design 2.
+6. sgleam: Design 3.
+7. sgleam: Design 6.
+8. Both: `PENDING.md`, the tests of every suite, the page, and the cost of a `let`
+   before and after.
+
+## Open decisions
+
+1. A type without constructors: no values, as in Design 5, or refused, as in
+   "Options". The plan proposes the first.
+2. Whether Design 3, the variant of a name, goes in this plan. The plan proposes
+   that it does.
