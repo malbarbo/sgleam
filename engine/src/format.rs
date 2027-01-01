@@ -3,19 +3,19 @@
 // which gleam does with the `ignore` crate.
 
 use gleam_core::error::{
-    Error, FileIoAction, FileIoCause, FileKind, Result, StandardIoAction, Unformatted,
+    Error, FileIoAction, FileIoCause, FileKind, StandardIoAction, Unformatted,
 };
 use std::io::Read;
 
 use camino::{Utf8Path, Utf8PathBuf};
 
-pub fn format_source(source: &str) -> Result<String> {
+pub fn format_source(source: &str) -> Result<String, Box<Error>> {
     let mut out = String::new();
     gleam_format::pretty(&mut out, &source.into(), Utf8Path::new("user.gleam"))?;
     Ok(out)
 }
 
-pub fn run(check: bool, files: Vec<Utf8PathBuf>) -> Result<()> {
+pub fn run(check: bool, files: Vec<Utf8PathBuf>) -> Result<(), Box<Error>> {
     if files.is_empty() {
         process_stdin(check)
     } else {
@@ -23,7 +23,7 @@ pub fn run(check: bool, files: Vec<Utf8PathBuf>) -> Result<()> {
     }
 }
 
-fn process_stdin(check: bool) -> Result<()> {
+fn process_stdin(check: bool) -> Result<(), Box<Error>> {
     let src = read_stdin()?.into();
     let mut out = String::new();
     gleam_format::pretty(&mut out, &src, Utf8Path::new("<stdin>"))?;
@@ -34,20 +34,20 @@ fn process_stdin(check: bool) -> Result<()> {
     }
 
     if src != out {
-        return Err(Error::Format {
+        return Err(Box::new(Error::Format {
             problem_files: vec![Unformatted {
                 source: Utf8PathBuf::from("<standard input>"),
                 destination: Utf8PathBuf::from("<standard output>"),
                 input: src,
                 output: out,
             }],
-        });
+        }));
     }
 
     Ok(())
 }
 
-fn process_files(check: bool, files: Vec<Utf8PathBuf>) -> Result<()> {
+fn process_files(check: bool, files: Vec<Utf8PathBuf>) -> Result<(), Box<Error>> {
     if check {
         check_files(files)
     } else {
@@ -55,24 +55,24 @@ fn process_files(check: bool, files: Vec<Utf8PathBuf>) -> Result<()> {
     }
 }
 
-fn check_files(files: Vec<Utf8PathBuf>) -> Result<()> {
+fn check_files(files: Vec<Utf8PathBuf>) -> Result<(), Box<Error>> {
     let problem_files = unformatted_files(files)?;
 
     if problem_files.is_empty() {
         Ok(())
     } else {
-        Err(Error::Format { problem_files })
+        Err(Box::new(Error::Format { problem_files }))
     }
 }
 
-fn format_files(files: Vec<Utf8PathBuf>) -> Result<()> {
+fn format_files(files: Vec<Utf8PathBuf>) -> Result<(), Box<Error>> {
     for file in unformatted_files(files)? {
         write(&file.destination, &file.output)?;
     }
     Ok(())
 }
 
-fn unformatted_files(files: Vec<Utf8PathBuf>) -> Result<Vec<Unformatted>> {
+fn unformatted_files(files: Vec<Utf8PathBuf>) -> Result<Vec<Unformatted>, Box<Error>> {
     let mut problem_files = Vec::with_capacity(files.len());
 
     for path in files {
@@ -90,7 +90,7 @@ fn unformatted_files(files: Vec<Utf8PathBuf>) -> Result<Vec<Unformatted>> {
 
 /// Every `.gleam` file under `dir`, sorted, as a directory hands its entries
 /// back in an order of its own.
-fn gleam_files(dir: &Utf8Path) -> Result<Vec<Utf8PathBuf>> {
+fn gleam_files(dir: &Utf8Path) -> Result<Vec<Utf8PathBuf>, Box<Error>> {
     let mut files = Vec::new();
     let mut dirs = vec![dir.to_path_buf()];
     while let Some(dir) = dirs.pop() {
@@ -108,7 +108,7 @@ fn gleam_files(dir: &Utf8Path) -> Result<Vec<Utf8PathBuf>> {
 
 /// What `dir` holds, without `.git` and its like, and without the names that
 /// cannot name a module.
-fn read_dir(dir: &Utf8Path) -> Result<Vec<Utf8PathBuf>> {
+fn read_dir(dir: &Utf8Path) -> Result<Vec<Utf8PathBuf>, Box<Error>> {
     let read_error = |err: std::io::Error| Error::FileIo {
         action: FileIoAction::Read,
         kind: FileKind::Directory,
@@ -128,7 +128,7 @@ fn read_dir(dir: &Utf8Path) -> Result<Vec<Utf8PathBuf>> {
     Ok(paths)
 }
 
-fn format_file(problem_files: &mut Vec<Unformatted>, path: Utf8PathBuf) -> Result<()> {
+fn format_file(problem_files: &mut Vec<Unformatted>, path: Utf8PathBuf) -> Result<(), Box<Error>> {
     let src = read(&path)?.into();
     let mut output = String::new();
     gleam_format::pretty(&mut output, &src, &path)?;
@@ -144,7 +144,7 @@ fn format_file(problem_files: &mut Vec<Unformatted>, path: Utf8PathBuf) -> Resul
     Ok(())
 }
 
-fn read_stdin() -> Result<String> {
+fn read_stdin() -> Result<String, Box<Error>> {
     let mut src = String::new();
     let _ = std::io::stdin()
         .read_to_string(&mut src)
@@ -155,20 +155,24 @@ fn read_stdin() -> Result<String> {
     Ok(src)
 }
 
-fn read(path: impl AsRef<Utf8Path> + std::fmt::Debug) -> Result<String, Error> {
-    std::fs::read_to_string(path.as_ref()).map_err(|err| Error::FileIo {
-        action: FileIoAction::Read,
-        kind: FileKind::File,
-        path: Utf8PathBuf::from(path.as_ref()),
-        cause: FileIoCause::std_io(err),
+fn read(path: impl AsRef<Utf8Path> + std::fmt::Debug) -> Result<String, Box<Error>> {
+    std::fs::read_to_string(path.as_ref()).map_err(|err| {
+        Box::new(Error::FileIo {
+            action: FileIoAction::Read,
+            kind: FileKind::File,
+            path: Utf8PathBuf::from(path.as_ref()),
+            cause: FileIoCause::std_io(err),
+        })
     })
 }
 
-fn write(path: &Utf8Path, text: &str) -> Result<(), Error> {
-    std::fs::write(path, text).map_err(|err| Error::FileIo {
-        action: FileIoAction::WriteTo,
-        kind: FileKind::File,
-        path: path.to_path_buf(),
-        cause: FileIoCause::std_io(err),
+fn write(path: &Utf8Path, text: &str) -> Result<(), Box<Error>> {
+    std::fs::write(path, text).map_err(|err| {
+        Box::new(Error::FileIo {
+            action: FileIoAction::WriteTo,
+            kind: FileKind::File,
+            path: path.to_path_buf(),
+            cause: FileIoCause::std_io(err),
+        })
     })
 }

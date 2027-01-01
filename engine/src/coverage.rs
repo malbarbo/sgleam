@@ -99,7 +99,7 @@ pub struct File {
 /// The name of each of `modules`, its source with the marks, and its regions. Each module comes with the path the user gave for it.
 pub(crate) fn mark_modules(
     modules: &[(&Utf8Path, &Module)],
-) -> Result<Vec<(EcoString, String, File)>, gleam_core::Error> {
+) -> Result<Vec<(EcoString, String, File)>, Box<gleam_core::Error>> {
     let mut first = 0;
     modules
         .iter()
@@ -258,7 +258,11 @@ fn no_example_calls(name: &str) -> bool {
 /// no example calls, as `main`, `smain` and the examples, has no regions. The
 /// numbers start at `first`, so the files of one program can share a single
 /// set of numbers.
-pub fn rewrite(path: Utf8PathBuf, src: &str, first: usize) -> Result<Rewrite, gleam_core::Error> {
+pub fn rewrite(
+    path: Utf8PathBuf,
+    src: &str,
+    first: usize,
+) -> Result<Rewrite, Box<gleam_core::Error>> {
     let parsed = gleam::parse(path, src)?;
 
     let mut marker = Marker {

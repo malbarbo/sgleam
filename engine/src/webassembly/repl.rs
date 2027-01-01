@@ -271,7 +271,7 @@ impl Generator {
         .map_err(|error| {
             // The location of the error may be in another module.
             let module = error.module().map_or(module, |name| self.module(name));
-            SgleamError::Gleam(gleam_core::Error::WebAssembly {
+            SgleamError::from(gleam_core::Error::WebAssembly {
                 path: module.input_path.clone(),
                 src: module.code.clone(),
                 error,

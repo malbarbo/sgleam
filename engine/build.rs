@@ -1,6 +1,5 @@
 // What fails here fails the build, in front of whoever ran it, and not in front
 // of a user with a crash report to fill in.
-#![allow(clippy::unwrap_used)]
 
 use std::{
     env, fs,
@@ -42,7 +41,7 @@ pub fn main() {
         }
     }
 
-    let outdir = PathBuf::from(env::var("OUT_DIR").unwrap());
+    let outdir = PathBuf::from(env::var("OUT_DIR").expect("cargo sets OUT_DIR"));
 
     create_tar(
         &outdir,

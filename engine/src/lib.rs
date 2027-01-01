@@ -1,9 +1,3 @@
-#![allow(
-    clippy::missing_safety_doc,
-    clippy::large_enum_variant,
-    clippy::result_large_err
-)]
-
 pub mod coverage;
 pub mod engine;
 pub mod error;

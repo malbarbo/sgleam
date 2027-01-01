@@ -1,5 +1,3 @@
-#![allow(clippy::result_large_err)]
-
 #[cfg(target_arch = "wasm32")]
 compile_error!(
     "The cli crate does not support wasm32. Use `cargo build -p wasm --target wasm32-wasip1` instead."
@@ -330,17 +328,18 @@ fn run_file(file: String, options: HostOptions, args: &[String]) -> Result<(), S
     Ok(())
 }
 
-fn canonicalise(path: Utf8PathBuf) -> Result<Utf8PathBuf, gleam_core::Error> {
-    path.canonicalize_utf8()
-        .map_err(|e| gleam_core::Error::FileIo {
+fn canonicalise(path: Utf8PathBuf) -> Result<Utf8PathBuf, Box<gleam_core::Error>> {
+    path.canonicalize_utf8().map_err(|e| {
+        Box::new(gleam_core::Error::FileIo {
             kind: FileKind::File,
             action: FileIoAction::Canonicalise,
             path,
             cause: FileIoCause::std_io(e),
         })
+    })
 }
 
-fn get_current_dir() -> Result<Utf8PathBuf, gleam_core::Error> {
+fn get_current_dir() -> Result<Utf8PathBuf, Box<gleam_core::Error>> {
     let curr_dir = std::env::current_dir().map_err(|e| gleam_core::Error::FileIo {
         kind: FileKind::Directory,
         action: FileIoAction::Open,
@@ -348,7 +347,7 @@ fn get_current_dir() -> Result<Utf8PathBuf, gleam_core::Error> {
         cause: FileIoCause::std_io(e),
     })?;
     Utf8PathBuf::from_path_buf(curr_dir.clone())
-        .map_err(|_| gleam_core::Error::NonUtf8Path { path: curr_dir })
+        .map_err(|_| Box::new(gleam_core::Error::NonUtf8Path { path: curr_dir }))
 }
 
 /// Reads and runs the inputs of the user in the REPL that `repl` makes, and

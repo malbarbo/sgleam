@@ -91,7 +91,7 @@ pub enum SgleamError {
     /// A failure of the Gleam compiler, shown as the diagnostics it carries,
     /// over the paths the user gave and not the ones the project holds.
     #[error("gleam error")]
-    Gleam(gleam_core::Error),
+    Gleam(Box<gleam_core::Error>),
 
     /// A failure of the program, which is already printed.
     #[error("runtime error")]
@@ -131,6 +131,12 @@ pub enum SgleamError {
 
 impl From<gleam_core::Error> for SgleamError {
     fn from(value: gleam_core::Error) -> Self {
+        SgleamError::Gleam(Box::new(value))
+    }
+}
+
+impl From<Box<gleam_core::Error>> for SgleamError {
+    fn from(value: Box<gleam_core::Error>) -> Self {
         SgleamError::Gleam(value)
     }
 }

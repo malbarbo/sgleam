@@ -149,7 +149,7 @@ impl Project {
 
     /// Returns the name of the module the file becomes: its path, minus the
     /// `.gleam`.
-    pub fn copy_file_to_source(&mut self, input: &Utf8Path) -> Result<EcoString, Error> {
+    pub fn copy_file_to_source(&mut self, input: &Utf8Path) -> Result<EcoString, Box<Error>> {
         let content =
             std::fs::read_to_string(input).map_err(|err| read_error(input.into(), err))?;
         // A module name always separates with `/`, and on Windows a path does
@@ -183,7 +183,7 @@ impl Project {
         &mut self,
         warnings: Rc<dyn WarningEmitterIO>,
         existing_modules: &mut imbl::HashMap<EcoString, ModuleInterface>,
-    ) -> Result<Vec<Module>, Error> {
+    ) -> Result<Vec<Module>, Box<Error>> {
         self.compile_package(
             &self.user_config(),
             Project::root(),
@@ -215,7 +215,7 @@ impl Project {
         out: &Utf8Path,
         warnings: Rc<dyn WarningEmitterIO>,
         existing_modules: &mut imbl::HashMap<EcoString, ModuleInterface>,
-    ) -> Result<Vec<Module>, Error> {
+    ) -> Result<Vec<Module>, Box<Error>> {
         // With `programs`, the compiler would give a program for each module,
         // also those of the library of sgleam, and only one runs.
         // `WebAssemblyBuild` asks for that one.
@@ -250,6 +250,7 @@ impl Project {
             )
             .map(|out| out.modules)
             .into_result()
+            .map_err(Box::new)
     }
 }
 
@@ -395,7 +396,7 @@ pub(crate) fn is_builtin_module(module: &str) -> bool {
 }
 
 /// The files of `paths` and of every module they import, directly or not.
-pub fn find_imports(paths: Vec<Utf8PathBuf>) -> Result<Vec<Utf8PathBuf>, gleam_core::Error> {
+pub fn find_imports(paths: Vec<Utf8PathBuf>) -> Result<Vec<Utf8PathBuf>, Box<gleam_core::Error>> {
     let mut files: Vec<Utf8PathBuf> = vec![];
     // A path an import led to is only a guess at where the module sits, so it
     // may be missing. The path the caller gave may not be missing.
@@ -410,7 +411,7 @@ pub fn find_imports(paths: Vec<Utf8PathBuf>) -> Result<Vec<Utf8PathBuf>, gleam_c
             // Nothing here can compile the import, and the compiler says so
             // at the line that wrote it.
             Err(err) if !given && err.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(err) => return Err(read_error(path, err)),
+            Err(err) => return Err(read_error(path, err).into()),
         };
 
         files.push(path.clone());
@@ -434,12 +435,14 @@ pub fn find_imports(paths: Vec<Utf8PathBuf>) -> Result<Vec<Utf8PathBuf>, gleam_c
 }
 
 /// Parses `src` and drops its warnings.
-pub fn parse(path: Utf8PathBuf, src: &str) -> Result<Parsed, Error> {
+pub fn parse(path: Utf8PathBuf, src: &str) -> Result<Parsed, Box<Error>> {
     let warnings = WarningEmitter::new(Rc::new(VectorWarningEmitterIO::new()));
-    parse_module(path.clone(), src, &warnings).map_err(|error| Error::Parse {
-        path,
-        src: src.into(),
-        error: error.into(),
+    parse_module(path.clone(), src, &warnings).map_err(|error| {
+        Box::new(Error::Parse {
+            path,
+            src: src.into(),
+            error: error.into(),
+        })
     })
 }
 
@@ -501,7 +504,7 @@ pub fn check(paths: &[Utf8PathBuf]) -> Result<(), SgleamError> {
 }
 
 /// Copies each file of `paths` to `project`.
-fn copy_files(project: &mut Project, paths: &[Utf8PathBuf]) -> Result<Vec<File>, Error> {
+fn copy_files(project: &mut Project, paths: &[Utf8PathBuf]) -> Result<Vec<File>, Box<Error>> {
     paths
         .iter()
         .map(|path| {
@@ -527,7 +530,7 @@ pub struct WebAssemblyBuild {
 }
 
 impl WebAssemblyBuild {
-    pub fn new(paths: &[Utf8PathBuf]) -> Result<WebAssemblyBuild, Error> {
+    pub fn new(paths: &[Utf8PathBuf]) -> Result<WebAssemblyBuild, Box<Error>> {
         let (mut project, modules) = Project::new();
         let files = copy_files(&mut project, paths)?;
         WebAssemblyBuild::build(project, modules, files, false)
@@ -536,14 +539,14 @@ impl WebAssemblyBuild {
     /// The build of no file. The page calls it and not `new`, as the code that reads
     /// a file makes the libc look for the directories of the host, which the page
     /// does not have.
-    pub fn empty() -> Result<WebAssemblyBuild, Error> {
+    pub fn empty() -> Result<WebAssemblyBuild, Box<Error>> {
         let (project, modules) = Project::new();
         WebAssemblyBuild::build(project, modules, vec![], false)
     }
 
     /// The build of `source` as the file `path`. If `repl`, it hides the warnings
     /// that the REPL hides.
-    pub fn of_source(path: &str, source: &str, repl: bool) -> Result<WebAssemblyBuild, Error> {
+    pub fn of_source(path: &str, source: &str, repl: bool) -> Result<WebAssemblyBuild, Box<Error>> {
         let (mut project, modules) = Project::new();
         project.write_source(path, source);
         let file = File {
@@ -559,7 +562,7 @@ impl WebAssemblyBuild {
         mut modules: Vec<Module>,
         files: Vec<File>,
         repl: bool,
-    ) -> Result<WebAssemblyBuild, Error> {
+    ) -> Result<WebAssemblyBuild, Box<Error>> {
         let mut interfaces = project.compiled_modules();
         modules.extend(project.compile_with_modules(
             Rc::new(ConsoleWarningEmitter::with_repl(repl)),
@@ -590,7 +593,7 @@ impl WebAssemblyBuild {
     }
 
     /// The program that runs the `main` of `module`.
-    pub fn program(&self, module: &Module) -> Result<Vec<u8>, Error> {
+    pub fn program(&self, module: &Module) -> Result<Vec<u8>, Box<Error>> {
         self.program_with(module, self.built.modules.iter())
     }
 
@@ -600,7 +603,7 @@ impl WebAssemblyBuild {
         &self,
         module: &'a Module,
         modules: impl Iterator<Item = &'a Module> + Clone,
-    ) -> Result<Vec<u8>, Error> {
+    ) -> Result<Vec<u8>, Box<Error>> {
         let out = Project::out();
         let fs = &self.project.fs;
         // The executor runs `wasm-opt`, which the configuration does not ask
@@ -611,12 +614,12 @@ impl WebAssemblyBuild {
             std::slice::from_ref(module),
             modules,
         )?;
-        fs.read_bytes(&out.join(format!("{}.wasm", module.name)))
+        Ok(fs.read_bytes(&out.join(format!("{}.wasm", module.name)))?)
     }
 
     /// The program that runs the `main` of a launcher with `source`, which
     /// can import every module of the build.
-    pub fn launcher_program(&self, source: &str) -> Result<Vec<u8>, Error> {
+    pub fn launcher_program(&self, source: &str) -> Result<Vec<u8>, Box<Error>> {
         let launcher = self.compile_launcher(source, &mut self.interfaces.clone())?;
         self.program(&launcher)
     }
@@ -631,7 +634,7 @@ impl WebAssemblyBuild {
         &self,
         launcher: &str,
         marked: &[(EcoString, String)],
-    ) -> Result<Vec<u8>, Error> {
+    ) -> Result<Vec<u8>, Box<Error>> {
         let mut interfaces = self.interfaces.clone();
         for (name, _) in marked {
             interfaces.remove(name);
@@ -646,7 +649,7 @@ impl WebAssemblyBuild {
         &self,
         source: &str,
         interfaces: &mut imbl::HashMap<EcoString, ModuleInterface>,
-    ) -> Result<Module, Error> {
+    ) -> Result<Module, Box<Error>> {
         let sources = [(LAUNCHER.into(), source.into())];
         let modules = self.compile_over("/launcher".into(), &sources, interfaces)?;
         Ok(modules
@@ -663,7 +666,7 @@ impl WebAssemblyBuild {
         root: &Utf8Path,
         sources: &[(EcoString, String)],
         interfaces: &mut imbl::HashMap<EcoString, ModuleInterface>,
-    ) -> Result<Vec<Module>, Error> {
+    ) -> Result<Vec<Module>, Box<Error>> {
         for (name, source) in sources {
             let path = root.join("src").join(format!("{name}.gleam"));
             self.project.fs.write(&path, source)?;
@@ -711,7 +714,7 @@ fn validate_path(path: &Utf8Path) -> bool {
     true
 }
 
-fn extract_tar(fs: &mut InMemoryFileSystem, data: &[u8], dir: &Utf8Path) -> Result<(), Error> {
+fn extract_tar(fs: &mut InMemoryFileSystem, data: &[u8], dir: &Utf8Path) -> Result<(), Box<Error>> {
     let decoder = GzDecoder::new(data);
     let mut arch = Archive::new(decoder);
     let mut buf = vec![];

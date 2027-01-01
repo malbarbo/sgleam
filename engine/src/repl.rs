@@ -66,13 +66,13 @@ enum Show {
 
 /// Why an input did not run.
 enum InputError {
-    Compile(Error),
+    Compile(Box<Error>),
     /// The input broke a rule of the repl, in words for a student.
     Repl(String),
 }
 
-impl From<Error> for InputError {
-    fn from(error: Error) -> InputError {
+impl From<Box<Error>> for InputError {
+    fn from(error: Box<Error>) -> InputError {
         InputError::Compile(error)
     }
 }
@@ -456,7 +456,7 @@ impl<E: Engine> Repl<E> {
         module_name: &str,
         src: Source,
         purpose: Purpose,
-    ) -> Result<Module, Error> {
+    ) -> Result<Module, Box<Error>> {
         self.compile_with(vec![], module_name, src, purpose)
     }
 
@@ -469,7 +469,7 @@ impl<E: Engine> Repl<E> {
         module_name: &str,
         src: Source,
         purpose: Purpose,
-    ) -> Result<Module, Error> {
+    ) -> Result<Module, Box<Error>> {
         let mut paths = Vec::new();
         for (name, src) in with {
             paths.push(self.emit(&name, src, purpose));
@@ -546,12 +546,12 @@ impl<E: Engine> Repl<E> {
         code: &Source,
         skip: &Defined,
         purpose: Purpose,
-    ) -> Result<Module, Error> {
+    ) -> Result<Module, Box<Error>> {
         let src = self.module_source(code, skip);
         self.compile(module_name, src, purpose)
     }
 
-    fn compile_main(&mut self, body: &Source, purpose: Purpose) -> Result<Module, Error> {
+    fn compile_main(&mut self, body: &Source, purpose: Purpose) -> Result<Module, Box<Error>> {
         let mut code = Source::new();
         swrite!(code, "pub fn {}() {{\n", self.repl_main);
         code.write(&self.scope.injections(body.as_str(), &[], &[]));
@@ -739,7 +739,7 @@ impl<E: Engine> Repl<E> {
 
     /// Compiles without a `repl_main`, over the whole scope, which is how the
     /// repl checks an import together with the names it brought.
-    fn run_check(&mut self, own: Option<&OwnImport>) -> Result<(), Error> {
+    fn run_check(&mut self, own: Option<&OwnImport>) -> Result<(), Box<Error>> {
         let (module, src) = (
             self.module_name(),
             self.build_source(None, &Defined::default(), own),
@@ -1108,11 +1108,13 @@ fn open_type(type_: &Arc<Type>) -> Arc<Type> {
 
 /// The items of an input. The parser reads the input on its own, so an error
 /// already points at it.
-fn parse(input: &str) -> Result<Vec<ReplItem>, Error> {
-    parser::parse_repl(input).map_err(|error| Error::Parse {
-        path: REPL_PATH.into(),
-        src: input.into(),
-        error: error.into(),
+fn parse(input: &str) -> Result<Vec<ReplItem>, Box<Error>> {
+    parser::parse_repl(input).map_err(|error| {
+        Box::new(Error::Parse {
+            path: REPL_PATH.into(),
+            src: input.into(),
+            error: error.into(),
+        })
     })
 }
 

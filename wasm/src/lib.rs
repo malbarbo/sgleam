@@ -55,7 +55,7 @@ impl Page for Session {
 
     fn format(code: &str) -> Option<String> {
         format::format_source(code)
-            .map_err(SgleamError::Gleam)
+            .map_err(SgleamError::from)
             .inspect_err(show_error)
             .ok()
     }
