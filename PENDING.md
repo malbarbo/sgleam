@@ -48,6 +48,10 @@ What is open, one line each, with where its detail lives.
   `let assert <<a:size(n), n:size(a)>> = <<4, 2:4>>` fails with a type error that
   shows a name of the REPL, as the function of the new `n` hides the one that the
   pattern reads (`vals_module` of `engine/src/repl.rs`).
+- **repl, a `Dynamic` made in a `let` with an open type**: it keeps the open type,
+  so after `let o = Error(Nil)`, `random.shuffle_returns([o], [o])` is not equal to
+  the same call at `List(Result(Int, Nil))`. Found by a reviewer of
+  `plans/done/015-let-in-the-repl.md`.
 - **repl, a `let` whose print does not end**: a Ctrl-C while the value prints
   leaves the name unbound, or with its earlier value, as `run_assignment` of
   `engine/src/repl.rs` computes and prints in one program and the session keeps

@@ -1,6 +1,7 @@
 # A `let` of the REPL behaves as in a program
 
-Status: in progress, from 62dabac7d, and from 966054777 in the fork of Gleam
+Status: done on 2027-01-01, from 62dabac7d to 7ad5dec08, and in the fork of Gleam from
+966054777 to 5f3ffd352. The commits are local.
 
 The user approved it on 2026-12-31, and a change of Designs 2 and 6 on 2027-01-01:
 the first version computed a value again for each type, with a seed to hide it, and
@@ -91,7 +92,10 @@ pub fn repl_vals() {
 }
 
 // The module of the names.
-pub fn p() { quiet(fn() { let assert #(p, q) = repl_vals().0 p }) }
+pub fn p() {
+  let assert #(p, q) = repl_vals().0
+  p
+}
 ```
 
 The value is read once, so item 1 goes, with any pattern. The pattern sees the
@@ -227,3 +231,22 @@ Each test is seen failing first.
 - The expression of a `let` never runs twice, and no effect is special. Only a
   function that the `let` has alone has several types (decided by the user on
   2027-01-01).
+
+## What landed
+
+- Designs 1 to 6. `4b856bcbf`, which silenced a check in a second run, was undone
+  with the second run, and its test stays.
+- `k as v` of a `fn`, with `k([1])` and then `v([])` as the last expression, is still
+  refused (Design 4). With a `Result` in place of the list, the module was invalid
+  before.
+- The review found that the error said that a value has a function when only its
+  type can have one, as in `#(NoEvent, 1)`. It is still refused, and the message is
+  about the type. `/simplify` found that a union was refused for a closure that only
+  one variant has and that is not in its rec group, and it is accepted now.
+- An input costs the same as before: about 20 million instructions for `1 + 1` and
+  26 for a `let` of a function, in `engine/benches/session.rs`, with a noise larger
+  than the difference. A read of a name matches the pattern again: about 0.2 us
+  for `"abc" <> rest`, and 0.1 us for a name alone, in a debug build.
+- The `dict` of the fork takes 0.95 to 1.07 of the time of before, on a busy machine.
+- The suites of both passed, with the backend in its three modes. The page was not
+  used by hand.
