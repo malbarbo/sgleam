@@ -12,6 +12,10 @@ What is open, one line each, with where its detail lives.
 - **Live programming**, as in <https://nullprogram.com/blog/2014/12/23/>: change
   the code of a program that runs and keep its state. After the two above. No
   plan yet.
+- **Coverage, `:coverage` in the terminal REPL**: show what the inputs of the
+  session ran. No plan yet ("What landed" of `plans/done/007-coverage.md`).
+- **Coverage, the marks in the replay** of a simplecode recording. It goes with
+  the work on the page. No plan yet.
 - **swasm, the line of each call in a stack overflow**: a function with calls
   on two lines shows no line. The plan is decided and waits for its start, in
   `plans/010-offset-of-a-call.md` of swasm; its steps 3 and 4 change srepl and
@@ -61,12 +65,6 @@ What is open, one line each, with where its detail lives.
 - **`sgleam server` on Windows** fails with `StageError::NoSession`:
   sinteract opens the session only on fd 3 and fd 4, which exist on Unix and
   WASI but not on Windows.
-
-## Waiting for a decision
-
-- **Coverage, what was left out**: a `:coverage` command in the terminal REPL,
-  the export to LCOV, and the marks in the replay of a simplecode recording
-  ("What landed" of `plans/done/007-coverage.md`).
 
 ## Upstream bugs
 
