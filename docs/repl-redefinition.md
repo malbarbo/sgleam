@@ -110,17 +110,27 @@ without them has instead is a function that runs once — so the input's own tex
 goes into the module of its item, as the body of a function:
 
     pub fn repl_vals() {
-      let repl_value = <the value the user wrote>
-      <the pattern the user wrote> = repl_value
-      #(repl_value, x)
+      let <the pattern the user wrote> as repl_value = <the value the user wrote>
+      let _ = #(x)
+      #(repl_value)
     }
 
 The run of that input is what computes the value, so reading the value back is
 never the expression running again — a `let` that prints, or reads a line,
-does it once, as it would in a file. A companion module then holds one
-accessor per name the pattern bound, over the tuple:
+does it once, as it would in a file. A pattern that is a name, or that ends in
+`as name`, uses that name in place of `repl_value`. A companion module then
+holds one accessor per name the pattern bound, which matches the pattern again:
 
-    pub fn x() { repl_vals().1 }
+    pub fn x() {
+      let assert <the pattern the user wrote> = repl_vals().0
+      x
+    }
+
+The value has a tuple around it because a value computed once cannot be null. A
+value with a type variable, such as `[]`, is read at the type of each use. Only a
+function that the `let` has alone is made again at each type, which runs
+nothing. Any other value with a function of an open type is an error that asks
+for an annotation.
 
 Each input is a program of its own, and the compiler receives the function of
 the item as one whose value is computed once in the session. The
