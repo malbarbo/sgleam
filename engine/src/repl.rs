@@ -6,7 +6,7 @@ use gleam_core::{
     Error,
     ast::{
         AssignName, BitArrayOption, BitArraySize, Constant, Definition, Pattern, Statement,
-        UntypedPattern, UntypedStatement,
+        UntypedAssignment, UntypedPattern, UntypedStatement,
     },
     build::Module,
     diagnostic::Diagnostic,
@@ -750,10 +750,10 @@ impl<E: Engine> Repl<E> {
             .map(|_| ())
     }
 
-    /// The module that reads back the values an item binds: one function per
-    /// name, over the tuple the run memoized, and nothing else of the session,
-    /// so no name in it can clash with a name the input took.
-    fn vals_module(&self, from: &str, names: &[String]) -> (String, Source) {
+    /// The module that reads back the values that a `let` binds: a function for
+    /// each name of `pattern`, which matches it against the value that the run
+    /// remembers.
+    fn vals_module(&self, from: &str, names: &[String], pattern: &str) -> (String, Source) {
         // The plain name when the input has no definitions to hold it, so the
         // user reaches a value the way they reach a type or a function:
         // `repl1.x()`.
@@ -763,16 +763,23 @@ impl<E: Engine> Repl<E> {
         } else {
             plain
         };
-        let vals = &self.repl_vals;
-        let mut src = Source::new();
-        swriteln!(src, "import {from}.{{{vals}}} as _");
-        let quiet = &self.repl_quiet;
-        swriteln!(src, "import {HOOKS}.{{quiet as {quiet}}} as _");
-        for (index, name) in names.iter().enumerate() {
-            let value = format!("{vals}().{}", index + 1);
-            swriteln!(src, "pub fn {name}() {{ {quiet}(fn() {{ {value} }}) }}");
+        let (vals, quiet) = (&self.repl_vals, &self.repl_quiet);
+        let reads = self.scope.injections(pattern, names, &[]);
+        let mut code = Source::new();
+        swriteln!(code, "import {from}.{{{vals}}} as _");
+        swriteln!(code, "import {HOOKS}.{{quiet as {quiet}}} as _");
+        for name in names {
+            swriteln!(
+                code,
+                "pub fn {name}() {{ {quiet}(fn() {{\n\
+                 {reads}let assert {pattern} = {vals}().0\n{name}\n}}) }}"
+            );
         }
-        (module, src)
+        let defined = Defined {
+            values: names.to_vec(),
+            ..Defined::default()
+        };
+        (module, self.module_source(&code, &defined))
     }
 
     // --- Item handlers ---
@@ -792,17 +799,10 @@ impl<E: Engine> Repl<E> {
             Statement::Assignment(a) => {
                 let mut names = vec![];
                 assignment_find_names(&a.pattern, &mut names);
-                let value = a.value.location();
                 if names.is_empty() {
                     self.run_expr(input, location)
                 } else {
-                    let pattern = SrcSpan::new(location.start, a.pattern.location().end);
-                    let annotation = a.annotation.as_ref().map(|t| t.location());
-                    // What a `let assert` writes after the value:
-                    // `as "message"`.
-                    let message =
-                        (value.end < location.end).then(|| SrcSpan::new(value.end, location.end));
-                    self.run_assignment(input, pattern, annotation, value, message, &names)
+                    self.run_assignment(input, &a, &names)
                 }
             }
             Statement::Assert(_) => self.run_assert(input, location),
@@ -835,52 +835,48 @@ impl<E: Engine> Repl<E> {
         self.run_value(module, &main, show, None)
     }
 
-    /// Binds what the input's pattern binds. Gleam has no value at module
+    /// Binds what the pattern of `assignment` binds. Gleam has no value at module
     /// level, so the session keeps a function that runs the input once and
-    /// remembers the tuple it produced. The value takes a name of the repl's
-    /// before the pattern reads it, so the annotation and the pattern each go
-    /// in once, checked where the user wrote them.
+    /// remembers the value. The input goes in as the user wrote it, but for a name
+    /// of the whole value, so it is checked as in a program. The value is read only
+    /// once: each use of a value with a type variable of an annotation has a type of
+    /// its own, and the compiler generates it at one type.
     fn run_assignment(
         &mut self,
         input: &Rc<str>,
-        pattern: SrcSpan,
-        annotation: Option<SrcSpan>,
-        value: SrcSpan,
-        message: Option<SrcSpan>,
+        assignment: &UntypedAssignment,
         names: &[String],
     ) -> Result<(), InputError> {
-        let (vals, val) = (&self.repl_vals, &self.repl_value);
-
-        // Only the value and the message of a `let assert` read what the
-        // session bound; a pattern names types and binds, and reads nothing.
-        let mut compute = Source::new();
-        swrite!(compute, "let {val}");
-        if let Some(annotation) = annotation {
-            compute.write(": ");
-            compute.copy(input, annotation);
-        }
-        compute.write(" = ");
-        compute.copy(input, value);
-
-        let mut reads = compute.as_str().to_string();
-        if let Some(span) = message {
-            reads.push_str(&input[span.start as usize..span.end as usize]);
-        }
+        let location = assignment.location;
+        let pattern = assignment.pattern.location();
+        let value = assignment.value.location();
+        let vals = &self.repl_vals;
 
         let mut bind = Source::new();
-        bind.write(&self.scope.injections(&reads, &[], &[]));
-        bind.append(&compute);
-        bind.write("\n");
-        bind.copy(input, pattern);
-        swrite!(bind, " = {val}");
-        if let Some(span) = message {
-            bind.copy(input, span);
+        // The size of a part of a bit array reads a name too, so the pattern
+        // counts.
+        let text = &input[location.start as usize..location.end as usize];
+        bind.write(&self.scope.injections(text, &[], &[]));
+        bind.copy(input, SrcSpan::new(location.start, pattern.end));
+        let whole = match &assignment.pattern {
+            Pattern::Variable { name, .. } | Pattern::Assign { name, .. } => name.as_str(),
+            _ => {
+                swrite!(bind, " as {}", self.repl_value);
+                &self.repl_value
+            }
+        };
+        if let Some(annotation) = &assignment.annotation {
+            bind.write(": ");
+            bind.copy(input, annotation.location());
         }
-        swrite!(bind, "\n#({val}");
-        for name in names {
-            swrite!(bind, ", {name}");
+        bind.write(" = ");
+        bind.copy(input, value);
+        // What a `let assert` writes after the value: `as "message"`.
+        if value.end < location.end {
+            bind.copy(input, SrcSpan::new(value.end, location.end));
         }
-        bind.write(")");
+        // The names are for the next inputs, so none of them is unused.
+        swrite!(bind, "\nlet _ = #({})\n#({whole})", names.join(", "));
 
         // The engine remembers what the function gives, under the module's own
         // name. Nothing reuses that name, so no other input can fill it or read
@@ -895,7 +891,8 @@ impl<E: Engine> Repl<E> {
             module: module.as_str().into(),
             function: vals.into(),
         };
-        let (vals_module, vals) = self.vals_module(&module, names);
+        let pattern = &input[pattern.start as usize..pattern.end as usize];
+        let (vals_module, vals) = self.vals_module(&module, names, pattern);
         let src = self.module_source(&code, &Defined::default());
         let module = self.compile_with(
             vec![(vals_module.clone(), vals)],

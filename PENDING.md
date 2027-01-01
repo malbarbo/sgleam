@@ -44,11 +44,10 @@ What is open, one line each, with where its detail lives.
   first program again, up to 40 ms. Both are the same in every session, so the
   engine could keep them. The examples take about 47 ms more, as they are a
   program of their own and not a later one of the session.
-- **repl, a `let` of an annotated generic function**: after
-  `let k = fn(x: a) -> a { x }`, `k(1)` fails with "Local variable used with
-  different types", and shows a name that the REPL wrote. Without the annotation it
-  works. The compiler refuses a local value of a generic type at two types, and the
-  module of a `let` binds it twice.
+- **repl, a pattern that reads a name and binds it again**: after `let n = 8`,
+  `let assert <<a:size(n), n:size(a)>> = <<4, 2:4>>` fails with a type error that
+  shows a name of the REPL, as the function of the new `n` hides the one that the
+  pattern reads (`vals_module` of `engine/src/repl.rs`).
 - **repl, a `let` whose print does not end**: a Ctrl-C while the value prints
   leaves the name unbound, or with its earlier value, as `run_assignment` of
   `engine/src/repl.rs` computes and prints in one program and the session keeps

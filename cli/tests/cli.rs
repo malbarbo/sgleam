@@ -539,6 +539,93 @@ fn repl_function_equality() {
 }
 
 #[test]
+fn repl_let_of_an_annotated_generic_function() {
+    assert_eq!(
+        repl_exec(indoc! {r#"
+            let n = 10
+            let k = fn(x: a) { #(x, n) }
+            k(1)
+            k("a")
+            let j = k
+            j(2)
+            j == k
+            let l = [fn(x: a) -> a { x }]
+            let assert [f] = l
+            f(3)"#
+        }),
+        indoc! {r#"
+            10
+            //fn(a) { ... }
+            #(1, 10)
+            #("a", 10)
+            //fn(a) { ... }
+            #(2, 10)
+            True
+            [//fn(a) { ... }]
+            [//fn(a) { ... }]
+            3"#
+        }
+    );
+}
+
+#[test]
+fn repl_let_pattern_of_an_annotated_generic_function() {
+    assert_eq!(
+        repl_exec(indoc! {r#"
+            let #(p, q) = #(fn(x: a) -> a { x }, [])
+            p(1)
+            p("a")
+            [1, ..q]
+            let k as v = fn(x: a) -> a { x }
+            k(1)
+            v("a")
+            k == v
+            let assert g = fn(x: a) -> a { x }
+            g(1)"#
+        }),
+        indoc! {r#"
+            #(//fn(a) { ... }, [])
+            1
+            "a"
+            [1]
+            //fn(a) { ... }
+            1
+            "a"
+            True
+            //fn(a) { ... }
+            1"#
+        }
+    );
+}
+
+/// The size of a part of a bit array reads a name of the session.
+#[test]
+fn repl_let_pattern_reads_a_size() {
+    assert_eq!(
+        repl_exec(indoc! {"
+            let n = 8
+            let assert <<a:size(n), b:size(a), _:bits>> = <<4, 255>>
+            a
+            b"
+        }),
+        indoc! {"
+            8
+            <<4, 255>>
+            4
+            15"
+        }
+    );
+}
+
+/// A name that nothing reads yet is not unused.
+#[test]
+fn repl_let_pattern_does_not_warn() {
+    let (out, err) = run_sgleam_cmd(&["repl", "-q"], Some("let #(a, #(b, c)) = #(1, #(2, 3))"));
+    assert_eq!(err, "");
+    assert_eq!(out, "#(1, #(2, 3))\n");
+}
+
+#[test]
 fn repl_type_without_constructors() {
     assert_eq!(
         repl_exec(indoc! {"
