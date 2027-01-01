@@ -1,6 +1,7 @@
 # Refuse a `let` of the REPL by what its program makes
 
-Status: in progress, from c2bfab524, and from 5f3ffd352 in the fork of Gleam
+Status: done on 2027-01-01, from c2bfab524 to c84c8df76, and in the fork of Gleam from
+5f3ffd352 to 38ebdcd17
 
 The user approved it on 2027-01-01.
 
@@ -76,8 +77,9 @@ program that uses it**. Without this, after `let k = fn(f) { On(f) }`, the progr
 
 `#([], fn(x: Int) { x })` is accepted, as today.
 
-**`OnceValue::Function`** is only for a value whose type is a function. A later program
-then knows by the type whether to make the value again. `let e = NoEv` is computed
+**Only a value whose type is a function is made again.** The REPL tells if the
+expression is a `fn` or a name, and the compiler looks at the type, as a later program
+does. `let e = NoEv` is computed
 once, as any data. After `const o = On(id)`, `let p = o`, accepted today, asks for an
 annotation.
 
@@ -115,7 +117,19 @@ Each test is seen failing first.
 1. Fork: the wasm type of a part at another type, which fixes the two illegal casts,
    in a commit of its own.
 2. Fork: the constructors that the program uses, the code of a function in each
-   program, and `OnceValue::Function`. `function_with_an_open_type_in_a_value` accepts
+   program, and which values are made again. `function_with_an_open_type_in_a_value` accepts
    `Empty` and `Stop`, and `functions_are_equal_between_programs` needs annotations.
 3. sgleam: `Cargo.lock` and the tests with the inputs above.
 4. Both: every suite, the page, and the cost of a `let` before and after.
+
+## What landed
+
+- The design, in both projects. The five inputs of "The problem" are accepted, and the
+  two illegal casts are errors before the input runs.
+- `/code-review` found nothing important. `/simplify` moved to the compiler the whole
+  decision of what is made again: the REPL told it, and the compiler trusted it, so a
+  mistake skipped the check.
+- An input costs the same as before, in `engine/benches/session.rs`: about 26 million
+  instructions for a `let` of a function, and 19 for `1 + 1`.
+- Every suite of both passed, with the backend in its three modes, and the tests of the
+  REPL on the engine of the page, under Deno. No browser was opened.
