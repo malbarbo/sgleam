@@ -887,7 +887,9 @@ impl<E: Engine> Repl<E> {
         let value = Once {
             module: module.name.clone(),
             function: function.clone(),
-            value: if is_function_or_name(&assignment.value) {
+            value: if is_function_or_name(&assignment.value)
+                && typed.value.type_().fn_types().is_some()
+            {
                 OnceValue::Function
             } else {
                 OnceValue::Computed {

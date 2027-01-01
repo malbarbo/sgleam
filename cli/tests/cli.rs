@@ -603,6 +603,66 @@ fn repl_let_of_a_function_of_an_unknown_type() {
     }
 }
 
+/// A value has several types when it has no function of an unknown type, also when
+/// its type can have one.
+#[test]
+fn repl_let_of_a_value_whose_type_can_have_a_function() {
+    for (value, on) in [
+        ("#(NoEv, 1)", "#(On(ID), 1)"),
+        ("Cfg(\"x\", NoEv)", "Cfg(\"x\", On(ID))"),
+        ("[NoEv]", "[On(ID)]"),
+        ("{ echo \"x\" NoEv }", "On(ID)"),
+        ("make()", "Cfg(\"m\", On(ID))"),
+        ("#(e, 1)", "#(On(ID), 1)"),
+        ("Cfg(..c, name: \"y\")", "Cfg(\"y\", On(ID))"),
+    ] {
+        let out = repl_exec(&format!(
+            "type Ev(a) {{ NoEv On(fn(a) -> a) }}
+type Cfg(a) {{ Cfg(name: String, ev: Ev(a)) }}
+fn make() {{ Cfg(\"m\", NoEv) }}
+let e = NoEv
+let c = Cfg(\"x\", NoEv)
+let v = {value}
+v == {}
+v == {}
+",
+            on.replace("ID", "fn(x: Int) { x }"),
+            on.replace("ID", "fn(x: String) { x }"),
+        ));
+        assert!(out.ends_with("False\nFalse"), "{value}: {out}");
+    }
+    let out = repl_exec("let v = #([], fn(x: Int) { x })\n[1, ..v.0]\n[\"a\", ..v.0]\nv.1(3)\n");
+    assert!(out.ends_with("[1]\n[\"a\"]\n3"), "{out}");
+}
+
+/// A function of the session makes a function of an unknown type, and a part of the
+/// type is in the function of the value at two types.
+#[test]
+fn repl_let_of_a_function_of_an_unknown_type_in_a_value() {
+    for value in [
+        "on(fn(x) { x })",
+        "#(on, 1)",
+        "#([], r)",
+        "#([], R(fn(_) { panic }))",
+    ] {
+        let (_, err) = run_sgleam_cmd(
+            &["repl", "-q"],
+            Some(&format!(
+                "type Ev(a) {{ NoEv On(fn(a) -> a) }}
+type R {{ R(f: fn(#(List(Int), R)) -> #(List(String), R)) }}
+let on = fn(f) {{ On(f) }}
+let r = R(fn(_) {{ panic }})
+let v = {value}
+"
+            )),
+        );
+        assert!(
+            err.contains("error: Incomplete type of a value with functions"),
+            "{value}: {err}"
+        );
+    }
+}
+
 #[test]
 fn repl_let_pattern_of_an_annotated_generic_function() {
     assert_eq!(
