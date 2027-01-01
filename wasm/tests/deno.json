@@ -10,6 +10,8 @@
     // The host of the modules that the engine makes for the WebAssembly target,
     // at the revision that Cargo.lock names.
     "srepl/": "https://raw.githubusercontent.com/malbarbo/srepl/2ce5c8c5fa7a0c17ef653563030f2853d0c72c67/web/",
-    "capnp-es": "npm:capnp-es@0.0.16"
+    "capnp-es": "npm:capnp-es@0.0.16",
+    // The assertions of the tests.
+    "@std/assert": "jsr:@std/assert@^1.0.19"
   }
 }

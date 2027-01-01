@@ -264,7 +264,7 @@ by `make docs`, not tracked).
 ### Commands
 
 ```sh
-make check        # clippy (native and wasm), cargo fmt, gleam format, deno fmt
+make check        # clippy (native and wasm), cargo fmt, gleam format, deno fmt, lint and check
 make test-rs      # cargo test, the default test command
 make test         # cargo test, the deno tests and the wasm CLI tests
 make wasm         # the WASM binary (needs the wasm32-wasip1 target)

@@ -90,6 +90,8 @@ check:
 	cargo fmt -- --check
 	cargo run -- format --check lib/sgleam/*.gleam lib/sgleam/internal/*.gleam
 	deno fmt --check wasm/tests/ wasm/sgleam.ts wasm/bench/
+	deno lint --config wasm/tests/deno.json wasm/tests/ wasm/sgleam.ts wasm/bench/
+	deno check --config wasm/tests/deno.json wasm/tests/ wasm/sgleam.ts wasm/bench/
 
 docs:
 	bash docs/build-docs.sh

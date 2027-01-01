@@ -1,4 +1,4 @@
-import { assertEquals } from "jsr:@std/assert";
+import { assertEquals } from "@std/assert";
 
 // deno.json cannot read Cargo.lock, so the revisions of the files of the page
 // are written there by hand, and this test fails when the two drift apart.

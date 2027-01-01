@@ -1,4 +1,4 @@
-import { assertEquals, assertMatch } from "jsr:@std/assert";
+import { assertEquals, assertMatch, assertStringIncludes } from "@std/assert";
 import { FakeRoom, type Step } from "./room.ts";
 import { encodeString, openRepl, takeCstr, type WasmExports } from "./abi.ts";
 import { instantiate } from "./engine.ts";
@@ -431,7 +431,11 @@ Deno.test("error output contains ansi codes", async () => {
   const ctx = await newRepl("");
   const r = run(ctx, "unknown_variable");
   assertEquals(r.result, REPL_ERROR);
-  assertMatch(r.stderr, /\x1b\[/, "expected ANSI codes in error output");
+  assertStringIncludes(
+    r.stderr,
+    "\x1b[",
+    "expected ANSI codes in error output",
+  );
   destroy(ctx);
 });
 
@@ -1246,7 +1250,7 @@ Deno.test("panic handler intercepts Rust panics", async () => {
   try {
     // A null pointer is no text of the engine, which it asserts.
     ctx.exports.cstr_deallocate(0);
-  } catch (e) {
+  } catch {
     // The WASM module execution will abort on panic.
   }
   const stderr = ctx.stderr.join("");

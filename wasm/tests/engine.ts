@@ -16,7 +16,6 @@ export async function instantiate(
   options: Omit<WasiOptions, "getBuffer">,
   { checkInterrupt = () => false, drawSvg = () => {} }: EngineEnv = {},
 ): Promise<WasmExports> {
-  let instance: WebAssembly.Instance;
   // A program of the WebAssembly target calls the same functions, over a
   // memory of its own.
   const wasi = makeWasi({ ...options, getBuffer: () => host.buffer() });
@@ -33,7 +32,7 @@ export async function instantiate(
     env: () => env,
     checkInterrupt,
   });
-  instance = await WebAssembly.instantiate(module, {
+  const instance = await WebAssembly.instantiate(module, {
     env: {
       ...env,
       ...host.env,
