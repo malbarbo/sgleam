@@ -25,3 +25,5 @@ Code that no example ran:
     _ -> Ok(x)
     ^^^^^^^^^^ no example reaches this clause
 STDERR
+EXIT CODE
+1

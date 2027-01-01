@@ -19,3 +19,6 @@ warning: Unused private function
   │ ^^^^^^^^^^^^^^^^^^^^ This private function is never used
 
 Hint: You can safely remove it.
+
+EXIT CODE
+1

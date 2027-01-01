@@ -7,3 +7,5 @@ Stack overflow
   at g (main_stackoverflow_mutual.gleam:10)
   ...
 STDERR
+EXIT CODE
+1

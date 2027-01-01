@@ -5,3 +5,5 @@ STDOUT
 Error at main_panic.gleam (main:2)
   `panic` expression evaluated.
 STDERR
+EXIT CODE
+1

@@ -12,3 +12,6 @@ Hint: Use one of the valid signatures for `smain` function:
   fn(String) -> a
   fn(List(String)) -> a
   fn(Env) -> a
+
+EXIT CODE
+1

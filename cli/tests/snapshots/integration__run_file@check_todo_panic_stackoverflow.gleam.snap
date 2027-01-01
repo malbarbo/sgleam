@@ -1,6 +1,5 @@
 ---
 source: cli/tests/integration.rs
-assertion_line: 38
 ---
 STDOUT
 STDERR
@@ -35,3 +34,6 @@ module can not be run.
 
 Hint: Add a public `main` function to
 `check_todo_panic_stackoverflow.gleam`.
+
+EXIT CODE
+1

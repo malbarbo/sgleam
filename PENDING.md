@@ -75,6 +75,5 @@ What is open, one line each, with where its detail lives.
 
 ## Checks
 
-- **wasm, the embedded engine**: the exit code in the `run_file` and
-  `run_tests` snapshots, and a trap and an interrupt in the binary of
+- **wasm, the embedded engine**: a trap and an interrupt in the binary of
   `make release-min` ("What landed" of `plans/done/004-wasmtime.md`).

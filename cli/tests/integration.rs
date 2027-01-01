@@ -44,10 +44,21 @@ fn bind(file: &str) -> impl Drop {
     settings.bind_to_scope()
 }
 
+/// The text of a snapshot. It has the exit code only when sgleam fails, so one
+/// with no code says that it ended with 0.
+fn report(out: &str, err: &str, code: Option<i32>) -> String {
+    let code = match code {
+        Some(0) => String::new(),
+        Some(code) => format!("EXIT CODE\n{code}\n"),
+        None => "EXIT CODE\nnone\n".into(),
+    };
+    format!("STDOUT\n{out}STDERR\n{err}{code}")
+}
+
 fn check(snapshot: &str, args: &str, file: &str) {
     let _guard = bind(file);
-    let (out, err, _) = run(args, file);
-    assert_snapshot!(snapshot, format!("STDOUT\n{out}STDERR\n{err}"));
+    let (out, err, code) = run(args, file);
+    assert_snapshot!(snapshot, report(&out, &err, code));
 }
 
 /// `test` prints what `test --no-coverage` prints, with the same exit code,
@@ -62,13 +73,14 @@ fn check_test(snapshot: &str, args: &str, file: &str) {
         out.starts_with(&plain_out),
         "the output of test starts with\n{plain_out}\nbut is\n{out}"
     );
-    assert_snapshot!(snapshot, format!("STDOUT\n{out}STDERR\n{err}"));
+    assert_snapshot!(snapshot, report(&out, &err, code));
 }
 
 /// An image is the whole of what its file prints, and nothing around it.
 fn check_image(snapshot: &str, args: &str, file: &str) {
     let _guard = bind(file);
-    let (out, _, _) = run(args, file);
+    let (out, err, code) = run(args, file);
+    assert_eq!(code, Some(0), "{err}");
     assert_snapshot!(snapshot, out);
 }
 

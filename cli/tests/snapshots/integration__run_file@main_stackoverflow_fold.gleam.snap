@@ -7,3 +7,5 @@ Stack overflow
   at fold (gleam/list.gleam:699)
   ...
 STDERR
+EXIT CODE
+1

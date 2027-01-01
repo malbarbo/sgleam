@@ -6,3 +6,5 @@ Stack overflow
   at f (main_stackoverflow_wide.gleam:92)
   ...
 STDERR
+EXIT CODE
+1

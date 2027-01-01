@@ -18,3 +18,5 @@ error: not a module
 
 Hint: A module is named after the path of its file, which has to be a
 `.gleam` file under the current directory.
+EXIT CODE
+1

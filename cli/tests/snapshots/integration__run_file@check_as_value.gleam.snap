@@ -9,3 +9,6 @@ error: Module does not have a main function
 run.
 
 Hint: Add a public `main` function to `check_as_value.gleam`.
+
+EXIT CODE
+1

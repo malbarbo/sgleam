@@ -8,3 +8,6 @@ error: Module does not have a main function
 `user` does not have a main function so the module can not be run.
 
 Hint: Add a public `main` function to `user.gleam`.
+
+EXIT CODE
+1

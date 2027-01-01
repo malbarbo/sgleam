@@ -9,3 +9,5 @@ error: Examples take arguments
 
 Hint: Remove the arguments, or use a name that does not end with
 `_examples`.
+EXIT CODE
+1

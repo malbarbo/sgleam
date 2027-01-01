@@ -9,3 +9,6 @@ error: Module does not have a main function
 be run.
 
 Hint: Add a public `main` function to `check_assert_overflow.gleam`.
+
+EXIT CODE
+1
