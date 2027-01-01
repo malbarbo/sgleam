@@ -72,8 +72,3 @@ What is open, one line each, with where its detail lives.
 
 - Reproducers that wait for a fix in Gleam or in `gleam_stdlib`, each with
   the workaround sgleam uses (`bugs/README.md`).
-
-## Checks
-
-- **wasm, the embedded engine**: a trap and an interrupt in the binary of
-  `make release-min` ("What landed" of `plans/done/004-wasmtime.md`).
