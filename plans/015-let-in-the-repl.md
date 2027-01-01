@@ -103,8 +103,8 @@ value computed at another type has the same numbers.
   functions of a module: only for a literal `fn`, as another value is computed
   once. It serves programs that use one annotated `fn` at two types, and those
   get a clear error. Left out.
-- **Item 3**: left out, for `PENDING.md`. The REPL on QuickJS has it too, by
-  reading the code; not run.
+- **Item 3**: left out, for `PENDING.md`. The REPL on QuickJS fails in the
+  same way.
 
 ## Steps
 
