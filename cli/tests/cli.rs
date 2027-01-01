@@ -589,7 +589,7 @@ fn repl_let_of_a_function_of_an_unknown_type() {
             Some(&format!("{define}\nlet f = {value}\n")),
         );
         assert!(
-            err.contains("error: Function of an unknown type")
+            err.contains("error: Incomplete type of a value with functions")
                 && err.contains("<repl>:1:9")
                 && err.contains(&format!("let f = {value}")),
             "{err}"
