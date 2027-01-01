@@ -6,6 +6,9 @@ What is open, one line each, with where its detail lives.
 
 - **Step-by-step evaluation**: show, one reduction at a time, how an
   expression reaches its value. No plan yet.
+- **A system of effects**: with it a program can handle a failure, such as a
+  stdin that cannot be read, which today ends the program with an error. The
+  user wants it in the future. No plan yet.
 - **images, `load_image` of a known file**: each call of `bitmap_data_uri`
   decodes the data URI again, so a world that calls it in `to_image` pays for
   it at each frame. A cache by the URI in the host avoids it. Not measured.
@@ -58,11 +61,6 @@ What is open, one line each, with where its detail lives.
 - **Coverage, what was left out**: a `:coverage` command in the terminal REPL,
   the export to LCOV, and the marks in the replay of a simplecode recording
   ("What landed" of `plans/done/007-coverage.md`).
-- **Errors that a program can not handle**: a program of sgleam should never
-  fail, except when memory runs out, and every error should be a value that
-  the program can handle. A stdin that fails to read ends the program with an
-  error. One option is a new signature of `smain` that receives a `Result` for
-  it (`lib/sgleam/internal/wasi.gleam`).
 - **swasm, the line of each call in a stack overflow**: the fast interpreter
   has no map from its code to the offsets of the module, so a function with
   calls on two lines shows no line. The map is a change in swasm ("Options
