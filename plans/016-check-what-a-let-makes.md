@@ -1,6 +1,8 @@
 # Refuse a `let` of the REPL by what its program makes
 
-Status: reviewed, and waiting for the approval of the user
+Status: in progress, from c2bfab524, and from 5f3ffd352 in the fork of Gleam
+
+The user approved it on 2027-01-01.
 
 A subagent reviewed the draft of 21bed0de4, which looked at the expression. It wrote
 that walk, and found a smaller way that accepts more (Design), two ways to an illegal
@@ -92,10 +94,9 @@ code that makes an `On` and discards it. An annotation solves each.
   form, and it still refuses `make()` and `dict.insert(..)` with a `NoEv`. Refused.
 - **Compare the names of the types** in question 2: refuses
   `#([], fn(p: #(Int, Int)) { p.0 })`. Refused.
-
-- **Look at the value after it is computed**: the error comes
-  after the effects, and the page needs a change in srepl. A reviewer
-  made the prototype. Refused by the user.
+- **Look at the value after it is computed**: the error comes after the effects, and
+  the page needs a change in srepl. A reviewer made the prototype. Refused by the
+  user.
 - **Refuse any function in a value with an open part**: one question, but it refuses
   `#([], fn(x: Int) { x })`, whose representation is the same. Refused by the user.
 - **Only the type**, as today: refuses a value with no function.
