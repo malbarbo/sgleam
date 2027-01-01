@@ -4706,12 +4706,71 @@ fn wait_or_kill(
     None
 }
 
+/// Reads the stdout of `child` until it ends with `start`, and returns the
+/// stdout, with what follows still to read. Kills `child` and fails if
+/// `start` does not come.
+#[cfg(unix)]
+fn read_until(child: &mut std::process::Child, start: &str) -> std::process::ChildStdout {
+    use std::io::Read;
+
+    let mut stdout = child.stdout.take().expect("the stdout of sgleam");
+    let end = start.as_bytes().to_vec();
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut printed = vec![];
+        let mut byte = [0];
+        while !printed.ends_with(&end) {
+            if stdout.read_exact(&mut byte).is_err() {
+                let printed = String::from_utf8_lossy(&printed).into_owned();
+                let _ = sender.send(Err(printed));
+                return;
+            }
+            printed.extend(byte);
+        }
+        let _ = sender.send(Ok(stdout));
+    });
+    match receiver.recv_timeout(std::time::Duration::from_secs(30)) {
+        Ok(Ok(stdout)) => stdout,
+        Ok(Err(printed)) => panic!("sgleam ended before {start:?}: {printed}"),
+        Err(_) => {
+            child.kill().expect("end sgleam");
+            child.wait().expect("wait for sgleam");
+            panic!("sgleam did not print {start:?}")
+        }
+    }
+}
+
+/// Waits until a thread of `child` is blocked in a write to stdout. Kills
+/// `child` and fails if none is.
+#[cfg(target_os = "linux")]
+fn wait_for_blocked_write(child: &mut std::process::Child) {
+    let tasks = format!("/proc/{}/task", child.id());
+    // The file holds "running" for a thread that is not blocked.
+    let write = format!("{} 0x1 ", libc::SYS_write);
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while std::time::Instant::now() < end {
+        let blocked = std::fs::read_dir(&tasks)
+            .expect("the threads of sgleam")
+            .flatten()
+            // A thread may end before the read.
+            .filter_map(|task| std::fs::read_to_string(task.path().join("syscall")).ok())
+            .any(|syscall| syscall.starts_with(&write));
+        if blocked {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    child.kill().expect("end sgleam");
+    child.wait().expect("wait for sgleam");
+    panic!("sgleam did not block in a write to stdout")
+}
+
 /// Runs `main.gleam` with `source`, sends it
 /// Ctrl-C after its first line, and returns the code and the stderr of
 /// sgleam. Stdin stays open, so a read of stdin waits.
 #[cfg(unix)]
 fn interrupt_run(source: &str) -> (Option<i32>, String) {
-    use std::io::{BufRead, BufReader, Read};
+    use std::io::Read;
     use std::process::Stdio;
 
     let (_dir, mut child) = spawn_sgleam(
@@ -4722,10 +4781,7 @@ fn interrupt_run(source: &str) -> (Option<i32>, String) {
         Stdio::piped(),
     );
     let _stdin = child.stdin.take();
-    let mut stdout = BufReader::new(child.stdout.take().expect("the stdout of sgleam"));
-    let mut line = String::new();
-    stdout.read_line(&mut line).expect("read the first line");
-    assert_eq!(line, "started\n");
+    let _stdout = read_until(&mut child, "started\n");
     interrupt(&child);
     let status = wait_or_kill(&mut child, std::time::Duration::from_secs(10))
         .expect("sgleam did not end after Ctrl-C");
@@ -4779,15 +4835,7 @@ fn interrupt_repl_after(start: &str, source: &str, inputs: &str) -> String {
     stdin
         .write_all(inputs.as_bytes())
         .expect("write the session");
-    let mut stdout = child.stdout.take().expect("the stdout of sgleam");
-    let mut printed = vec![];
-    while !printed.ends_with(start.as_bytes()) {
-        let mut byte = [0];
-        stdout
-            .read_exact(&mut byte)
-            .expect("sgleam ended before the start");
-        printed.extend(byte);
-    }
+    let mut stdout = read_until(&mut child, start);
     interrupt(&child);
     drop(stdin);
     let reader = std::thread::spawn(move || {
@@ -5129,13 +5177,11 @@ fn run_exits_with_1_after_a_failure() {
 }
 
 // After its first line, the program fills the pipe of stdout, which no one
-// reads any more, so the message of the stack overflow waits. An interrupt
-// that comes before the message also ends the program, so a slow machine can
-// only make the test pass.
+// reads any more. What it prints fits in the 64 KiB of the pipe, so the first
+// write that blocks is the one of the message of the stack overflow.
 #[cfg(target_os = "linux")]
 #[test]
 fn run_interrupt_stops_the_message_of_a_failure() {
-    use std::io::Read;
     use std::process::Stdio;
     use std::time::Duration;
 
@@ -5160,13 +5206,8 @@ fn run_interrupt_stops_the_message_of_a_failure() {
         Stdio::null(),
     );
     // Sgleam handles Ctrl-C before the program starts.
-    let mut line = [0; 8];
-    let mut stdout = child.stdout.take().expect("the stdout of sgleam");
-    stdout.read_exact(&mut line).expect("read the first line");
-    assert_eq!(&line, b"started\n");
-    std::thread::sleep(Duration::from_secs(1));
-    let waiting = child.try_wait().expect("look at sgleam").is_none();
-    assert!(waiting, "the pipe did not fill");
+    let _stdout = read_until(&mut child, "started\n");
+    wait_for_blocked_write(&mut child);
     interrupt(&child);
     let status = wait_or_kill(&mut child, Duration::from_secs(10));
     assert_eq!(status.and_then(|status| status.code()), Some(1));
@@ -5176,7 +5217,6 @@ fn run_interrupt_stops_the_message_of_a_failure() {
 #[cfg(target_os = "linux")]
 #[test]
 fn run_interrupt_stops_a_write_to_a_full_stdout() {
-    use std::io::Read;
     use std::process::Stdio;
     use std::time::Duration;
 
@@ -5194,8 +5234,7 @@ fn run_interrupt_stops_a_write_to_a_full_stdout() {
         Stdio::null(),
     );
     // Sgleam handles Ctrl-C before the program starts.
-    let mut stdout = child.stdout.take().expect("the stdout of sgleam");
-    stdout.read_exact(&mut [0]).expect("read the first byte");
+    let _stdout = read_until(&mut child, "x");
     interrupt(&child);
     let status = wait_or_kill(&mut child, Duration::from_secs(10));
     assert_eq!(status.and_then(|status| status.code()), Some(1));

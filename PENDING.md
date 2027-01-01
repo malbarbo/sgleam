@@ -84,8 +84,3 @@ What is open, one line each, with where its detail lives.
 - The default features of the dependencies of `engine/Cargo.toml`, such as
   those of `thiserror`, `flate2`, `imbl` and `tar`: turn off the ones sgleam
   does not use.
-- `run_interrupt_stops_the_message_of_a_failure` in `cli/tests/cli.rs`
-  sleeps 1 s and passes too when the Ctrl-C comes before the program blocks
-  on the message of the failure, so it may not test what its name says.
-- `interrupt_run` in `cli/tests/cli.rs` reads the first line with no
-  deadline, so a program that never prints it hangs the test.
