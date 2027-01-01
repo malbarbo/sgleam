@@ -8,27 +8,14 @@ Review done by a workflow of 9 agents (6 reviewers, 3 verifiers) over:
 - stdlib: `~/projetos/gleam-stdlib-sgleam-wasm`, `sgleam-wasm`, `4c9d3fc..af0771a`;
 - sgleam: `wasm-gleam`, `a64661b28..e0bbeac5f`.
 
-All 22 items have had a commit since 2026-11-09, all on GitHub. What is left
-is under "Pendências" (pending items) in `WASM.md`. The programs that reproduce each case are in
-`/tmp/claude-1000/-home-malbarbo-projetos-sgleam/8ac4374f-6892-4b6f-8dec-cee227cfe298/scratchpad/review`
-(they may disappear on a reboot; the scenario of each item is enough to redo it).
-
-## State on 2026-11-15
-
-- Everything is on GitHub: compiler up to `eccea31c0`, stdlib up to `665358d`, sgleam
-  `wasm-gleam` up to `e397ecef6`.
-- The leftovers of the decisions below (items 12, 15 and 18) were closed as
-  pending items C, D and E of `WASM.md`. NaN and Infinity still show as
-  `NaN.0` and `Infinity.0`, an accepted difference.
-- C5 done. Measurement: with `sin`, `cos`, `atan2` and `hypot` from the `libm` crate
-  in place of glibc (via `LD_PRELOAD` in QuickJS), the 162 image snapshots
-  do not change; an error of 1e-9 in `sin` breaks 11.
-- Decision postponed to step 5 of `WASM.md`: `image_to_svg` in Gleam or in the
-  host. Gleam can do the geometry, the clipping and the XML (there was a writer
-  in Gleam before `34e61b09b`), but not text as glyph outlines,
-  `load_image` and `same_pixels`, which still need the host
-  (R13).
-- Next step: step 5 of `WASM.md`.
+All 22 items have had a commit since 2026-11-09, all on GitHub. The review
+left nothing open: the leftovers of items 12, 15 and 18 were closed by
+2026-11-15, and NaN and Infinity show as `NaN.0` and `Infinity.0`, an accepted
+difference. The branch `wasm-gleam` is now part of `main`, and sgleam no longer
+runs JavaScript (`014-remove-quickjs.md`), so a path, a command or a comparison
+with JavaScript below is of the time of the review. The programs that
+reproduced each case are gone, and the scenario of each item is enough to redo
+it.
 
 ## Fixes (2026-11-09)
 

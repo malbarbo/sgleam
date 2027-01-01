@@ -45,8 +45,6 @@ What is open, one line each, with where its detail lives.
   that `find_imports` read, and only a comment keeps it out of the page, which
   calls `empty`. `find_imports` could return the sources, and the build take
   them, so that it reads no file.
-- **wasm, documents**: bring the top of `plans/done/002-wasm-review.md` up to
-  date.
 
 ## Bugs
 
