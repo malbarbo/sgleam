@@ -129,8 +129,11 @@ holds one accessor per name the pattern bound, which matches the pattern again:
 The value has a tuple around it because a value computed once cannot be null. A
 value with a type variable, such as `[]`, is read at the type of each use. Only a
 function that the `let` has alone is made again at each type, which runs
-nothing. Any other value with a function of an open type is an error that asks
-for an annotation.
+nothing. Any other value is an error that asks for an annotation when the program
+can put a function of an open type in it, or a function that uses the open type of
+a part of the value at two types. A constructor that the program does not use does
+not count: `#(NoEv, 1)` is accepted, also when another constructor of the type has
+a function.
 
 Each input is a program of its own, and the compiler receives the function of
 the item as one whose value is computed once in the session. The

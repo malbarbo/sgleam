@@ -887,15 +887,12 @@ impl<E: Engine> Repl<E> {
         let value = Once {
             module: module.name.clone(),
             function: function.clone(),
-            value: if is_function_or_name(&assignment.value)
-                && typed.value.type_().fn_types().is_some()
-            {
-                OnceValue::Function
+            value: if is_function_or_name(&assignment.value) {
+                OnceValue::FunctionOrName
             } else {
-                OnceValue::Computed {
-                    location: typed.value.location(),
-                }
+                OnceValue::Expression
             },
+            location: typed.value.location(),
         };
         let types = bound_types(typed, names);
         // A world takes the screen until it ends, so a `let` only prints its
@@ -1044,8 +1041,8 @@ impl<E: Engine> Repl<E> {
     }
 }
 
-/// Whether `value` is only a function or a name. It can have several types, as
-/// making it again runs nothing.
+/// Whether `value` is only a `fn` or a name, so making it again runs nothing. The
+/// compiler does it for a function.
 fn is_function_or_name(value: &UntypedExpr) -> bool {
     match value {
         UntypedExpr::Fn { .. } | UntypedExpr::Var { .. } => true,
