@@ -11,7 +11,7 @@ use gleam_core::{
     build::Module,
     diagnostic::Diagnostic,
     io::FileSystemWriter as _,
-    type_::{self, ModuleInterface, Type, TypeVar, printer::Names},
+    type_::{self, ModuleInterface, Type, printer::Names},
     warning::VectorWarningEmitterIO,
     webassembly::{Once, OnceValue},
 };
@@ -845,7 +845,6 @@ impl<E: Engine> Repl<E> {
     ) -> Result<(), InputError> {
         let location = assignment.location;
         let pattern = assignment.pattern.location();
-        let value = assignment.value.location();
         let vals = &self.repl_vals;
 
         let mut bind = Source::new();
@@ -861,16 +860,7 @@ impl<E: Engine> Repl<E> {
                 &self.repl_value
             }
         };
-        if let Some(annotation) = &assignment.annotation {
-            bind.write(": ");
-            bind.copy(input, annotation.location());
-        }
-        bind.write(" = ");
-        bind.copy(input, value);
-        // What a `let assert` writes after the value: `as "message"`.
-        if value.end < location.end {
-            bind.copy(input, SrcSpan::new(value.end, location.end));
-        }
+        bind.copy(input, SrcSpan::new(pattern.end, location.end));
         // The names are for the next inputs, so none of them is unused.
         swrite!(bind, "\nlet _ = #({})\n#({whole})", names.join(", "));
 
@@ -897,7 +887,7 @@ impl<E: Engine> Repl<E> {
         let value = Once {
             module: module.name.clone(),
             function: function.clone(),
-            value: if is_function(&assignment.value) {
+            value: if is_function_or_name(&assignment.value) {
                 OnceValue::Function
             } else {
                 OnceValue::Computed {
@@ -1052,9 +1042,9 @@ impl<E: Engine> Repl<E> {
     }
 }
 
-/// Whether `value` is only a function, written there or by its name. It can have
-/// several types, as making it again runs nothing.
-fn is_function(value: &UntypedExpr) -> bool {
+/// Whether `value` is only a function or a name. It can have several types, as
+/// making it again runs nothing.
+fn is_function_or_name(value: &UntypedExpr) -> bool {
     match value {
         UntypedExpr::Fn { .. } | UntypedExpr::Var { .. } => true,
         UntypedExpr::FieldAccess { container, .. } => {
@@ -1064,23 +1054,14 @@ fn is_function(value: &UntypedExpr) -> bool {
     }
 }
 
-/// The `let` of the user in `function`, which `run_assignment` wrote.
+/// The `let` of the user in `function`, which `run_assignment` wrote with two
+/// statements after it.
 fn user_let<'a>(module: &'a Module, function: &str) -> &'a TypedAssignment {
-    // The names that the input reads are bound before it.
-    get_function(module, function)
-        .expect("the function of a let")
-        .body
-        .iter()
-        .rev()
-        .find_map(|statement| match statement {
-            Statement::Assignment(assignment)
-                if !assignment.pattern.bound_variables().is_empty() =>
-            {
-                Some(assignment)
-            }
-            _ => None,
-        })
-        .expect("a let that binds names")
+    let function = get_function(module, function).expect("the function of a let");
+    let [.., Statement::Assignment(assignment), _, _] = function.body.as_slice() else {
+        panic!("a let and two statements");
+    };
+    assignment
 }
 
 /// The types of `names`, which `assignment` binds.
@@ -1097,22 +1078,18 @@ fn bound_types(assignment: &TypedAssignment, names: &[String]) -> Vec<(EcoString
 /// `type_` with its open variables generic, as in the type of a function.
 /// Unlike `type_::generalise`, it keeps the variant that the compiler inferred.
 fn open_type(type_: &Arc<Type>) -> Arc<Type> {
-    match &**type_ {
-        Type::Var { type_: variable } => match &*variable.borrow() {
-            TypeVar::Link { type_ } => open_type(type_),
-            TypeVar::Unbound { .. } | TypeVar::Generic { .. } => type_::generalise(type_.clone()),
-        },
-        Type::Tuple { elements } => type_::tuple(elements.iter().map(open_type).collect()),
-        Type::Named { .. } => {
-            let mut type_ = type_.clone();
-            if let Type::Named { arguments, .. } = Arc::make_mut(&mut type_) {
-                for argument in arguments {
-                    *argument = open_type(argument);
-                }
+    let mut type_ = type_::collapse_links(type_.clone());
+    match Arc::make_mut(&mut type_) {
+        Type::Named {
+            arguments: inner, ..
+        }
+        | Type::Tuple { elements: inner } => {
+            for type_ in inner {
+                *type_ = open_type(type_);
             }
             type_
         }
-        Type::Fn { .. } => type_::generalise(type_.clone()),
+        Type::Var { .. } | Type::Fn { .. } => type_::generalise(type_),
     }
 }
 
