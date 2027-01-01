@@ -339,11 +339,8 @@ fn an_echo_in_an_open_let_prints_once() {
     );
     assert_eq!(session.run("n"), "1\n");
     assert_eq!(session.run("[3, ..xs]"), "[3]\n");
-    // Also when the value of another open `let` is computed again.
     session.run("let ys = xs");
     assert_eq!(session.run("[4, ..ys]"), "[4]\n");
-    // `say` belongs to the program of the closure, and not to the one that
-    // computes `zs` again.
     session.run("let f = fn(x: Int) { say(x) }");
     assert_eq!(session.run("let zs = { f(5) [] }"), "<repl>:1\n5\n[]\n");
     assert_eq!(session.run("[6, ..zs]"), "[6]\n");
@@ -354,20 +351,23 @@ fn an_echo_in_an_open_let_prints_once() {
     );
 }
 
+/// A random number shows that a use does not compute the value again.
 #[test]
-fn an_echo_prints_after_an_open_let_fails_in_a_use() {
+fn an_open_let_is_computed_once() {
     let mut session = Session::new();
-    session.run("import gleam/int");
-    // The first use at a type computes the list again, and half of the times it
-    // fails.
-    let value = "case int.random(2) { 0 -> [] _ -> panic as \"bad luck\" }";
-    let found = (0..128).any(|_| {
-        session.repl.run(&format!("let xs = {value}")).is_ok()
-            && session.repl.run("[1, ..xs]").is_err()
-    });
-    assert!(found, "no use failed");
-    session.printed();
-    assert_eq!(session.run("echo 1"), "<repl>:1\n1\n1\n");
+    session.run(
+        "import gleam/int\nimport gleam/dict.{type Dict}\nimport gleam/option.{type Option, None}",
+    );
+    session.run("fn make() { #(Ok(int.random(1_000_000_000)), [], None, dict.new()) }");
+    session.run("let value = make()");
+    let number = session.run("value.0");
+    for type_ in ["Int", "String", "Nil", "List(Float)", "fn(Int) -> Int"] {
+        session.run(&format!(
+            "fn number(v: #(Result(Int, {type_}), List({type_}), Option({type_}), \
+             Dict({type_}, {type_}))) {{ v.0 }}"
+        ));
+        assert_eq!(session.run("number(value)"), number, "{type_}");
+    }
 }
 
 /// The first program prints the values, in the memory that all the programs

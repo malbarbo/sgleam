@@ -9,8 +9,8 @@ use std::io::{self, Write};
 use super::Io;
 pub(super) use super::images::{
     answer, answer_size, close_display, image_to_svg, load_image, open_mworld, path_box,
-    print_image, prints_images, repl_place, repl_quiet, same_pixels, show_image, show_player_image,
-    sleep, text_metrics, wait_event,
+    print_image, prints_images, repl_place, same_pixels, show_image, show_player_image, sleep,
+    text_metrics, wait_event,
 };
 use super::repl_files::ReplFiles;
 use super::stack_overflow::StackOverflow;
@@ -35,7 +35,6 @@ macro_rules! sgleam_functions {
             SGLEAM "answer_size" answer_size as sgleam_answer_size();
             SGLEAM "answer" answer as sgleam_answer(buffer: i32);
             SGLEAM "repl_place" repl_place as sgleam_repl_place(file: i32, size: i32, line: i64, kind: i32);
-            SGLEAM "repl_quiet" repl_quiet as sgleam_repl_quiet(change: i32);
             SGLEAM "path_box" path_box as sgleam_path_box(commands: i32, size: i32, result: i32);
             SGLEAM "text_metrics" text_metrics as sgleam_text_metrics(text: i32, size: i32, result: i32);
             SGLEAM "load_image" load_image as sgleam_load_image(data_uri: i32, size: i32, result: i32);
@@ -115,8 +114,6 @@ pub(super) struct ProgramState {
     stack_overflow: String,
     /// The modules that the REPL wrote for the program and for the ones before.
     pub(super) repl_files: ReplFiles,
-    /// How many calls that no `echo` of the REPL shows in are running.
-    pub(super) quiet: i32,
     /// The answer of the last function of `images.rs` that has one.
     pub(super) answer: Vec<u8>,
     /// The images that the program loaded, by their numbers.
@@ -135,7 +132,6 @@ impl ProgramState {
             host: Host::new(options),
             stack_overflow: String::new(),
             repl_files: ReplFiles::default(),
-            quiet: 0,
             answer: Vec::new(),
             images: Vec::new(),
             marks: Vec::new(),

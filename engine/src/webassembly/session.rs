@@ -198,8 +198,6 @@ impl Session {
         } = program;
         let name = {
             let mut state = self.0.runtime_mut().state_mut();
-            // The last program can have failed inside a quiet call.
-            state.program.quiet = 0;
             state.programs.add(&wasm)?
         };
         let publishes = exports

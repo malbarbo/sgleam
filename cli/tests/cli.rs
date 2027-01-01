@@ -548,10 +548,7 @@ fn repl_let_of_an_annotated_generic_function() {
             k("a")
             let j = k
             j(2)
-            j == k
-            let l = [fn(x: a) -> a { x }]
-            let assert [f] = l
-            f(3)"#
+            j == k"#
         }),
         indoc! {r#"
             10
@@ -560,22 +557,56 @@ fn repl_let_of_an_annotated_generic_function() {
             #("a", 10)
             //fn(a) { ... }
             #(2, 10)
-            True
-            [//fn(a) { ... }]
-            [//fn(a) { ... }]
-            3"#
+            True"#
         }
     );
+}
+
+/// A function that the `let` has alone is made again at each type.
+#[test]
+fn repl_let_of_a_function_has_several_types() {
+    for value in ["fn(x) { [x] }", "list.wrap", "one"] {
+        let out = repl_exec(&format!(
+            "import gleam/list\nfn one(x) {{ [x] }}\nlet f = {value}\nf(1)\nf(\"a\")\n\
+             let g = f\ng(2.5)\n"
+        ));
+        let values: Vec<_> = out.lines().filter(|line| line.starts_with('[')).collect();
+        assert_eq!(values, ["[1]", "[\"a\"]", "[2.5]"], "{value}: {out}");
+    }
+}
+
+/// Any other value with a function is not, as its expression would run again.
+#[test]
+fn repl_let_of_a_function_of_an_unknown_type() {
+    for (value, type_) in [
+        ("make()", "fn(Int) -> Int"),
+        ("[fn(x) { x }]", "List(fn(Int) -> Int)"),
+        ("#(1, fn(x) { x })", "#(Int, fn(Int) -> Int)"),
+    ] {
+        let define = "fn make() { echo \"made\" fn(x) { x } }";
+        let (out, err) = run_sgleam_cmd(
+            &["repl", "-q"],
+            Some(&format!("{define}\nlet f = {value}\n")),
+        );
+        assert!(
+            err.contains("error: Function of an unknown type")
+                && err.contains("<repl>:1:9")
+                && err.contains(&format!("let f = {value}")),
+            "{err}"
+        );
+        assert!(
+            !err.contains("\"made\"") && !out.contains("\"made\""),
+            "{out}"
+        );
+        let out = repl_exec(&format!("{define}\nlet f: {type_} = {value}\nf\n"));
+        assert!(out.contains("//fn(a) { ... }"), "{out}");
+    }
 }
 
 #[test]
 fn repl_let_pattern_of_an_annotated_generic_function() {
     assert_eq!(
         repl_exec(indoc! {r#"
-            let #(p, q) = #(fn(x: a) -> a { x }, [])
-            p(1)
-            p("a")
-            [1, ..q]
             let k as v = fn(x: a) -> a { x }
             k(1)
             v("a")
@@ -584,10 +615,6 @@ fn repl_let_pattern_of_an_annotated_generic_function() {
             g(1)"#
         }),
         indoc! {r#"
-            #(//fn(a) { ... }, [])
-            1
-            "a"
-            [1]
             //fn(a) { ... }
             1
             "a"
@@ -677,7 +704,6 @@ fn repl_let_of_an_unknown_variant() {
     assert!(err.contains("Unknown record field"), "{err}");
 }
 
-/// The value is computed again for the type of the second input.
 #[test]
 fn repl_check_in_a_let_prints_once() {
     assert_eq!(

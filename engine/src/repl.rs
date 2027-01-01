@@ -6,14 +6,14 @@ use gleam_core::{
     Error,
     ast::{
         AssignName, BitArrayOption, BitArraySize, Constant, Definition, Pattern, Statement,
-        UntypedAssignment, UntypedPattern, UntypedStatement,
+        TypedAssignment, UntypedAssignment, UntypedExpr, UntypedPattern, UntypedStatement,
     },
     build::Module,
     diagnostic::Diagnostic,
     io::FileSystemWriter as _,
     type_::{self, ModuleInterface, Type, TypeVar, printer::Names},
     warning::VectorWarningEmitterIO,
-    webassembly::Once,
+    webassembly::{Once, OnceValue},
 };
 use src_span::SrcSpan;
 
@@ -167,7 +167,6 @@ pub struct Repl<E: Engine> {
     // them.
     repl_main: String,
     repl_vals: String,
-    repl_quiet: String,
     repl_value: String,
 }
 
@@ -196,7 +195,6 @@ impl<E: Engine> Repl<E> {
             repl_main: format!("repl_main_{suffix}"),
             repl_vals: format!("repl_vals_{suffix}"),
             repl_value: format!("repl_value_{suffix}"),
-            repl_quiet: format!("repl_quiet_{suffix}"),
         };
         if let Some(module) = user_module {
             repl.scope.seed_module(module);
@@ -763,16 +761,14 @@ impl<E: Engine> Repl<E> {
         } else {
             plain
         };
-        let (vals, quiet) = (&self.repl_vals, &self.repl_quiet);
+        let vals = &self.repl_vals;
         let reads = self.scope.injections(pattern, names, &[]);
         let mut code = Source::new();
         swriteln!(code, "import {from}.{{{vals}}} as _");
-        swriteln!(code, "import {HOOKS}.{{quiet as {quiet}}} as _");
         for name in names {
             swriteln!(
                 code,
-                "pub fn {name}() {{ {quiet}(fn() {{\n\
-                 {reads}let assert {pattern} = {vals}().0\n{name}\n}}) }}"
+                "pub fn {name}() {{\n{reads}let assert {pattern} = {vals}().0\n{name}\n}}"
             );
         }
         let defined = Defined {
@@ -887,10 +883,7 @@ impl<E: Engine> Repl<E> {
         code.append(&bind);
         code.write("\n}\n");
 
-        let value = Once {
-            module: module.as_str().into(),
-            function: vals.into(),
-        };
+        let function: EcoString = vals.into();
         let pattern = &input[pattern.start as usize..pattern.end as usize];
         let (vals_module, vals) = self.vals_module(&module, names, pattern);
         let src = self.module_source(&code, &Defined::default());
@@ -900,8 +893,19 @@ impl<E: Engine> Repl<E> {
             src,
             Purpose::Run,
         )?;
-        let function = value.function.clone();
-        let types = bound_types(&module, &function, names);
+        let typed = user_let(&module, &function);
+        let value = Once {
+            module: module.name.clone(),
+            function: function.clone(),
+            value: if is_function(&assignment.value) {
+                OnceValue::Function
+            } else {
+                OnceValue::Computed {
+                    location: typed.value.location(),
+                }
+            },
+        };
+        let types = bound_types(typed, names);
         // A world takes the screen until it ends, so a `let` only prints its
         // text.
         let display = Display::of(&first_type(&return_type(&module, &function)))
@@ -1048,22 +1052,42 @@ impl<E: Engine> Repl<E> {
     }
 }
 
-/// The types of `names`, which the `let` of the user binds in `function`.
-fn bound_types(module: &Module, function: &str, names: &[String]) -> Vec<(EcoString, Arc<Type>)> {
-    let function = get_function(module, function).expect("the function of a let");
+/// Whether `value` is only a function, written there or by its name. It can have
+/// several types, as making it again runs nothing.
+fn is_function(value: &UntypedExpr) -> bool {
+    match value {
+        UntypedExpr::Fn { .. } | UntypedExpr::Var { .. } => true,
+        UntypedExpr::FieldAccess { container, .. } => {
+            matches!(container.as_ref(), UntypedExpr::Var { .. })
+        }
+        _ => false,
+    }
+}
+
+/// The `let` of the user in `function`, which `run_assignment` wrote.
+fn user_let<'a>(module: &'a Module, function: &str) -> &'a TypedAssignment {
     // The names that the input reads are bound before it.
-    let variables = function
+    get_function(module, function)
+        .expect("the function of a let")
         .body
         .iter()
         .rev()
         .find_map(|statement| match statement {
-            Statement::Assignment(assignment) => {
-                Some(assignment.pattern.bound_variables()).filter(|names| !names.is_empty())
+            Statement::Assignment(assignment)
+                if !assignment.pattern.bound_variables().is_empty() =>
+            {
+                Some(assignment)
             }
             _ => None,
-        });
-    variables
+        })
         .expect("a let that binds names")
+}
+
+/// The types of `names`, which `assignment` binds.
+fn bound_types(assignment: &TypedAssignment, names: &[String]) -> Vec<(EcoString, Arc<Type>)> {
+    assignment
+        .pattern
+        .bound_variables()
         .into_iter()
         .map(|variable| (variable.name(), variable.type_))
         .filter(|(name, _)| names.iter().any(|bound| name == bound))

@@ -81,17 +81,6 @@ pub(super) fn repl_place(
     Ok(memory.write(kind, &[number])?)
 }
 
-/// Adds `change` to the number of calls that no `echo` shows in, and returns
-/// it.
-pub(super) fn repl_quiet(
-    _memory: &mut (impl Memory + ?Sized),
-    state: &mut ProgramState,
-    change: i32,
-) -> i32 {
-    state.quiet = state.quiet.saturating_add(change);
-    state.quiet
-}
-
 /// What `read` reads from the `size` bytes at `address`, with `images` as the
 /// ones that a bitmap can name.
 fn decode<T>(

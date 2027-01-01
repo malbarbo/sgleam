@@ -163,20 +163,6 @@ pub fn user_place(file: String, line: Int, in_file: fn() -> String) -> String {
   }
 }
 
-/// Calls `f`, with `repl_is_quiet` true until it returns, also for the code of
-/// an earlier program of the session.
-pub fn repl_quiet(f: fn() -> a) -> a {
-  let _ = host_repl_quiet(i32(1))
-  let value = f()
-  let _ = host_repl_quiet(i32(-1))
-  value
-}
-
-/// Returns `True` inside a call of `repl_quiet`, `False` otherwise.
-pub fn repl_is_quiet() -> Bool {
-  wasm.i32_to_int(host_repl_quiet(i32(0))) > 0
-}
-
 /// Returns `True` if `show`, which receives the encoded `image` and where to
 /// write the result, shows it, `False` otherwise.
 fn shows(image: BitArray, show: fn(I32, I32, I32) -> I32) -> Bool {
@@ -281,9 +267,6 @@ fn host_answer(_buffer: I32) -> I32
 
 @external(webassembly, "sgleam", "repl_place")
 fn host_repl_place(_file: I32, _size: I32, _line: Int, _kind: I32) -> I32
-
-@external(webassembly, "sgleam", "repl_quiet")
-fn host_repl_quiet(_change: I32) -> I32
 
 @external(webassembly, "sgleam", "path_box")
 fn host_path_box(_commands: I32, _size: I32, _box: I32) -> I32
