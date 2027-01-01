@@ -12,6 +12,10 @@ What is open, one line each, with where its detail lives.
 - **Live programming**, as in <https://nullprogram.com/blog/2014/12/23/>: change
   the code of a program that runs and keep its state. After the two above. No
   plan yet.
+- **swasm, the line of each call in a stack overflow**: a function with calls
+  on two lines shows no line. The plan is decided and waits for its start, in
+  `plans/010-offset-of-a-call.md` of swasm; its steps 3 and 4 change srepl and
+  sgleam.
 - **images, `load_image` of a known file**: each call of `bitmap_data_uri`
   decodes the data URI again, so a world that calls it in `to_image` pays for
   it at each frame. A cache by the URI in the host avoids it. Not measured.
@@ -63,10 +67,6 @@ What is open, one line each, with where its detail lives.
 - **Coverage, what was left out**: a `:coverage` command in the terminal REPL,
   the export to LCOV, and the marks in the replay of a simplecode recording
   ("What landed" of `plans/done/007-coverage.md`).
-- **swasm, the line of each call in a stack overflow**: the fast interpreter
-  has no map from its code to the offsets of the module, so a function with
-  calls on two lines shows no line. The map is a change in swasm ("Options
-  weighed" of `plans/done/008-wamr.md`).
 
 ## Upstream bugs
 
