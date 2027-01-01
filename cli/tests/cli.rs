@@ -539,6 +539,23 @@ fn repl_function_equality() {
 }
 
 #[test]
+fn repl_type_without_constructors() {
+    assert_eq!(
+        repl_exec(indoc! {"
+            type Foo
+            type State { Idle Busy(Foo) }
+            fn nothing() -> List(Foo) { [] }
+            nothing()
+            let s = Idle"
+        }),
+        indoc! {"
+            []
+            Idle"
+        }
+    );
+}
+
+#[test]
 fn repl_let_annotation() {
     assert_eq!(
         repl_exec(indoc! {"
