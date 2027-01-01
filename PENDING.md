@@ -9,6 +9,9 @@ What is open, one line each, with where its detail lives.
 - **A system of effects**: with it a program can handle a failure, such as a
   stdin that cannot be read, which today ends the program with an error. The
   user wants it in the future. No plan yet.
+- **Live programming**, as in <https://nullprogram.com/blog/2014/12/23/>: change
+  the code of a program that runs and keep its state. After the two above. No
+  plan yet.
 - **images, `load_image` of a known file**: each call of `bitmap_data_uri`
   decodes the data URI again, so a world that calls it in `to_image` pays for
   it at each frame. A cache by the URI in the host avoids it. Not measured.
@@ -57,7 +60,6 @@ What is open, one line each, with where its detail lives.
 
 ## Waiting for a decision
 
-- **Live programming**, as in <https://nullprogram.com/blog/2014/12/23/>.
 - **Coverage, what was left out**: a `:coverage` command in the terminal REPL,
   the export to LCOV, and the marks in the replay of a simplecode recording
   ("What landed" of `plans/done/007-coverage.md`).
