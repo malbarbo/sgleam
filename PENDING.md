@@ -48,11 +48,6 @@ What is open, one line each, with where its detail lives.
   so after `let o = Error(Nil)`, `random.shuffle_returns([o], [o])` is not equal to
   the same call at `List(Result(Int, Nil))`. Found by a reviewer of
   `plans/done/015-let-in-the-repl.md`.
-- **repl, a `let` whose print does not end**: a Ctrl-C while the value prints
-  leaves the name unbound, or with its earlier value, as `run_assignment` of
-  `engine/src/repl.rs` computes and prints in one program and the session keeps
-  the value only if that program ends. A second program for the print would
-  solve it, and each `let` would pay for it.
 - **repl, the memory of a long session**: `State::run` of
   `engine/src/webassembly/repl.rs` keeps the module of every expression, about
   27 kB for `1 + 2`. One that computes no value could go after its run.

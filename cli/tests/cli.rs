@@ -4719,7 +4719,13 @@ fn repl_runs_a_world_that_an_earlier_input_made() {
 /// Ctrl-C when it prints `"started"`, and gives what it prints after that.
 #[cfg(unix)]
 fn interrupt_repl(source: &str, inputs: &str) -> String {
-    use std::io::{BufRead, BufReader, Read, Write};
+    interrupt_repl_after("\"started\"\n", source, inputs)
+}
+
+/// As `interrupt_repl`, with the Ctrl-C after the text `start`.
+#[cfg(unix)]
+fn interrupt_repl_after(start: &str, source: &str, inputs: &str) -> String {
+    use std::io::{Read, Write};
     use std::process::Stdio;
 
     let (_dir, mut child) = spawn_sgleam(
@@ -4733,21 +4739,26 @@ fn interrupt_repl(source: &str, inputs: &str) -> String {
     stdin
         .write_all(inputs.as_bytes())
         .expect("write the session");
-    let mut stdout = BufReader::new(child.stdout.take().expect("the stdout of sgleam"));
-    let mut line = String::new();
-    while line != "\"started\"\n" {
-        line.clear();
-        let size = stdout.read_line(&mut line).expect("read a line");
-        assert_ne!(size, 0, "sgleam ended before the loop");
+    let mut stdout = child.stdout.take().expect("the stdout of sgleam");
+    let mut printed = vec![];
+    while !printed.ends_with(start.as_bytes()) {
+        let mut byte = [0];
+        stdout
+            .read_exact(&mut byte)
+            .expect("sgleam ended before the start");
+        printed.extend(byte);
     }
     interrupt(&child);
     drop(stdin);
+    let reader = std::thread::spawn(move || {
+        let mut rest = String::new();
+        stdout.read_to_string(&mut rest).expect("read the stdout");
+        rest
+    });
     let status = wait_or_kill(&mut child, std::time::Duration::from_secs(30))
         .expect("sgleam did not end after Ctrl-C");
-    let mut rest = String::new();
-    stdout.read_to_string(&mut rest).expect("read the stdout");
     assert_eq!(status.code(), Some(0));
-    rest
+    reader.join().expect("the rest of the stdout")
 }
 
 #[cfg(unix)]
@@ -4780,6 +4791,33 @@ fn repl_goes_on_after_an_interrupt_of_a_print() {
         "let x = 1\n{ let l = ones() echo \"started\" l }\nx\n",
     );
     assert_eq!(rest, "1\n");
+}
+
+/// The text has 9 MB, which the pipe does not hold, so the print waits for the test
+/// to read it when the Ctrl-C comes.
+#[cfg(unix)]
+#[test]
+fn repl_keeps_the_value_of_a_let_after_an_interrupt_of_its_print() {
+    let rest = interrupt_repl_after(
+        "[1, 1, ",
+        indoc! {"
+            import gleam/list
+
+            pub fn ones() -> List(Int) {
+              list.repeat(1, 3_000_000)
+            }
+
+            pub fn size(items: List(Int)) -> Int {
+              list.length(items)
+            }
+        "},
+        "let x = [0]\nlet x = ones()\nsize(x)\n",
+    );
+    assert!(
+        rest.ends_with("\n3000000\n"),
+        "{}",
+        &rest[rest.len().saturating_sub(200)..]
+    );
 }
 
 /// Runs `inputs` in `sgleam repl`, with a function `overflow` that overflows the

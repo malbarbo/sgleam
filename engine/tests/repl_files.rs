@@ -71,6 +71,7 @@ fn the_runtime_is_told_of_the_modules_it_can_reach() {
             "src/repl1.gleam",
             "src/repl4.gleam",
             "src/repl4_1.gleam",
+            "src/repl4_1_value.gleam",
             "src/repl4_1_main.gleam",
             "src/repl5_1.gleam",
             "src/repl5_1_main.gleam"

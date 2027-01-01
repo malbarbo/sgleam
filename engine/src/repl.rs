@@ -678,13 +678,13 @@ impl<E: Engine> Repl<E> {
         format!("[{}]", names.join(", "))
     }
 
-    /// Compiles and runs the module whose `main` is `show`, an
-    /// expression that calls `function` of `module`, with the import that it
-    /// needs. It has nothing else of the session, so no name in it can clash
-    /// with a name the input took.
+    /// Compiles and runs the module whose `main` is `show`, an expression that
+    /// calls `function` of `module`, which the engine has, with the import that it
+    /// needs. It has nothing else of the session, so no name in it can clash with a
+    /// name the input took.
     fn run_value(
         &mut self,
-        module: Module,
+        module: &str,
         function: &str,
         (import, show): (&str, String),
         computes: Option<Once>,
@@ -692,12 +692,12 @@ impl<E: Engine> Repl<E> {
         let mut src = Source::new();
         swrite!(
             src,
-            "import {from}.{{{function}}} as _\n{import}\n\
+            "import {module}.{{{function}}} as _\n{import}\n\
              pub fn {MAIN}() {{\n  {show}\n}}\n",
-            from = module.name,
         );
-        self.engine.add_modules(vec![module]);
-        let name = format!("{}_main", self.module_name());
+        // A `let` runs two programs, and each one needs a name of its own.
+        let kind = if computes.is_some() { "value" } else { "main" };
+        let name = format!("{}_{kind}", self.module_name());
         let module = self.compile(&name, src, Purpose::Run)?;
         self.engine.add_modules(vec![module]);
         self.run_module(&name, computes);
@@ -832,7 +832,9 @@ impl<E: Engine> Repl<E> {
         let module = self.compile_main(body, Purpose::Run)?;
         let main = self.repl_main.clone();
         let show = show(self, &return_type(&module, &main), &format!("{main}()"));
-        self.run_value(module, &main, show, None)
+        let name = module.name.clone();
+        self.engine.add_modules(vec![module]);
+        self.run_value(&name, &main, show, None)
     }
 
     /// Binds what the pattern of `assignment` binds. Gleam has no value at module
@@ -904,13 +906,21 @@ impl<E: Engine> Repl<E> {
         let display = Display::of(&first_type(&return_type(&module, &function)))
             .filter(|display| !display.takes_screen());
         let show = self.show_value(display, &format!("{function}().0"));
-        self.run_value(module, &function, show, Some(value.clone()))?;
+        let compute = ("", format!("let _ = {function}()\n  Nil"));
+        let name = module.name.clone();
+        self.engine.add_modules(vec![module]);
+        // The print is a program of its own, as the session only keeps the value of
+        // a program that ends, and a Ctrl-C can stop the print.
+        self.run_value(&name, &function, compute, Some(value.clone()))?;
 
         if !self.engine.has_value(&value) {
             // The value raised before the run could remember it, so nothing
             // binds.
             return Ok(());
         }
+        let elapsed = self.elapsed;
+        self.run_value(&name, &function, show, None)?;
+        self.elapsed += elapsed;
 
         self.keep_types(&vals_module, types);
         for name in names {
