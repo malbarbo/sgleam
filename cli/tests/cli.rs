@@ -4912,8 +4912,9 @@ fn repl_goes_on_after_an_interrupt_of_a_print() {
     assert_eq!(rest, "1\n");
 }
 
-/// The text has 9 MB, which the pipe does not hold, so the print waits for the test
-/// to read it when the Ctrl-C comes.
+/// The text has 300 kB, which the pipe does not hold, so the print waits for the
+/// test to read it when the Ctrl-C comes. A longer one can take more than the 30 s
+/// of `read_until` in a slow machine.
 #[cfg(unix)]
 #[test]
 fn repl_keeps_the_value_of_a_let_after_an_interrupt_of_its_print() {
@@ -4923,7 +4924,7 @@ fn repl_keeps_the_value_of_a_let_after_an_interrupt_of_its_print() {
             import gleam/list
 
             pub fn ones() -> List(Int) {
-              list.repeat(1, 3_000_000)
+              list.repeat(1, 100_000)
             }
 
             pub fn size(items: List(Int)) -> Int {
@@ -4933,7 +4934,7 @@ fn repl_keeps_the_value_of_a_let_after_an_interrupt_of_its_print() {
         "let x = [0]\nlet x = ones()\nsize(x)\n",
     );
     assert!(
-        rest.ends_with("\n3000000\n"),
+        rest.ends_with("\n100000\n"),
         "{}",
         &rest[rest.len().saturating_sub(200)..]
     );
