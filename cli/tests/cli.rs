@@ -5822,3 +5822,30 @@ fn repl_reports_a_history_it_cannot_save() {
     assert_eq!(out, "2\n");
     assert!(err.contains("history"), "stderr: {err:?}");
 }
+
+/// What `command` shows on stderr for `source` in the file `name`, which does not
+/// compile.
+fn compile_error(command: &str, name: &str, source: &str) -> String {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    std::fs::write(dir.path().join(name), source).expect("the program");
+    let output = sgleam()
+        .current_dir(dir.path())
+        .args([command, name])
+        .output()
+        .expect("run sgleam");
+    assert!(!output.status.success(), "{command} {name} passes");
+    String::from_utf8(output.stderr).expect("utf-8 stderr")
+}
+
+/// The name of the file comes before the one of `sgleam/image` or after it, as the
+/// compiler takes the modules of a package in the order of their names.
+#[test]
+fn a_missing_import_of_the_library_has_a_hint_in_every_file() {
+    for name in ["a.gleam", "z.gleam"] {
+        let error = compile_error("run", name, "pub fn main() {\n  image.circle(1, 2)\n}\n");
+        assert!(
+            error.contains("Did you mean to import `sgleam/image`?"),
+            "{name}: {error}"
+        );
+    }
+}

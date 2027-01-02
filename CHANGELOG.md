@@ -14,6 +14,7 @@
 - A program that keeps more than 1 GiB of memory ends with "Out of memory"
 - A value of any depth prints, with no "Stack overflow"
 - A stack overflow shows each function of the recursion once, with the lines of its calls
+- An error about a module of sgleam that was not imported, such as `sgleam/image`, suggests the import in every file
 
 ## 0.10.0 (2026-11-25)
 

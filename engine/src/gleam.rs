@@ -26,7 +26,7 @@ use gleam_core::{
 };
 use src_span::SrcSpan;
 use std::{
-    collections::{HashSet, VecDeque},
+    collections::{BTreeMap, HashSet, VecDeque},
     io::Read,
     path::PathBuf,
     rc::Rc,
@@ -44,42 +44,99 @@ use crate::{
 pub struct Project {
     pub fs: InMemoryFileSystem,
     /// The interfaces of the modules that are compiled and have no source in
-    /// `source`: the ones of the stdlib, at least.
+    /// `source`: the ones of the two libraries, at least.
     compiled: imbl::HashMap<EcoString, ModuleInterface>,
     /// One generator for every package, as an interface keeps the ids of its
     /// type variables and the next package must not reuse them.
     ids: UniqueIdGenerator,
 }
 
+/// The sources of the two libraries, by the name of the module.
+struct Libraries {
+    stdlib: BTreeMap<EcoString, String>,
+    sgleam: BTreeMap<EcoString, String>,
+}
+
+impl Libraries {
+    fn read() -> Libraries {
+        let sgleam = crate::SgleamLib::iter().map(|path| {
+            let file = crate::SgleamLib::get(&path).expect("Read an embedded sgleam file");
+            let source = std::str::from_utf8(&file.data).expect("An embedded sgleam file is utf8");
+            (module_name(&path), source.to_string())
+        });
+        Libraries {
+            stdlib: read_tar(GLEAM_STDLIB).expect("Extract stdlib"),
+            sgleam: sgleam.collect(),
+        }
+    }
+}
+
+/// The name of the module of the file `path` of a library.
+fn module_name(path: &str) -> EcoString {
+    path.strip_suffix(".gleam")
+        .expect("A library has only gleam files")
+        .into()
+}
+
 /// The target of every program.
 pub(crate) const TARGET: Target = Target::WebAssembly;
 
 impl Project {
-    /// A project with the library of sgleam, and the modules of the stdlib.
+    /// A project with the stdlib and the library of sgleam compiled, and their
+    /// modules.
     fn new() -> (Project, Vec<Module>) {
         let mut project = Project {
             fs: InMemoryFileSystem::new(),
             compiled: imbl::HashMap::new(),
             ids: UniqueIdGenerator::new(),
         };
+        let modules = project.compile_libraries(&Libraries::read());
+        (project, modules)
+    }
 
-        extract_tar(
-            &mut project.fs,
-            GLEAM_STDLIB,
-            format!("{}/src", Project::stdlib_root()).as_ref(),
-        )
-        .expect("Extract stdlib");
-
-        for path in crate::SgleamLib::iter() {
-            let file = crate::SgleamLib::get(&path).expect("Read an embedded sgleam file");
-            let content = std::str::from_utf8(&file.data).expect("An embedded sgleam file is utf8");
-            project.write_source(&path, content);
+    /// Compiles `libraries`, and returns their modules. Their warnings are not
+    /// the user's.
+    fn compile_libraries(&mut self, libraries: &Libraries) -> Vec<Module> {
+        // The stdlib is its own package, as only `gleam_stdlib` can call the
+        // builtins of the webassembly backend.
+        let stdlib = PackageConfig {
+            name: "gleam_stdlib".into(),
+            target: TARGET,
+            ..Default::default()
+        };
+        // The library of sgleam has the name of the user's package. It compiles
+        // before the files of the user, so that an error in them can suggest any
+        // module of it.
+        let packages = [
+            (stdlib, Project::stdlib_root(), &libraries.stdlib),
+            (
+                self.user_config(),
+                Project::library_root(),
+                &libraries.sgleam,
+            ),
+        ];
+        let mut modules = vec![];
+        for (config, root, sources) in packages {
+            for (name, source) in sources {
+                let path = root.join("src").join(format!("{name}.gleam"));
+                self.fs
+                    .write(&path, source)
+                    .expect("Write a file in memory");
+            }
+            let mut interfaces = self.compiled_modules();
+            let compiled = self
+                .compile_package(
+                    &config,
+                    root,
+                    &root.join("build"),
+                    Rc::new(NullWarningEmitterIO),
+                    &mut interfaces,
+                )
+                .expect("Compile a library");
+            self.compiled = interfaces;
+            modules.extend(compiled);
         }
-
-        let mut interfaces = imbl::HashMap::new();
-        let stdlib = project.compile_stdlib(&mut interfaces);
-        project.compiled = interfaces;
-        (project, stdlib)
+        modules
     }
 
     fn root() -> &'static Utf8Path {
@@ -98,11 +155,11 @@ impl Project {
         "/stdlib".into()
     }
 
-    fn stdlib_out() -> &'static Utf8Path {
-        "/gleam_stdlib".into()
+    fn library_root() -> &'static Utf8Path {
+        "/library".into()
     }
 
-    /// The interfaces of the stdlib modules, and of the others that have no
+    /// The interfaces of the library modules, and of the others that have no
     /// source to compile, which a compilation of the user's package starts from.
     pub fn compiled_modules(&self) -> imbl::HashMap<EcoString, ModuleInterface> {
         self.compiled.clone()
@@ -166,26 +223,6 @@ impl Project {
                 }
             })
             .collect()
-    }
-
-    /// The stdlib is its own package, as only `gleam_stdlib` can call the
-    /// builtins of the webassembly backend. Its warnings are not the user's.
-    fn compile_stdlib(
-        &self,
-        interfaces: &mut imbl::HashMap<EcoString, ModuleInterface>,
-    ) -> Vec<Module> {
-        self.compile_package(
-            &PackageConfig {
-                name: "gleam_stdlib".into(),
-                target: TARGET,
-                ..Default::default()
-            },
-            Project::stdlib_root(),
-            Project::stdlib_out(),
-            Rc::new(NullWarningEmitterIO),
-            interfaces,
-        )
-        .expect("Compile the stdlib")
     }
 
     pub fn compile_with_modules(
@@ -710,25 +747,22 @@ fn validate_path(path: &Utf8Path) -> bool {
     true
 }
 
-fn extract_tar(fs: &mut InMemoryFileSystem, data: &[u8], dir: &Utf8Path) -> Result<(), Box<Error>> {
-    let decoder = GzDecoder::new(data);
-    let mut arch = Archive::new(decoder);
-    let mut buf = vec![];
+/// The source of each module in the compressed tar `data`.
+fn read_tar(data: &[u8]) -> Result<BTreeMap<EcoString, String>, Box<Error>> {
+    let mut arch = Archive::new(GzDecoder::new(data));
+    let mut sources = BTreeMap::new();
     for entry in arch.entries().map_err(to_error_stdio)? {
         let mut entry = entry.map_err(to_error_stdio)?;
-        let is_dir = entry.header().entry_type().is_dir();
-        let entry_path = entry.path().map_err(to_error_stdio)?.into_owned();
-        let entry_path = Utf8PathBuf::from_path_buf(entry_path).map_err(to_error_nonutf8_path)?;
-        let path = Utf8PathBuf::from(format!("{dir}/{entry_path}"));
-        if is_dir {
-            fs.mkdir(&path)?;
-        } else {
-            buf.clear();
-            entry.read_to_end(&mut buf).map_err(to_error_stdio)?;
-            fs.write_bytes(&path, &buf)?;
+        if entry.header().entry_type().is_dir() {
+            continue;
         }
+        let path = entry.path().map_err(to_error_stdio)?.into_owned();
+        let path = Utf8PathBuf::from_path_buf(path).map_err(to_error_nonutf8_path)?;
+        let mut source = String::new();
+        entry.read_to_string(&mut source).map_err(to_error_stdio)?;
+        let _ = sources.insert(module_name(path.as_str()), source);
     }
-    Ok(())
+    Ok(sources)
 }
 
 fn to_error_stdio(err: std::io::Error) -> Error {
