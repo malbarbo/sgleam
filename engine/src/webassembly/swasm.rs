@@ -60,8 +60,8 @@ pub(super) fn runtime(state: State) -> Result<Runtime, SgleamError> {
 }
 
 /// Returns the function that a tick calls to stop the code of `runtime` after
-/// an interrupt. It stops the code at each tick, as a program can clear an
-/// exception at the moment that this one comes.
+/// an interrupt. It stops the code at each tick, as the next program of a
+/// session clears the stop, and the interrupt lasts.
 fn stop_if_interrupted(runtime: &Runtime) -> impl FnMut() + Send + 'static {
     let stop = runtime.stopper();
     move || {

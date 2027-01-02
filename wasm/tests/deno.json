@@ -9,7 +9,7 @@
     "sinteract/": "https://raw.githubusercontent.com/malbarbo/sinteract/c16b45b7f5be4759003f68ec375bb753d7515ce7/web/src/",
     // The host of the modules that the engine makes for the WebAssembly target,
     // at the revision that Cargo.lock names.
-    "srepl/": "https://raw.githubusercontent.com/malbarbo/srepl/2ce5c8c5fa7a0c17ef653563030f2853d0c72c67/web/",
+    "srepl/": "https://raw.githubusercontent.com/malbarbo/srepl/70f5bcb8b7864fab6814c25fa650fa7af2a95416/web/",
     "capnp-es": "npm:capnp-es@0.0.16",
     // The assertions of the tests.
     "@std/assert": "jsr:@std/assert@^1.0.19"

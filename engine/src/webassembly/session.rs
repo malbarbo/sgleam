@@ -386,6 +386,7 @@ mod tests {
             let body = body.replace("$self", &format!("${name}"));
             let wat = format!(
                 r#"(module ${module} {TYPE}
+                    (global $calls (mut i32) (i32.const 0))
                     (func ${name} (type $t) {body})
                     (elem declare func ${name})
                     (global (export "{name}") (ref null $t) (ref.func ${name}))
@@ -427,21 +428,17 @@ mod tests {
         check_value(&mut session, "after");
     }
 
-    /// swasm takes stack for a tail call to another program.
+    /// Each program makes half of a million calls.
     #[test]
-    fn tail_calls_between_two_programs_overflow_the_stack() {
+    fn tail_calls_between_two_programs_take_no_stack() {
         let (mut session, out) = session();
-        session.run(program(VALUE, &["value"])).expect("the value");
         let result = call_between_programs(
             &mut session,
-            "(return_call_ref $t (ref.func $self) (local.get 0))",
+            "(if (i32.eq (global.get $calls) (i32.const 500000)) (then (return (i32.const 0))))
+             (global.set $calls (i32.add (global.get $calls) (i32.const 1)))
+             (return_call_ref $t (ref.func $self) (local.get 0))",
         );
-        assert!(
-            matches!(result, Err(SgleamError::UserProgramFailed)),
-            "{result:?}"
-        );
-        assert!(out.text().starts_with("Stack overflow\n"), "{}", out.text());
-        check_value(&mut session, "after");
+        assert!(result.is_ok(), "{result:?} {}", out.text());
     }
 
     /// A list of a million numbers, which the start of a program makes. The

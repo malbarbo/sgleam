@@ -4225,7 +4225,7 @@ dependencies = [
 [[package]]
 name = "srepl"
 version = "0.1.0"
-source = "git+https://github.com/malbarbo/srepl.git?branch=main#2ce5c8c5fa7a0c17ef653563030f2853d0c72c67"
+source = "git+https://github.com/malbarbo/srepl.git?branch=main#70f5bcb8b7864fab6814c25fa650fa7af2a95416"
 dependencies = [
  "libc",
  "swasm",
@@ -4303,10 +4303,9 @@ dependencies = [
 [[package]]
 name = "swasm"
 version = "0.1.0"
-source = "git+https://github.com/malbarbo/swasm?rev=e1487bb83d95c0236f3dc4a139c81ec673d039e5#e1487bb83d95c0236f3dc4a139c81ec673d039e5"
+source = "git+https://github.com/malbarbo/swasm?rev=33df20e3324afb2447bdcf7e993b2292e00322b4#33df20e3324afb2447bdcf7e993b2292e00322b4"
 dependencies = [
  "cc",
- "wasmparser 0.254.2",
 ]
 
 [[package]]
