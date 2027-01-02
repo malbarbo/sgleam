@@ -234,5 +234,7 @@ Each test is seen failing first. A test of the set fails when its entry is taken
 
 - `make check`, `make test`, `make test-wasm-cli` and the ignored tests passed. No browser
   was opened.
-- Left out, in `PENDING.md`: the second compilation only for the errors that need it, the
-  libraries analysed in the build, the runtime of the compiler, and the constants.
+- Left out, in `PENDING.md`: the libraries analysed in the build, the runtime of the
+  compiler, and the constants.
+- Every error compiles a second time, 72 ms in `sgleam check`, and not only an unknown
+  module. The user decided that a faster error is not needed.

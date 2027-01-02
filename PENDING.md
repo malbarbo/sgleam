@@ -56,11 +56,6 @@ What is open, one line each, with where its detail lives.
 - **repl, the memory of a long session**: `State::run` of
   `engine/src/webassembly/repl.rs` keeps the module of every expression, about
   27 kB for `1 + 2`. One that computes no value could go after its run.
-- **engine, the cost of an error**: a file that does not compile is compiled again
-  with every module of the libraries, for the modules that the error suggests. Only
-  an unknown module seems to need it, and not a wrong type, for example. In `sgleam
-  check` an error takes 72 ms, and a program without one 2 to 50 ("What landed" of
-  `plans/done/017-analyse-only-the-modules-used.md`).
 - **engine, the libraries analysed in the build of sgleam**: the REPL, the page and every
   program would load them and not analyse them. The typed bodies of the functions
   have no serialization in the compiler, and the time to load them is not known
