@@ -61,10 +61,6 @@ What is open, one line each, with where its detail lives.
 - **repl, the memory of a long session**: `State::run` of
   `engine/src/webassembly/repl.rs` keeps the module of every expression, about
   27 kB for `1 + 2`. One that computes no value could go after its run.
-- **engine, the build reads files**: `WebAssemblyBuild::new` reads again each file
-  that `find_imports` read, and only a comment keeps it out of the page, which
-  calls `empty`. `find_imports` could return the sources, and the build take
-  them, so that it reads no file.
 
 ## Bugs
 

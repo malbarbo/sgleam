@@ -17,7 +17,7 @@ use engine::{
     engine::Engine,
     error::{SgleamError, color_stdout, show_error},
     format,
-    gleam::{self, WebAssemblyBuild, find_imports},
+    gleam::{self, UserFiles, WebAssemblyBuild, find_imports},
     host::{DisplayMode, HostOptions, check_display},
     repl::Repl,
     shell::{self, Arg, Command as ShellCommand, Outcome, Status, welcome_message},
@@ -300,13 +300,13 @@ fn user_modules(files: Vec<String>) -> Result<Vec<Utf8PathBuf>, SgleamError> {
 }
 
 /// The file that a command names, with the files that it imports.
-fn with_imports(file: String) -> Result<Vec<Utf8PathBuf>, SgleamError> {
+fn with_imports(file: String) -> Result<UserFiles, SgleamError> {
     Ok(find_imports(vec![user_module(file)?])?)
 }
 
 /// The file that a REPL loads, if any, with the files that it imports.
-fn file_to_load(file: Option<String>) -> Result<Vec<Utf8PathBuf>, SgleamError> {
-    file.map_or(Ok(vec![]), with_imports)
+fn file_to_load(file: Option<String>) -> Result<UserFiles, SgleamError> {
+    file.map_or(Ok(UserFiles::default()), with_imports)
 }
 
 fn make_relative_to_current_dir(path: Utf8PathBuf) -> Result<Utf8PathBuf, SgleamError> {

@@ -6,7 +6,10 @@
 use camino::Utf8PathBuf;
 
 use engine::{
-    error::SgleamError, gleam::WebAssemblyBuild, host::HostOptions, webassembly::run_main,
+    error::SgleamError,
+    gleam::{WebAssemblyBuild, find_imports},
+    host::HostOptions,
+    webassembly::run_main,
 };
 
 #[test]
@@ -17,7 +20,8 @@ fn an_absolute_path_names_no_module() {
     ));
     assert!(path.exists(), "{path} is the file this test runs on");
 
-    let build = WebAssemblyBuild::new(&[path]).expect("compile the library");
+    let files = find_imports(vec![path]).expect("read the file");
+    let build = WebAssemblyBuild::new(&files).expect("compile the library");
     assert!(matches!(
         run_main(&build, HostOptions::default(), &[]),
         Err(SgleamError::NotAModule { .. })

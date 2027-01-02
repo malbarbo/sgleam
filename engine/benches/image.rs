@@ -33,8 +33,8 @@ fn main() {
 
     for case in cases {
         println!("# {case}");
-        let paths = find_imports(vec![case.clone()]).expect("the imports of the case");
-        let build = WebAssemblyBuild::new(&paths).expect("compile the case");
+        let files = find_imports(vec![case.clone()]).expect("the imports of the case");
+        let build = WebAssemblyBuild::new(&files).expect("compile the case");
         if let Err(err) = run_main(&build, HostOptions::default(), &[]) {
             println!("{case} failed: {err}");
         }

@@ -147,16 +147,25 @@ impl Project {
             .expect("Set modification time of a file in memory")
     }
 
-    /// Returns the name of the module the file becomes: its path, minus the
-    /// `.gleam`.
-    pub fn copy_file_to_source(&mut self, input: &Utf8Path) -> Result<EcoString, Box<Error>> {
-        let content =
-            std::fs::read_to_string(input).map_err(|err| read_error(input.into(), err))?;
-        // A module name always separates with `/`, and on Windows a path does
-        // not.
-        let path = input.as_str().replace('\\', "/");
-        self.write_source(&path, &content);
-        Ok(path.strip_suffix(".gleam").unwrap_or(&path).into())
+    /// Writes each of `files`, and prints why one cannot be a module.
+    fn write_user_files(&mut self, files: &UserFiles) -> Vec<File> {
+        files
+            .0
+            .iter()
+            .map(|(path, source)| {
+                let module = validate_path(path).then(|| {
+                    // A module name always separates with `/`, and on Windows
+                    // a path does not.
+                    let name = path.as_str().replace('\\', "/");
+                    self.write_source(&name, source);
+                    name.strip_suffix(".gleam").unwrap_or(&name).into()
+                });
+                File {
+                    path: path.clone(),
+                    module,
+                }
+            })
+            .collect()
     }
 
     /// The stdlib is its own package, as only `gleam_stdlib` can call the
@@ -395,14 +404,19 @@ pub(crate) fn is_builtin_module(module: &str) -> bool {
     RESERVED.contains(&head)
 }
 
+/// The files of the user, each as a path and the source that it had when it was
+/// read.
+#[derive(Default)]
+pub struct UserFiles(Vec<(Utf8PathBuf, String)>);
+
 /// The files of `paths` and of every module they import, directly or not.
-pub fn find_imports(paths: Vec<Utf8PathBuf>) -> Result<Vec<Utf8PathBuf>, Box<gleam_core::Error>> {
-    let mut files: Vec<Utf8PathBuf> = vec![];
+pub fn find_imports(paths: Vec<Utf8PathBuf>) -> Result<UserFiles, Box<gleam_core::Error>> {
+    let mut files: Vec<(Utf8PathBuf, String)> = vec![];
     // A path an import led to is only a guess at where the module sits, so it
     // may be missing. The path the caller gave may not be missing.
     let mut pending: VecDeque<_> = paths.into_iter().map(|path| (path, true)).collect();
     while let Some((path, given)) = pending.pop_front() {
-        if files.contains(&path) {
+        if files.iter().any(|(seen, _)| *seen == path) {
             continue;
         }
 
@@ -414,9 +428,8 @@ pub fn find_imports(paths: Vec<Utf8PathBuf>) -> Result<Vec<Utf8PathBuf>, Box<gle
             Err(err) => return Err(read_error(path, err).into()),
         };
 
-        files.push(path.clone());
-
-        let parsed = parse(path, &src)?;
+        let parsed = parse(path.clone(), &src)?;
+        files.push((path, src));
 
         for definition in &parsed.module.definitions {
             let gleam_core::ast::Definition::Import(import) = &definition.definition else {
@@ -431,7 +444,7 @@ pub fn find_imports(paths: Vec<Utf8PathBuf>) -> Result<Vec<Utf8PathBuf>, Box<gle
             pending.push_back((path, false));
         }
     }
-    Ok(files)
+    Ok(UserFiles(files))
 }
 
 /// Parses `src` and drops its warnings.
@@ -495,28 +508,13 @@ impl Built {
     }
 }
 
-/// Compiles `paths`, and shows the warnings, without running anything. A path
+/// Compiles `files`, and shows the warnings, without running anything. A path
 /// that is not a module is an error.
-pub fn check(paths: &[Utf8PathBuf]) -> Result<(), SgleamError> {
-    let build = WebAssemblyBuild::new(paths)?;
-    crate::program::user_modules(paths, build.built())?;
+pub fn check(files: &UserFiles) -> Result<(), SgleamError> {
+    let build = WebAssemblyBuild::new(files)?;
+    let paths: Vec<_> = files.0.iter().map(|(path, _)| path.clone()).collect();
+    crate::program::user_modules(&paths, build.built())?;
     Ok(())
-}
-
-/// Copies each file of `paths` to `project`.
-fn copy_files(project: &mut Project, paths: &[Utf8PathBuf]) -> Result<Vec<File>, Box<Error>> {
-    paths
-        .iter()
-        .map(|path| {
-            let module = validate_path(path)
-                .then(|| project.copy_file_to_source(path))
-                .transpose()?;
-            Ok(File {
-                path: path.clone(),
-                module,
-            })
-        })
-        .collect()
 }
 
 /// The user's files compiled for WebAssembly, from which a program is made.
@@ -530,15 +528,13 @@ pub struct WebAssemblyBuild {
 }
 
 impl WebAssemblyBuild {
-    pub fn new(paths: &[Utf8PathBuf]) -> Result<WebAssemblyBuild, Box<Error>> {
+    pub fn new(files: &UserFiles) -> Result<WebAssemblyBuild, Box<Error>> {
         let (mut project, modules) = Project::new();
-        let files = copy_files(&mut project, paths)?;
+        let files = project.write_user_files(files);
         WebAssemblyBuild::build(project, modules, files, false)
     }
 
-    /// The build of no file. The page calls it and not `new`, as the code that reads
-    /// a file makes the libc look for the directories of the host, which the page
-    /// does not have.
+    /// The build of no file.
     pub fn empty() -> Result<WebAssemblyBuild, Box<Error>> {
         let (project, modules) = Project::new();
         WebAssemblyBuild::build(project, modules, vec![], false)
