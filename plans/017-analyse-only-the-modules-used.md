@@ -1,6 +1,9 @@
 # Analyse only the modules that a program uses
 
-Status: reviewed
+Status: in progress, from 93749c611
+
+The user approved it on 2027-01-01, with `sgleam check` in it and the hint for a module of
+sgleam in every file.
 
 A subagent reviewed the draft of f06f663d5 with a prototype of the whole design. It
 checked the set of modules, the output of about 1,770 runs against the one of today,
@@ -200,9 +203,3 @@ Each test is seen failing first. A test of the set fails when its entry is taken
 5. `make check`, `make test`, `make test-wasm-cli`, the ignored tests, and the table above
    again.
 6. `PENDING.md`: the serialization, the runtime and the constants as later steps.
-
-## Open decisions
-
-- **The hint for a module of sgleam in every file**, see "The errors". It is a change of
-  what the user reads. To keep the output of today, the library has to stay in the
-  compilation of the user, and then an error costs 119 ms. Recommended: take the change.
