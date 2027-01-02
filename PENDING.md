@@ -16,6 +16,11 @@ What is open, one line each, with where its detail lives.
   session ran. No plan yet ("What landed" of `plans/done/007-coverage.md`).
 - **Coverage, the marks in the replay** of a simplecode recording. It goes with
   the work on the page. No plan yet.
+- **cli, a test that fails some of the times in the CI of macOS on x86_64**:
+  `repl_keeps_the_value_of_a_let_after_an_interrupt_of_its_print` ended with
+  `sgleam did not print "[1, 1, "` at `043faa5c8` and at `072d1dc38`, and passed
+  at `7b80a47f8`. It waits 30 s for the print of 3 million numbers, which takes
+  about 6 s alone on a faster machine, so the time is the likely cause.
 - **engine, a wrong line in some stack overflows**: only the last 100 calls
   are kept, so a correct recursion that the wrong one calls shows in its place
   if it has more calls than that, as `sum` of a list of 200 items. And a
