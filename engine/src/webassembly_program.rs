@@ -78,6 +78,18 @@ pub(crate) fn tests_program(
     }
 }
 
+/// What `tests_launcher` imports of the library.
+pub(crate) const TESTS_IMPORTS: &str = "import sgleam/internal/tests
+import sgleam/internal/wasi
+";
+
+/// What `smain_launcher` imports of the libraries for any `smain`. See also
+/// `Display::import`.
+pub(crate) const SMAIN_IMPORTS: &str = "import gleam/string
+import sgleam/env
+import sgleam/internal/wasi
+";
+
 /// The source of the launcher that runs the `examples` of `modules`, which are of
 /// `built`, with `tests.run`, and exits with 1 when one does not pass.
 fn tests_launcher(built: &Built, modules: &[(&Utf8Path, &Module)]) -> Result<String, SgleamError> {
@@ -107,7 +119,7 @@ fn tests_launcher(built: &Built, modules: &[(&Utf8Path, &Module)]) -> Result<Str
         }
     }
     Ok(format!(
-        "import sgleam/internal/tests\nimport sgleam/internal/wasi\n{imports}\n\
+        "{TESTS_IMPORTS}{imports}\n\
          pub fn main() {{\n  case tests.run([\n{tests}  ]) {{\n    \
          True -> Nil\n    False -> wasi.exit(1)\n  }}\n}}\n"
     ))
@@ -147,7 +159,7 @@ fn smain_launcher(program: Program, argument: &str) -> String {
     // The alias keeps a module of the user's named `string` or `env` apart from
     // the modules of the launcher.
     format!(
-        "import gleam/string\nimport sgleam/env\nimport sgleam/internal/wasi\n{import}\
+        "{SMAIN_IMPORTS}{import}\
          import {} as program\n\npub fn main() {{\n  {show}\n}}\n",
         module.name
     )

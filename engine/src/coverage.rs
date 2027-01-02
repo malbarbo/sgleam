@@ -320,16 +320,16 @@ pub fn rewrite(
     source.push_str(&src[last..]);
     // A file that ends in a comment with no line break would swallow the
     // import.
-    source.push_str(&format!(
-        "\nimport sgleam/internal/coverage as {}\n",
-        marker.alias
-    ));
+    source.push_str(&format!("\nimport {MODULE} as {}\n", marker.alias));
 
     Ok(Rewrite {
         source,
         regions: marker.regions,
     })
 }
+
+/// The module that the marks call.
+pub(crate) const MODULE: &str = "sgleam/internal/coverage";
 
 /// A name for the import of `sgleam/internal/coverage` that no name in `src`
 /// uses, as a local, a function or a module with that name would hide the

@@ -5826,13 +5826,7 @@ fn repl_reports_a_history_it_cannot_save() {
 /// What `command` shows on stderr for `source` in the file `name`, which does not
 /// compile.
 fn compile_error(command: &str, name: &str, source: &str) -> String {
-    let dir = tempfile::tempdir().expect("a temporary directory");
-    std::fs::write(dir.path().join(name), source).expect("the program");
-    let output = sgleam()
-        .current_dir(dir.path())
-        .args([command, name])
-        .output()
-        .expect("run sgleam");
+    let output = run_in_dir(&[(name, source)], &[command, name], None);
     assert!(!output.status.success(), "{command} {name} passes");
     String::from_utf8(output.stderr).expect("utf-8 stderr")
 }
@@ -5868,17 +5862,9 @@ fn an_error_suggests_a_module_that_the_file_does_not_import() {
 fn a_warning_shows_once() {
     let unused = "import gleam/int\n\npub fn main() {\n  1\n}\n";
     let error = format!("{unused}\npub fn f() {{\n  set.new()\n}}\n");
-    let dir = tempfile::tempdir().expect("a temporary directory");
-    for (name, source) in [("a.gleam", unused), ("b.gleam", &error)] {
-        std::fs::write(dir.path().join(name), source).expect("the program");
-    }
     for command in ["run", "test", "check"] {
-        for (name, errors) in [("a.gleam", 0), ("b.gleam", 1)] {
-            let output = sgleam()
-                .current_dir(dir.path())
-                .args([command, name])
-                .output()
-                .expect("run sgleam");
+        for (source, errors) in [(unused, 0), (error.as_str(), 1)] {
+            let output = run_in_dir(&[("a.gleam", source)], &[command, "a.gleam"], None);
             let text = String::from_utf8(output.stderr).expect("utf-8 stderr");
             let count = |title| text.matches(title).count();
             assert_eq!(

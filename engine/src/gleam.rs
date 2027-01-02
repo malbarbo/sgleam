@@ -36,8 +36,9 @@ use std::{
 use tar::Archive;
 
 use crate::{
-    GLEAM_STDLIB,
+    GLEAM_STDLIB, coverage,
     error::{SgleamError, show_diagnostics},
+    webassembly_program::{Display, SMAIN_IMPORTS, TESTS_IMPORTS},
 };
 
 #[derive(Clone)]
@@ -91,10 +92,6 @@ impl Libraries {
                 continue;
             }
             pending.extend(scan_imports(source));
-            // The launcher imports it to show the `Image` that a `smain` returns.
-            if module == "sgleam/image" {
-                pending.push("sgleam/internal/display".into());
-            }
             reached.insert(module);
         }
         reached
@@ -112,25 +109,29 @@ fn scan_imports(source: &str) -> impl Iterator<Item = EcoString> {
         .map(EcoString::from)
 }
 
-/// The modules of the libraries that the program of any file has: the ones of the
-/// functions of `webassembly_config`, which the compiler refuses a program
-/// without, the ones that the launchers import, and the one of the coverage marks.
-fn program_modules() -> impl Iterator<Item = EcoString> {
+/// The modules of the libraries that a program of `files` has, besides the ones
+/// that they import: the ones of the functions of `webassembly_config`, which the
+/// compiler refuses a program without, and the ones that the launchers and the
+/// coverage marks import.
+fn program_modules(files: &UserFiles) -> impl Iterator<Item = EcoString> {
     let config = webassembly_config();
+    // The modules that give an `Image` without `sgleam/image` import the one that
+    // shows it. The ones of the other types show them too.
+    let image = files
+        .library_imports
+        .contains("sgleam/image")
+        .then(|| Display::Image.import());
     [config.assert, config.echo, config.inspect, config.start]
         .into_iter()
         .flatten()
         .map(|function| function.module)
         .chain(
-            [
-                "gleam/string",
-                "sgleam/env",
-                "sgleam/internal/coverage",
-                "sgleam/internal/tests",
-                "sgleam/internal/wasi",
-            ]
-            .map(EcoString::from),
+            [SMAIN_IMPORTS, TESTS_IMPORTS]
+                .into_iter()
+                .chain(image)
+                .flat_map(scan_imports),
         )
+        .chain([coverage::MODULE.into()])
 }
 
 /// The name of the module of the file `path` of a library.
@@ -184,36 +185,46 @@ impl Project {
         ];
         let mut modules = vec![];
         for (config, root, sources) in packages {
-            let source_root = root.join("src");
-            for (name, source) in sources {
-                if !wanted(name) || self.compiled.contains_key(name) {
-                    continue;
-                }
-                let path = source_root.join(format!("{name}.gleam"));
-                self.fs
-                    .write(&path, source)
-                    .expect("Write a file in memory");
-            }
+            let sources = sources
+                .iter()
+                .filter(|(name, _)| wanted(name) && !self.compiled.contains_key(*name));
             let mut interfaces = self.compiled_modules();
             let compiled = self
-                .compile_package(
-                    &config,
-                    root,
-                    &root.join("build"),
-                    Rc::new(NullWarningEmitterIO),
-                    &mut interfaces,
-                )
+                .compile_sources(&config, root, sources, &mut interfaces)
                 .expect("Compile a library");
             // The compiler takes no module from its cache, so the next
             // compilation of the package would compile again the ones whose source
             // it finds.
             self.fs
-                .delete_directory(&source_root)
+                .delete_directory(&root.join("src"))
                 .expect("Delete a directory in memory");
             self.compiled = interfaces;
             modules.extend(compiled);
         }
         modules
+    }
+
+    /// Compiles `sources`, each with the name of its module, in the directory
+    /// `root` over `interfaces`, which ends with the new ones. It drops the
+    /// warnings, as the user wrote none of the sources.
+    fn compile_sources<'a>(
+        &self,
+        config: &PackageConfig,
+        root: &Utf8Path,
+        sources: impl Iterator<Item = (&'a EcoString, &'a String)>,
+        interfaces: &mut imbl::HashMap<EcoString, ModuleInterface>,
+    ) -> Result<Vec<Module>, Box<Error>> {
+        for (name, source) in sources {
+            let path = root.join("src").join(format!("{name}.gleam"));
+            self.fs.write(&path, source)?;
+        }
+        self.compile_package(
+            config,
+            root,
+            &root.join("build"),
+            Rc::new(NullWarningEmitterIO),
+            interfaces,
+        )
     }
 
     fn root() -> &'static Utf8Path {
@@ -631,9 +642,10 @@ impl Built {
 /// that is not a module is an error.
 pub fn check(files: &UserFiles) -> Result<(), SgleamError> {
     let build = WebAssemblyBuild::for_check(files)?;
-    let paths: Vec<_> = files.files.iter().map(|(path, _)| path.clone()).collect();
-    crate::program::user_modules(&paths, build.built())?;
-    Ok(())
+    match build.built().files().find(|(_, module)| module.is_none()) {
+        Some((path, _)) => Err(SgleamError::NotAModule { path: path.into() }),
+        None => Ok(()),
+    }
 }
 
 /// The user's files compiled for WebAssembly, from which a program is made.
@@ -658,62 +670,62 @@ impl WebAssemblyBuild {
     /// The build of `files` from which a program can be made, with only the
     /// modules of the libraries that it can reach.
     pub fn for_program(files: &UserFiles) -> Result<WebAssemblyBuild, Box<Error>> {
-        let start = files.library_imports.iter().cloned();
-        WebAssemblyBuild::reached_from(start.chain(program_modules()), files)
+        WebAssemblyBuild::with_reached(files, program_modules(files))
     }
 
     /// The build of `files` from which no program is made, with only the modules of
     /// the libraries that they reach.
     fn for_check(files: &UserFiles) -> Result<WebAssemblyBuild, Box<Error>> {
-        WebAssemblyBuild::reached_from(files.library_imports.iter().cloned(), files)
+        WebAssemblyBuild::with_reached(files, std::iter::empty())
     }
 
-    /// The build of `files` with the modules of the libraries that the ones of
-    /// `start` reach.
-    fn reached_from(
-        start: impl Iterator<Item = EcoString>,
+    /// The build of `files` with the modules of the libraries that they and the
+    /// ones of `extra` reach.
+    fn with_reached(
         files: &UserFiles,
+        extra: impl Iterator<Item = EcoString>,
     ) -> Result<WebAssemblyBuild, Box<Error>> {
         let libraries = Libraries::read();
-        let reached = libraries.reached(start);
+        let reached = libraries.reached(files.library_imports.iter().cloned().chain(extra));
         let (mut project, mut modules) =
             Project::new(&libraries, |module| reached.contains(module));
-        let files = project.write_user_files(files);
+        let written = project.write_user_files(files);
         let warnings = VectorWarningEmitterIO::new();
+        let console = ConsoleWarningEmitter::with_repl(false);
         let mut interfaces = project.compiled_modules();
-        match project.compile_with_modules(Rc::new(warnings.clone()), &mut interfaces) {
-            Ok(compiled) => {
-                let console = ConsoleWarningEmitter::with_repl(false);
-                for warning in warnings.take() {
-                    console.emit_warning(warning);
-                }
-                modules.extend(compiled);
-                Ok(WebAssemblyBuild {
-                    project,
-                    interfaces,
-                    built: Built { modules, files },
-                })
-            }
+        let Ok(compiled) = project.compile_with_modules(Rc::new(warnings.clone()), &mut interfaces)
+        else {
             // The compiler looks for what to suggest in the modules that it has,
             // so the error comes from a compilation with all of them.
-            Err(_) => {
-                let paths: Vec<_> = files.iter().map(|file| file.path.clone()).collect();
-                project.compile_libraries(&libraries, |_| true);
-                match WebAssemblyBuild::build(project, modules, files, false) {
-                    Err(error) => Err(error),
-                    Ok(_) => panic!(
-                        "{paths:?} compile only with all the modules of the libraries, \
-                         and not with {reached:?}"
-                    ),
-                }
-            }
+            drop(modules);
+            project.compile_libraries(&libraries, |_| true);
+            let mut interfaces = project.compiled_modules();
+            let Err(error) = project.compile_with_modules(Rc::new(console), &mut interfaces) else {
+                let paths: Vec<_> = files.files.iter().map(|(path, _)| path).collect();
+                panic!(
+                    "{paths:?} compile only with all the modules of the libraries, \
+                     and not with {reached:?}"
+                );
+            };
+            return Err(error);
+        };
+        for warning in warnings.take() {
+            console.emit_warning(warning);
         }
+        modules.extend(compiled);
+        Ok(WebAssemblyBuild {
+            project,
+            interfaces,
+            built: Built {
+                modules,
+                files: written,
+            },
+        })
     }
 
     /// The build of no file.
     pub fn empty() -> Result<WebAssemblyBuild, Box<Error>> {
-        let (project, modules) = Project::new(&Libraries::read(), |_| true);
-        WebAssemblyBuild::build(project, modules, vec![], false)
+        WebAssemblyBuild::new(&UserFiles::default())
     }
 
     /// The build of `source` as the file `path`. If `repl`, it hides the warnings
@@ -778,15 +790,15 @@ impl WebAssemblyBuild {
     ) -> Result<Vec<u8>, Box<Error>> {
         let out = Project::out();
         let fs = &self.project.fs;
-        // The executor runs `wasm-opt`, which the configuration does not ask
-        // for, so the one of the file system in memory, which runs nothing,
-        // is enough.
         let mut config = webassembly_config();
         // The compiler refuses a `check` with a module that the program does not
         // have.
         config
             .check
             .take_if(|check| !self.interfaces.contains_key(&check.module));
+        // The executor runs `wasm-opt`, which the configuration does not ask
+        // for, so the one of the file system in memory, which runs nothing,
+        // is enough.
         WebAssembly::new(out, config, fs, Stdio::Null).programs(
             fs,
             std::slice::from_ref(module),
@@ -836,28 +848,19 @@ impl WebAssemblyBuild {
             .expect("the module of the launcher"))
     }
 
-    /// Compiles `sources`, each with the name of its module, in the directory
-    /// `root` over `interfaces`, which ends with the new ones. It drops the
-    /// warnings, as the user wrote none of the sources.
+    /// `compile_sources` with the name of the user's package, as the compiler gives
+    /// to `tests.run_assert` only the `assert`s of the package of the program. No
+    /// code of the user can import a launcher, so the build does not keep it.
     fn compile_over(
         &self,
         root: &Utf8Path,
         sources: &[(EcoString, String)],
         interfaces: &mut imbl::HashMap<EcoString, ModuleInterface>,
     ) -> Result<Vec<Module>, Box<Error>> {
-        for (name, source) in sources {
-            let path = root.join("src").join(format!("{name}.gleam"));
-            self.project.fs.write(&path, source)?;
-        }
-        // They have the name of the user's package, as the compiler gives to
-        // `tests.run_assert` only the `assert`s of the package of the program.
-        // No code of the user can import a launcher, so the build does not keep
-        // it.
-        self.project.compile_package(
+        self.project.compile_sources(
             &self.project.user_config(),
             root,
-            &root.join("build"),
-            Rc::new(NullWarningEmitterIO),
+            sources.iter().map(|(name, source)| (name, source)),
             interfaces,
         )
     }
@@ -995,10 +998,8 @@ mod tests {
         let Libraries { stdlib, sgleam } = Libraries::read();
         for (name, source) in stdlib.iter().chain(&sgleam) {
             let parsed = parse("a.gleam".into(), source).expect("a module of a library");
-            let imports: Vec<_> = parsed
-                .module
-                .definitions
-                .iter()
+            let definitions = parsed.module.definitions.iter();
+            let imports: Vec<_> = definitions
                 .filter_map(|definition| match &definition.definition {
                     Definition::Import(import) => Some(import.module.clone()),
                     _ => None,
@@ -1011,7 +1012,9 @@ mod tests {
     #[test]
     fn the_libraries_have_the_modules_that_sgleam_names() {
         let libraries = Libraries::read();
-        for module in program_modules().chain(["sgleam/internal/display".into()]) {
+        let check = webassembly_config().check.expect("the checks");
+        let files = user_files("", &["sgleam/image"]);
+        for module in program_modules(&files).chain([check.module, check.run]) {
             assert!(libraries.get(&module).is_some(), "{module}");
         }
     }
@@ -1044,6 +1047,10 @@ mod tests {
         }
         let check = WebAssemblyBuild::for_check(&files).expect("compile");
         assert_eq!(names(&check), ["a"]);
+
+        let image = user_files("pub fn main() { 1 }", &["sgleam/image"]);
+        let check = WebAssemblyBuild::for_check(&image).expect("compile");
+        assert!(!names(&check).contains(&"sgleam/internal/display"));
     }
 
     #[test]
