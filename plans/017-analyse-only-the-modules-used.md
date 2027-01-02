@@ -66,12 +66,12 @@ is not part of this plan.
 
 ## Design
 
-Only `sgleam run` (and `sgleam server`, which shares `run_file`) and `sgleam test`
-change what they analyse. `Project::new` gets which modules of the two libraries to
+Only `sgleam run` (and `sgleam server`, which shares `run_file`), `sgleam test` and
+`sgleam check` change what they analyse. `Project::new` gets which modules of the two libraries to
 write to the file system in memory: all, or the ones that the files of the user need.
 The compiler analyses what it finds there, so the fork of Gleam does not change.
-`WebAssemblyBuild::new`, which the REPL calls to load a file, keeps all of them, and `run`
-and `test` call a constructor of their own.
+`WebAssemblyBuild::new`, which the REPL calls to load a file, keeps all of them, and `run`,
+`test` and `check` call a constructor of their own.
 
 The modules needed are the ones reached by imports from:
 
@@ -90,6 +90,11 @@ The modules needed are the ones reached by imports from:
 - `sgleam/internal/display` when `sgleam/image` is in the set, as the launcher imports it
   for an `smain` that returns an `Image`. The other types that the launcher shows are of
   `sgleam/world` and `sgleam/mworld`, which are in the set if a value has the type.
+
+`sgleam check` generates no program, so its set has only what the files of the user
+reach, and none of the modules that sgleam names. In the prototype, the program that
+prints "ok" goes from 69 to 2 ms and from 52 to 13 MB; one that uses `gleam/list`, from
+70 to 12 ms; an image, from 70 to 48 ms. An error in it takes the second compilation too.
 
 The compiler also names `gleam/option` and `gleam/dynamic`, in the types of `echo` and
 `inspect`, and `gleam/dict`, for a JavaScript host. They need no entry, as the modules
@@ -178,7 +183,7 @@ Each test is seen failing first. A test of the set fails when its entry is taken
    `sgleam/image` in a file whose name comes before `sgleam`.
 3. engine: the set of needed modules, with the test of the scan against the parser, and one
    that every module that sgleam names is in the libraries.
-4. engine and cli: `run` and `test` use the set, with the second compilation on an
+4. engine and cli: `run`, `test` and `check` use the set, with the second compilation on an
    error. Tests:
    - the hint for `gleam/set`; a warning that shows once, also with an error; an import of a
      module that does not exist, of the user and of the libraries; an import cycle;
@@ -188,6 +193,8 @@ Each test is seen failing first. A test of the set fails when its entry is taken
      also when only another module of the user imports the type;
    - an `assert` and a `check.eq` in `run` and in `test`; the coverage, with no "coverage
      failed";
+   - `check` of a program that compiles, of one with a warning, and of one with an error
+     and the hint for `gleam/set`;
    - a program without `sgleam/image` does not have it in its build, so that the set does
      not grow back to all the modules unseen.
 5. `make check`, `make test`, `make test-wasm-cli`, the ignored tests, and the table above
@@ -196,12 +203,6 @@ Each test is seen failing first. A test of the set fails when its entry is taken
 
 ## Open decisions
 
-- **`sgleam check`** could do the same. It generates no program, so it needs only what the
-  files of the user import, and none of the modules that sgleam names. For the
-  program that prints "ok" it goes from 69 to 2 ms and from 52 to 13 MB; for one that
-  uses `gleam/list`, from 70 to 12 ms; for an image, from 70 to 48 ms. It was not in the
-  scope the user approved. Recommended: yes, as it only chooses another start for the
-  set.
 - **The hint for a module of sgleam in every file**, see "The errors". It is a change of
   what the user reads. To keep the output of today, the library has to stay in the
   compilation of the user, and then an error costs 119 ms. Recommended: take the change.
