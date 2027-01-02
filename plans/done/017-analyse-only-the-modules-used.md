@@ -1,6 +1,6 @@
 # Analyse only the modules that a program uses
 
-Status: in progress, from 93749c611
+Status: done on 2027-01-02, from 93749c611 to 3825934a3
 
 The user approved it on 2027-01-01, with `sgleam check` in it and the hint for a module of
 sgleam in every file.
@@ -203,3 +203,36 @@ Each test is seen failing first. A test of the set fails when its entry is taken
 5. `make check`, `make test`, `make test-wasm-cli`, the ignored tests, and the table above
    again.
 6. `PENDING.md`: the serialization, the runtime and the constants as later steps.
+
+## What landed
+
+- The design, for `run`, `server`, `test` and `check`. Steps 3 and 4 are one commit, as
+  the set has no use before the commands take it.
+- `/code-review` found nothing important. `/simplify` took out the list of the modules of
+  every program, which was a copy: it now comes from the imports of the launchers and
+  of the coverage marks. `sgleam/internal/display` is in the set of a program when a file
+  of the user imports `sgleam/image`, and not in the one of `check`.
+- The same measure as above, on the release build, with the same output for every
+  program:
+
+| Command | QuickJS | Before | After |
+| --- | --- | --- | --- |
+| `run`, prints "ok" | 111 ms, 48 MB | 121 ms, 73 MB | 94 ms, 57 MB |
+| `run`, `fib(30)` | 229 ms, 49 MB | 193 ms, 73 MB | 163 ms, 57 MB |
+| `run`, a search tree | 518 ms, 49 MB | 178 ms, 79 MB | 149 ms, 63 MB |
+| `run`, an image | 808 ms, 49 MB | 178 ms, 80 MB | 162 ms, 72 MB |
+| `test`, one `assert` | 128 ms, 49 MB | 125 ms, 74 MB | 99 ms, 59 MB |
+| the same, `--no-coverage` | 112 ms, 49 MB | 127 ms, 74 MB | 100 ms, 58 MB |
+| `test`, one `check.eq` | 130 ms, 49 MB | 133 ms, 76 MB | 115 ms, 65 MB |
+| the same, `--no-coverage` | 115 ms, 49 MB | 132 ms, 75 MB | 112 ms, 64 MB |
+| `run`, `set.new()` without the import | 81 ms, 44 MB | 71 ms, 53 MB | 70 ms, 38 MB |
+| `run`, an argument of the wrong type | 79 ms, 44 MB | 70 ms, 53 MB | 71 ms, 38 MB |
+| `check`, the same error | 82 ms, 44 MB | 72 ms, 53 MB | 72 ms, 55 MB |
+| `check`, prints "ok" | 99 ms, 48 MB | 71 ms, 53 MB | 2 ms, 13 MB |
+| `check`, `gleam/list` | 103 ms, 48 MB | 73 ms, 53 MB | 13 ms, 17 MB |
+| `check`, an image | 101 ms, 48 MB | 71 ms, 53 MB | 50 ms, 43 MB |
+
+- `make check`, `make test`, `make test-wasm-cli` and the ignored tests passed. No browser
+  was opened.
+- Left out, in `PENDING.md`: the second compilation only for the errors that need it, the
+  libraries analysed in the build, the runtime of the compiler, and the constants.
