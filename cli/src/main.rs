@@ -248,7 +248,7 @@ fn run() -> Result<(), SgleamError> {
         } => {
             let user_files = user_modules(files)?;
             let files = find_imports(user_files.clone())?;
-            let build = WebAssemblyBuild::new(&files)?;
+            let build = WebAssemblyBuild::for_program(&files)?;
             let (coverage, result) =
                 webassembly::run_test(&build, &user_files, options, !no_coverage);
             show_coverage(coverage);
@@ -323,7 +323,7 @@ fn make_relative_to_current_dir(path: Utf8PathBuf) -> Result<Utf8PathBuf, Sgleam
 }
 
 fn run_file(file: String, options: HostOptions, args: &[String]) -> Result<(), SgleamError> {
-    let build = WebAssemblyBuild::new(&with_imports(file)?)?;
+    let build = WebAssemblyBuild::for_program(&with_imports(file)?)?;
     exit_on_failure(webassembly::run_main(&build, options, args)?);
     Ok(())
 }

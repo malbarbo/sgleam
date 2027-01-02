@@ -15,7 +15,7 @@ use engine::{
 /// pass.
 fn run_with_coverage(user_files: &[Utf8PathBuf]) -> (Vec<(RegionKind, String, bool)>, bool) {
     let files = find_imports(user_files.to_vec()).expect("find the imports");
-    let build = WebAssemblyBuild::new(&files).expect("compile");
+    let build = WebAssemblyBuild::for_program(&files).expect("compile");
     let (coverage, result) =
         webassembly::run_test(&build, user_files, HostOptions::default(), true);
     (

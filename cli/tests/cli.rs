@@ -5849,3 +5849,60 @@ fn a_missing_import_of_the_library_has_a_hint_in_every_file() {
         );
     }
 }
+
+/// The modules of the library that the file does not import are not in its build,
+/// and an error suggests them.
+#[test]
+fn an_error_suggests_a_module_that_the_file_does_not_import() {
+    for command in ["run", "test", "check"] {
+        let error = compile_error(command, "a.gleam", "pub fn main() {\n  set.new()\n}\n");
+        assert!(
+            error.contains("Did you mean to import `gleam/set`?"),
+            "{command}: {error}"
+        );
+    }
+}
+
+/// A program with an error is compiled twice.
+#[test]
+fn a_warning_shows_once() {
+    let unused = "import gleam/int\n\npub fn main() {\n  1\n}\n";
+    let error = format!("{unused}\npub fn f() {{\n  set.new()\n}}\n");
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    for (name, source) in [("a.gleam", unused), ("b.gleam", &error)] {
+        std::fs::write(dir.path().join(name), source).expect("the program");
+    }
+    for command in ["run", "test", "check"] {
+        for (name, errors) in [("a.gleam", 0), ("b.gleam", 1)] {
+            let output = sgleam()
+                .current_dir(dir.path())
+                .args([command, name])
+                .output()
+                .expect("run sgleam");
+            let text = String::from_utf8(output.stderr).expect("utf-8 stderr");
+            let count = |title| text.matches(title).count();
+            assert_eq!(
+                count("warning: Unused imported module"),
+                1,
+                "{command}: {text}"
+            );
+            assert_eq!(count("error: Unknown module"), errors, "{command}: {text}");
+        }
+    }
+}
+
+#[test]
+fn an_import_that_does_not_exist_is_an_error() {
+    for module in ["missing", "gleam/missing", "sgleam/missing"] {
+        let source = format!("import {module}\n\npub fn main() {{\n  1\n}}\n");
+        let error = compile_error("run", "a.gleam", &source);
+        let message = format!("No module has been found with the name `{module}`.");
+        assert_eq!(error.matches(&message).count(), 1, "{module}: {error}");
+    }
+}
+
+#[test]
+fn an_import_cycle_is_an_error() {
+    let error = compile_error("run", "a.gleam", "import a\n\npub fn main() {\n  1\n}\n");
+    assert_eq!(error.matches("error: Import cycle").count(), 1, "{error}");
+}

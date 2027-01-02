@@ -21,7 +21,7 @@ fn an_absolute_path_names_no_module() {
     assert!(path.exists(), "{path} is the file this test runs on");
 
     let files = find_imports(vec![path]).expect("read the file");
-    let build = WebAssemblyBuild::new(&files).expect("compile the library");
+    let build = WebAssemblyBuild::for_program(&files).expect("compile the library");
     assert!(matches!(
         run_main(&build, HostOptions::default(), &[]),
         Err(SgleamError::NotAModule { .. })
