@@ -3,8 +3,6 @@
 //! calls it. The program of `sgleam run` is the only one of its runtime, and a
 //! `Session` runs one after another in the same runtime.
 
-mod call_sites;
-
 use srepl::runtime::Trap;
 use srepl::runtime::swasm::{Exit, HostFunction, Options, StartError, Swasm};
 
@@ -14,7 +12,6 @@ use super::session::{InvalidLines, State, cannot_run, run_alone};
 use super::ticker::{Ticker, end_if_stuck};
 use crate::error::SgleamError;
 use crate::host::check_interrupt;
-pub(super) use call_sites::CallSites;
 
 /// What runs the programs.
 pub(super) type Runtime = Swasm<State>;

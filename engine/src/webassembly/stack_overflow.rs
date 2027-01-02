@@ -1,51 +1,77 @@
 //! What a stack overflow shows.
 
+use std::collections::BTreeSet;
 use std::fmt::{self, Display, Formatter};
 
 use gleam_core::webassembly::{LinesError, LinesFunction};
 
 use super::repl_files::{Place, ReplFiles};
 use crate::gleam::Project;
+use crate::repl::REPL_PATH;
 
 /// The message of a `gleam.lines` section that the compiler wrote wrong.
 pub(super) fn invalid_lines(err: &LinesError) -> String {
     format!("invalid gleam.lines section: {err}")
 }
 
+/// The name that the compiler gives to each function with no name.
+const ANONYMOUS: &str = "<anonymous>";
+
 /// A call on the stack.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub(super) struct Call {
-    pub(super) function: String,
-    /// The file and the line, as the user reads them.
-    pub(super) place: String,
+    function: LinesFunction,
+    /// The file, as the user reads it.
+    file: String,
+    /// The line, when the engine can tell it and the user wrote it.
+    line: Option<u32>,
 }
 
 impl Call {
     /// A call at `line` of `function`, in `files` or in a file of the user. The
     /// line is `None` when the engine can't tell it.
     pub(super) fn new(function: &LinesFunction, line: Option<u32>, files: &ReplFiles) -> Call {
-        let place = match files.place(&function.file, line.map(|line| line as usize)) {
-            Place::Input(place) => place,
-            Place::Written(place) => place.into(),
-            Place::File => {
-                let file = Project::user_source_path(&function.file);
-                match line {
-                    Some(line) => format!("{file}:{line}"),
-                    None => file.to_string(),
-                }
-            }
+        let (file, line) = match files.place(&function.file, line.map(|line| line as usize)) {
+            Place::Input(line) => (REPL_PATH, Some(line)),
+            Place::Written(file) => (file, None),
+            Place::File => (Project::user_source_path(&function.file).as_str(), line),
         };
         Call {
-            function: function.name.clone(),
-            place,
+            function: function.clone(),
+            file: file.to_string(),
+            line,
         }
+    }
+
+    /// Returns `true` if `other` is a call of the same function, `false`
+    /// otherwise. The compiler can write a function many times, so its index does
+    /// not tell. The name does, and the line too if the function has no name, as
+    /// then all the ones of a file have the same.
+    fn same_function(&self, other: &Call) -> bool {
+        self.function == other.function
+            && (self.function.name != ANONYMOUS || self.line == other.line)
     }
 }
 
 impl Display for Call {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-        write!(f, "at {} ({})", self.function, self.place)
+        write_call(f, self, self.line)
     }
+}
+
+/// Writes `call` with `lines` in the place of its line.
+fn write_call(
+    f: &mut Formatter<'_>,
+    call: &Call,
+    lines: impl IntoIterator<Item = u32>,
+) -> fmt::Result {
+    write!(f, "at {} ({}", call.function.name, call.file)?;
+    let mut separator = ":";
+    for line in lines {
+        write!(f, "{separator}{line}")?;
+        separator = ", ";
+    }
+    f.write_str(")")
 }
 
 /// The calls on the stack when it ran out, the last one first. There are none
@@ -53,93 +79,193 @@ impl Display for Call {
 #[derive(Debug)]
 pub(super) struct StackOverflow(pub(super) Vec<Call>);
 
-/// "Stack overflow", followed by the calls that repeat.
+/// "Stack overflow", followed by the functions of the recursion, each one with
+/// the lines of its calls, or by every call when no function repeats.
 impl Display for StackOverflow {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         f.write_str("Stack overflow")?;
-        if !self.0.is_empty() {
-            for call in first_cycle(&self.0) {
-                write!(f, "\n  {call}")?;
-            }
-            f.write_str("\n  ...")?;
+        if self.0.is_empty() {
+            return Ok(());
         }
-        Ok(())
+        match recursion(&self.0) {
+            Some(calls) => {
+                for function in functions(calls) {
+                    write!(f, "\n  {function}")?;
+                }
+            }
+            None => {
+                for call in &self.0 {
+                    write!(f, "\n  {call}")?;
+                }
+            }
+        }
+        f.write_str("\n  ...")
     }
 }
 
-/// One round of the cycle that repeats until the end of `calls`, at its
-/// smallest rotation, or every call when no cycle repeats twice.
-fn first_cycle(calls: &[Call]) -> Vec<&Call> {
-    for start in 0..calls.len() {
-        let rest = calls.iter().skip(start);
-        for period in 1..=(calls.len() - start) / 2 {
-            if rest
-                .clone()
-                .zip(rest.clone().skip(period))
-                .all(|(a, b)| a == b)
-            {
-                return smallest_rotation(rest.take(period).collect());
+/// The calls of the recursion that filled the stack, or `None` when no function
+/// repeats. What is between two calls of one function is in a recursion with
+/// it. The stack can run out inside a recursion that the one that filled it
+/// calls, and that comes first here, so it is the last one.
+fn recursion(calls: &[Call]) -> Option<&[Call]> {
+    let mut recursion = None;
+    let mut rest = calls;
+    while !rest.is_empty() {
+        let mut last = 0;
+        for (at, call) in rest.iter().enumerate() {
+            if at > last {
+                break;
             }
+            let repeated = rest.iter().rposition(|other| other.same_function(call));
+            last = last.max(repeated.unwrap_or(at));
         }
+        let (group, after) = rest.split_at(last + 1);
+        if group.len() > 1 {
+            recursion = Some(group);
+        }
+        rest = after;
     }
-    calls.iter().collect()
+    recursion
 }
 
-/// The rotation of `round` that comes first in the order of the text, so what
-/// shows does not depend on the call where the stack ran out.
-fn smallest_rotation(round: Vec<&Call>) -> Vec<&Call> {
-    (0..round.len())
-        .map(|i| {
-            let mut rotation = round.clone();
-            rotation.rotate_left(i);
-            rotation
-        })
-        .min_by_key(|rotation| {
-            let lines: Vec<String> = rotation.iter().map(|call| call.to_string()).collect();
-            lines.join("\n")
-        })
-        .unwrap_or_default()
+/// A function of the recursion, with the lines of its calls.
+struct Recursive<'a> {
+    call: &'a Call,
+    lines: BTreeSet<u32>,
+}
+
+impl Display for Recursive<'_> {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        write_call(f, self.call, self.lines.iter().copied())
+    }
+}
+
+/// The functions of the recursion `calls`, in their order, from the one with the
+/// smallest text, so what shows does not depend on the call where the stack ran
+/// out. The first call is the one that left the recursion, and its function
+/// comes again.
+fn functions(calls: &[Call]) -> Vec<Recursive<'_>> {
+    let mut functions: Vec<Recursive<'_>> = vec![];
+    for call in calls.iter().skip(1) {
+        match functions
+            .iter_mut()
+            .find(|function| function.call.same_function(call))
+        {
+            Some(function) => function.lines.extend(call.line),
+            None => functions.push(Recursive {
+                call,
+                lines: call.line.into_iter().collect(),
+            }),
+        }
+    }
+    let first = functions
+        .iter()
+        .enumerate()
+        .min_by_key(|(_, function)| function.to_string())
+        .map_or(0, |(first, _)| first);
+    functions.rotate_left(first);
+    functions
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Call, StackOverflow};
+    use super::{Call, LinesFunction, ReplFiles, StackOverflow};
 
-    /// The text of a stack overflow with a call of `f` at each of `lines`.
-    fn text(lines: &[u32]) -> String {
-        let calls = lines.iter().map(|&line| Call {
-            function: "f".into(),
-            place: format!("m.gleam:{line}"),
+    /// The text of a stack overflow with `calls`, each one a function and a
+    /// line, without its first line.
+    fn text(calls: &[(&str, u32)]) -> String {
+        let calls = calls.iter().map(|&(name, line)| {
+            let function = LinesFunction {
+                name: name.into(),
+                file: "src/m.gleam".into(),
+            };
+            Call::new(&function, Some(line), &ReplFiles::default())
         });
-        StackOverflow(calls.collect()).to_string()
+        let text = StackOverflow(calls.collect()).to_string();
+        text.strip_prefix("Stack overflow")
+            .expect("the message")
+            .into()
     }
 
     #[test]
     fn no_calls_show_only_the_message() {
-        assert_eq!(text(&[]), "Stack overflow");
+        assert_eq!(text(&[]), "");
     }
 
     #[test]
     fn calls_that_do_not_repeat_all_show() {
         assert_eq!(
-            text(&[3, 1, 2]),
-            "Stack overflow\n  at f (m.gleam:3)\n  at f (m.gleam:1)\n  at f (m.gleam:2)\n  ..."
+            text(&[("h", 3), ("f", 1), ("g", 2)]),
+            "\n  at h (m.gleam:3)\n  at f (m.gleam:1)\n  at g (m.gleam:2)\n  ..."
         );
     }
 
     #[test]
-    fn the_calls_before_the_cycle_do_not_show() {
+    fn the_calls_before_the_recursion_do_not_show() {
         assert_eq!(
-            text(&[7, 8, 1, 2, 1, 2, 1]),
-            "Stack overflow\n  at f (m.gleam:1)\n  at f (m.gleam:2)\n  ..."
+            text(&[("a", 7), ("b", 8), ("f", 1), ("g", 2), ("f", 1), ("g", 2)]),
+            "\n  at f (m.gleam:1)\n  at g (m.gleam:2)\n  ..."
+        );
+    }
+
+    /// The stack can run out deep in a recursion that the other one calls.
+    #[test]
+    fn a_recursion_that_another_one_calls_does_not_show() {
+        let (sum, f) = (("sum", 6), ("f", 12));
+        assert_eq!(
+            text(&[sum, sum, sum, sum, ("f", 11), f, f]),
+            "\n  at f (m.gleam:12)\n  ..."
+        );
+    }
+
+    #[test]
+    fn the_call_that_left_the_recursion_has_no_line() {
+        assert_eq!(
+            text(&[("to_string", 7), ("f", 3), ("f", 4), ("f", 4)]),
+            "\n  at f (m.gleam:4)\n  ..."
+        );
+    }
+
+    #[test]
+    fn a_function_with_no_name_shows_for_each_line() {
+        let (a, b, f) = (("<anonymous>", 2), ("<anonymous>", 12), ("f", 5));
+        assert_eq!(
+            text(&[("<anonymous>", 20), ("g", 30), f, a, f, b, f, a, f, b]),
+            "\n  at <anonymous> (m.gleam:12)\n  at <anonymous> (m.gleam:2)\n  at f (m.gleam:5)\n  ..."
+        );
+    }
+
+    #[test]
+    fn a_function_shows_once_with_the_lines_of_its_calls() {
+        assert_eq!(
+            text(&[("f", 12), ("f", 9), ("f", 12), ("f", 12)]),
+            "\n  at f (m.gleam:9, 12)\n  ..."
+        );
+    }
+
+    /// The last two calls are equal, and say nothing of the others.
+    #[test]
+    fn a_recursion_with_no_order_shows_each_function() {
+        assert_eq!(
+            text(&[
+                ("f", 1),
+                ("g", 5),
+                ("f", 2),
+                ("f", 1),
+                ("g", 5),
+                ("f", 1),
+                ("f", 1)
+            ]),
+            "\n  at f (m.gleam:1, 2)\n  at g (m.gleam:5)\n  ..."
         );
     }
 
     /// In the order of the text, 10 comes before 9.
     #[test]
-    fn the_cycle_starts_at_the_call_with_the_smallest_text() {
-        let expected = "Stack overflow\n  at f (m.gleam:10)\n  at f (m.gleam:9)\n  ...";
-        assert_eq!(text(&[9, 10, 9, 10]), expected);
-        assert_eq!(text(&[10, 9, 10, 9]), expected);
+    fn the_recursion_starts_at_the_function_with_the_smallest_text() {
+        let expected = "\n  at f (m.gleam:10)\n  at g (m.gleam:9)\n  ...";
+        let (f, g) = (("f", 10), ("g", 9));
+        assert_eq!(text(&[f, g, f, g]), expected);
+        assert_eq!(text(&[g, f, g, f]), expected);
     }
 }

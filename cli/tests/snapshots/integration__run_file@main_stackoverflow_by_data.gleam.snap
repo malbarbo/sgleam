@@ -1,0 +1,11 @@
+---
+source: cli/tests/integration.rs
+---
+STDOUT
+Stack overflow
+  at helper (main_stackoverflow_by_data.gleam:16)
+  at search (main_stackoverflow_by_data.gleam:4, 7, 9)
+  ...
+STDERR
+EXIT CODE
+1

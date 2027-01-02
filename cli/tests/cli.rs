@@ -1036,6 +1036,37 @@ fn repl_stack_overflow_shows_the_frames() {
     assert_eq!(err, "");
 }
 
+/// `g` calls back the function of the later input that it receives.
+#[test]
+fn repl_stack_overflow_shows_the_lines_of_each_function() {
+    let (out, err) = run_sgleam_cmd(
+        &["repl", "-q"],
+        Some(indoc! {"
+            pub fn g(n: Int, k: fn(Int) -> Int) -> Int {
+              1 + k(n + 1)
+            }
+            pub fn f(n: Int) -> Int {
+              case n % 3 {
+                0 -> 1 + f(n + 1)
+                1 -> 2 + f(n + 1)
+                _ -> 3 + g(n, f)
+              }
+            }
+            f(0)"
+        }),
+    );
+    assert_eq!(
+        out,
+        indoc! {"
+            Stack overflow
+              at f (<repl>:3, 4, 5)
+              at g (<repl>:2)
+              ...
+        "}
+    );
+    assert_eq!(err, "");
+}
+
 /// Ctrl-C once went by message alone, so this panic also said `Interrupted.`.
 #[test]
 fn repl_panic_saying_interrupted_is_still_a_panic() {

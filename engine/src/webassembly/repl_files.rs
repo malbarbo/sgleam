@@ -10,8 +10,8 @@ use crate::repl::REPL_PATH;
 pub(super) enum Place {
     /// In a file of the user.
     File,
-    /// In an input of the REPL, with the text that says where.
-    Input(String),
+    /// In this line of an input of the REPL.
+    Input(u32),
     /// In a line that the REPL wrote, or in one that is not known, with the
     /// name of the REPL.
     Written(&'static str),
@@ -37,7 +37,7 @@ impl ReplFiles {
         };
         match line.and_then(|line| lines.get(line)) {
             None | Some(0) => Place::Written(REPL_PATH),
-            Some(line) => Place::Input(format!("{REPL_PATH}:{line}")),
+            Some(&line) => Place::Input(line),
         }
     }
 }
@@ -54,10 +54,7 @@ mod tests {
             lines: vec![0, 0, 3],
         }]);
         let place = |file, line| files.place(file, line);
-        assert_eq!(
-            place("src/repl1.gleam", Some(2)),
-            Place::Input("<repl>:3".into())
-        );
+        assert_eq!(place("src/repl1.gleam", Some(2)), Place::Input(3));
         for line in [Some(1), Some(3), None] {
             assert_eq!(place("src/repl1.gleam", line), Place::Written("<repl>"));
         }

@@ -3,8 +3,6 @@
 //! `env.check_interrupt` to a program, and the functions of the module `sgleam`
 //! are exports of the engine, as a program can only import from a module.
 
-mod offsets;
-
 use std::borrow::Cow;
 use std::cell::{RefCell, RefMut};
 use std::rc::Rc;
@@ -16,7 +14,6 @@ use super::Ran;
 use super::imports::{self, Errno, Memory, ProgramState, Status, sgleam_functions};
 use super::session::{State, imports as imports_of, run_alone};
 use crate::error::SgleamError;
-pub(super) use offsets::CallSites;
 
 thread_local! {
     /// The state of the program that runs. The page calls the functions of the

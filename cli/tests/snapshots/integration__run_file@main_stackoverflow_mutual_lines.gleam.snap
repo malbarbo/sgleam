@@ -1,0 +1,11 @@
+---
+source: cli/tests/integration.rs
+---
+STDOUT
+Stack overflow
+  at even (main_stackoverflow_mutual_lines.gleam:3, 4)
+  at odd (main_stackoverflow_mutual_lines.gleam:9)
+  ...
+STDERR
+EXIT CODE
+1

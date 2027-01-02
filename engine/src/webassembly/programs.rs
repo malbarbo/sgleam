@@ -8,14 +8,14 @@ use gleam_core::webassembly::LinesError;
 use srepl::runtime::Frame;
 use wasmparser::{BinaryReader, FunctionBody, Name, NameSectionReader, Parser, Payload, TypeRef};
 
-use super::engine::CallSites;
+use super::call_sites::CallSites;
 use super::repl_files::ReplFiles;
 use super::session::cannot_run;
 use super::stack_overflow::{Call, StackOverflow};
 use crate::error::SgleamError;
 
-/// How many calls of a stack overflow it keeps. A cycle of n calls shows in 2n
-/// of them.
+/// How many calls of a stack overflow it keeps. A cycle of n functions shows in
+/// n + 1 of them.
 const MAX_CALLS: usize = 100;
 
 type CallSitesResult = Result<Option<CallSites>, LinesError>;
@@ -61,30 +61,25 @@ impl Programs {
         files: &ReplFiles,
     ) -> Result<StackOverflow, &LinesError> {
         let mut calls = Vec::new();
-        for (callee, caller) in frames.iter().zip(frames.iter().skip(1)) {
+        for caller in frames.iter().skip(1) {
             // On the page, calls of the engine can come before the ones of the
             // program.
             if calls.len() == MAX_CALLS {
                 break;
             }
-            calls.extend(self.call(caller, callee, files)?);
+            calls.extend(self.call(caller, files)?);
         }
         Ok(StackOverflow(calls))
     }
 
-    fn call(
-        &self,
-        caller: &Frame,
-        callee: &Frame,
-        files: &ReplFiles,
-    ) -> Result<Option<Call>, &LinesError> {
+    fn call(&self, caller: &Frame, files: &ReplFiles) -> Result<Option<Call>, &LinesError> {
         let Some(program) = self.0.get(&caller.module) else {
             return Ok(None);
         };
         let Some(call_sites) = program.as_ref()? else {
             return Ok(None);
         };
-        Ok(call_sites.call(caller, callee, files))
+        Ok(call_sites.call(caller, files))
     }
 }
 

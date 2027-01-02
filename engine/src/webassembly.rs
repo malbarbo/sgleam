@@ -3,6 +3,7 @@
 //! imports, and `env.wasm_try`, which `failure.isolate` imports. swasm answers
 //! them, and in the browser the page does.
 
+mod call_sites;
 mod images;
 mod imports;
 mod repl_files;

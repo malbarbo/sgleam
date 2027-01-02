@@ -47,8 +47,8 @@ unicode-width = { version = "0.2", default-features = false }
 # The `:` commands of the REPL (shell.rs).
 srepl = { git = "https://github.com/malbarbo/srepl.git", branch = "main", default-features = false }
 
-# Reads the imports and the calls of a program (webassembly/programs.rs). It is
-# the version of gleam-core.
+# Reads the imports of a program and where its functions start
+# (webassembly/programs.rs). It is the version of gleam-core.
 wasmparser = { version = "0.245.1", default-features = false, features = ["std", "features"] }
 
 [build-dependencies]

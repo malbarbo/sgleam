@@ -16,10 +16,11 @@ What is open, one line each, with where its detail lives.
   session ran. No plan yet ("What landed" of `plans/done/007-coverage.md`).
 - **Coverage, the marks in the replay** of a simplecode recording. It goes with
   the work on the page. No plan yet.
-- **swasm, the line of each call in a stack overflow**: a function with calls
-  on two lines shows no line. The plan is decided and waits for its start, in
-  `plans/010-offset-of-a-call.md` of swasm; its steps 3 and 4 change srepl and
-  sgleam.
+- **engine, a wrong line in some stack overflows**: only the last 100 calls
+  are kept, so a correct recursion that the wrong one calls shows in its place
+  if it has more calls than that, as `sum` of a list of 200 items. And a
+  function that calls a helper of the recursion also outside of it can show that
+  line too (`recursion` in `engine/src/webassembly/stack_overflow.rs`).
 - **images, `load_image` of a known file**: each call of `bitmap_data_uri`
   decodes the data URI again, so a world that calls it in `to_image` pays for
   it at each frame. A cache by the URI in the host avoids it. Not measured.

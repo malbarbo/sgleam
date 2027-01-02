@@ -9,6 +9,7 @@ use sinteract::scene::Scene;
 use super::imports::{Errno, Memory, ProgramState, Status};
 use super::repl_files::Place;
 use crate::host::{self, check_interrupt};
+use crate::repl::REPL_PATH;
 use crate::scene::encoded::{Encoded, Malformed};
 use crate::scene::{self, Loaded, Run};
 
@@ -74,7 +75,7 @@ pub(super) fn repl_place(
     let file = String::from_utf8_lossy(&file);
     let (number, text) = match state.repl_files.place(&file, usize::try_from(line).ok()) {
         Place::File => (0, String::new()),
-        Place::Input(place) => (1, place),
+        Place::Input(line) => (1, format!("{REPL_PATH}:{line}")),
         Place::Written(place) => (2, place.into()),
     };
     state.answer = text.into_bytes();

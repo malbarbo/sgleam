@@ -1,0 +1,12 @@
+---
+source: cli/tests/integration.rs
+---
+STDOUT
+Stack overflow
+  at <anonymous> (main_stackoverflow_helpers.gleam:20)
+  at twice (main_stackoverflow_helpers.gleam:13)
+  at rec (main_stackoverflow_helpers.gleam:20)
+  ...
+STDERR
+EXIT CODE
+1

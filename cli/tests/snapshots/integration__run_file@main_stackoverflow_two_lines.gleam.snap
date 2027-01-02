@@ -1,0 +1,10 @@
+---
+source: cli/tests/integration.rs
+---
+STDOUT
+Stack overflow
+  at size (main_stackoverflow_two_lines.gleam:8, 10)
+  ...
+STDERR
+EXIT CODE
+1
