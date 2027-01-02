@@ -56,6 +56,9 @@ What is open, one line each, with where its detail lives.
 - **repl, the memory of a long session**: `State::run` of
   `engine/src/webassembly/repl.rs` keeps the module of every expression, about
   27 kB for `1 + 2`. One that computes no value could go after its run.
+  1000 inputs of `[1, ..xs]` take the process from 78 to 175 MB, the same with `let xs =
+  []`, whose programs say that they leave values (`code_compute_once` of
+  `webassembly/session.rs` in the fork), and with `let xs = [0]`.
 - **engine, the libraries analysed in the build of sgleam**: the REPL, the page and every
   program would load them and not analyse them. The typed bodies of the functions
   have no serialization in the compiler, and the time to load them is not known
